@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -13,13 +14,26 @@ return new class extends Migration
     {
         Schema::create('users', function (Blueprint $table) {
             $table->id();
-            $table->string('name');
-            $table->string('email')->unique();
-            $table->timestamp('email_verified_at')->nullable();
-            $table->string('password');
-            $table->rememberToken();
-            $table->timestamps();
+            $table->string('full_name', 255)->nullable();
+            $table->string('email', 255)->unique();
+            $table->string('password', 255)->nullable();
+            $table->string('google_id', 255)->nullable();
+            $table->string('avatar_url', 500)->nullable();
+            $table->string('role', 20)->default('user');
+            $table->string('status', 20)->default('Active');
+            $table->dateTime('two_factor_enabled_at', 7)->nullable();
+            $table->longText('two_factor_recovery_codes')->nullable();
+            $table->dateTime('email_verified_at', 7)->nullable();
+            $table->string('remember_token', 100)->nullable();
+            $table->dateTime('last_login_at', 7)->nullable();
+            $table->string('last_login_ip', 45)->nullable();
+            $table->dateTime('password_changed_at', 7)->nullable();
+            $table->softDeletes('deleted_at', 7);
+            $table->dateTime('created_at', 7)->default(DB::raw('SYSDATETIME()'));
+            $table->dateTime('updated_at', 7)->default(DB::raw('SYSDATETIME()'));
         });
+
+        DB::statement('CREATE UNIQUE INDEX users_google_id_unique ON users (google_id) WHERE google_id IS NOT NULL');
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {
             $table->string('email')->primary();
