@@ -1,0 +1,214 @@
+/*
+ * Định dạng nội dung bài viết (HTML do server render từ Markdown).
+ * Tối ưu đọc: cỡ chữ 17px (16px trên điện thoại), dòng ~70 ký tự, khoảng cách đoạn rõ ràng.
+ */
+.article-content {
+  color: #334155; /* slate-700 */
+  font-size: 1.0625rem;
+  line-height: 1.8;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 640px) {
+  .article-content {
+    font-size: 1rem;
+    line-height: 1.75;
+  }
+}
+
+.article-content > * + * {
+  margin-top: 1.25em;
+}
+
+.article-content h2,
+.article-content h3,
+.article-content h4 {
+  color: #0f172a; /* slate-900 */
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  scroll-margin-top: 6rem;
+}
+
+.article-content h2 {
+  margin-top: 2.2em;
+  font-size: 1.625rem;
+  line-height: 1.3;
+}
+
+.article-content h3 {
+  margin-top: 1.8em;
+  font-size: 1.25rem;
+  line-height: 1.4;
+}
+
+.article-content h4 {
+  margin-top: 1.5em;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+
+.article-content h2 + *,
+.article-content h3 + *,
+.article-content h4 + * {
+  margin-top: 0.75em;
+}
+
+@media (max-width: 640px) {
+  .article-content h2 {
+    font-size: 1.375rem;
+  }
+  .article-content h3 {
+    font-size: 1.125rem;
+  }
+}
+
+.article-content p {
+  text-wrap: pretty;
+}
+
+.article-content strong {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.article-content a {
+  color: #007d54; /* jade-700 */
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: #a3e3cb; /* jade-200 */
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s;
+}
+
+.article-content a:hover {
+  text-decoration-color: currentColor;
+}
+
+.article-content a:focus-visible {
+  outline: 2px solid #00b074;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.article-content ul,
+.article-content ol {
+  padding-left: 1.4em;
+}
+
+.article-content ul {
+  list-style: disc;
+}
+
+.article-content ol {
+  list-style: decimal;
+}
+
+.article-content li + li {
+  margin-top: 0.45em;
+}
+
+.article-content li::marker {
+  color: #00b074;
+}
+
+.article-content blockquote {
+  border-left: 4px solid #00b074;
+  background: #e8f8f2; /* jade-50 */
+  border-radius: 0 12px 12px 0;
+  padding: 1em 1.25em;
+  color: #036c45; /* jade-800 */
+  font-weight: 500;
+}
+
+.article-content figure {
+  margin-top: 2em;
+  margin-bottom: 2em;
+}
+
+.article-content img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+  background: #f1f5f9;
+}
+
+.article-content figcaption {
+  margin-top: 0.75em;
+  text-align: center;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #64748b; /* slate-500 */
+}
+
+.article-content code {
+  border-radius: 6px;
+  background: #f1f5f9;
+  padding: 0.15em 0.4em;
+  font-size: 0.9em;
+  color: #0f172a;
+}
+
+/* Khối kịch bản / code: nền tối như khung kịch bản trên trang chủ, cuộn ngang trên điện thoại */
+.article-content pre {
+  overflow-x: auto;
+  border-radius: 16px;
+  background: #0f141c; /* night-900 */
+  padding: 1.25em 1.4em;
+  color: #e2e8f0;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 0.875rem;
+  line-height: 1.7;
+  -webkit-overflow-scrolling: touch;
+}
+
+.article-content pre code {
+  background: none;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+  font-family: inherit;
+  white-space: pre;
+}
+
+/* Bảng: cuộn ngang trong khung khi màn hình hẹp */
+.article-content .table-scroll {
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.article-content table {
+  width: 100%;
+  min-width: 480px;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.article-content th,
+.article-content td {
+  padding: 0.7em 1em;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.article-content thead th {
+  background: #f8fafc;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.article-content tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.article-content hr {
+  border: 0;
+  border-top: 1px solid #e2e8f0;
+  margin: 2.5em 0;
+}
