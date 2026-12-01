@@ -1,0 +1,231 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+/* Be Vietnam Pro tự host – font duy nhất của giao diện (đủ tiếng Việt, 400–700, thường + nghiêng) */
+@import "./styles/be-vietnam-pro.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design tokens Homepage – Figma StoryToScene (node 183:903).
+ * Thiết kế dùng thang `slate` mặc định của Tailwind cho chữ/nền/viền,
+ * cộng thêm màu xanh thương hiệu "jade" dưới đây.
+ */
+@theme {
+  --color-jade-50: #e8f8f2;
+  --color-jade-100: #cdf0e2;
+  --color-jade-200: #a3e3cb;
+  --color-jade-500: #00b074;
+  --color-jade-600: #009865;
+  --color-jade-700: #007d54;
+  --color-jade-800: #036c45;
+  /* Nền khung terminal / kịch bản tối */
+  --color-night-900: #0f141c;
+  --color-night-800: #1a2230;
+  --color-night-700: #273244;
+
+  /*
+   * Thang cỡ chữ: dùng thang mặc định của Tailwind (xs 12 · sm 14 · base 16 · lg 18 · xl 20 · 2xl 24…)
+   * cộng thêm `text-2xs` (11px) – cỡ NHỎ NHẤT được phép cho chữ hiển thị
+   * (nhãn phụ, badge, timecode). Không dùng chữ < 11px cho nội dung đọc được.
+   */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+}
+
+:root {
+  color-scheme: light;
+  font-family: var(--font-sans);
+  font-synthesis: none;
+  min-height: 100%;
+  margin: 0;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  --background: #faf9f6;
+  --foreground: #111827;
+  --card: #ffffff;
+  --card-foreground: #111827;
+  --popover: #ffffff;
+  --popover-foreground: #111827;
+  --primary: #39b536;
+  --primary-foreground: #ffffff;
+  --secondary: #f3efea;
+  --secondary-foreground: #111827;
+  --muted: #f3efea;
+  --muted-foreground: #645e57;
+  --accent: #fdf3ef;
+  --accent-foreground: #006e0d;
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: #e7e2da;
+  --input: #e7e2da;
+  --ring: #39b536;
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.5rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+@theme inline {
+  /*
+   * Typography: Be Vietnam Pro là font DUY NHẤT của giao diện (body, heading, nav,
+   * button, card, form, footer). Không khai báo font serif/mono/ui riêng.
+   * Thang weight: heading 600–700 · nội dung 400–500 · button/label 500–600.
+   * Fallback hệ thống (Segoe UI, Roboto, Helvetica Neue…) đều có đủ tiếng Việt.
+   */
+  --font-sans:
+    "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-heading: var(--font-sans);
+  /* Preflight của Tailwind gán monospace cho code/kbd/pre/samp → cũng dùng font chính */
+  --default-mono-font-family: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  /* Thang bo góc theo Figma: 4 / 6 / 8 / 12 / 16 */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+    /* iOS Safari / Chrome Android không tự phóng to chữ khi xoay ngang */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    /* Từ/chuỗi dài (email, tên dự án, URL) xuống dòng thay vì tràn khỏi card, modal */
+    overflow-wrap: break-word;
+  }
+  /* Tiêu đề chia dòng cân đối, tránh 1 chữ đứng lẻ ở dòng cuối */
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
+}
+
+/*
+ * Thiết bị cảm ứng: iOS Safari tự zoom trang khi focus ô nhập có cỡ chữ < 16px.
+ * Đặt ngoài @layer để thắng các tiện ích text-[13px]/text-sm của từng ô nhập.
+ * Bỏ qua ô OTP (inputmode numeric, đã dùng chữ 18px).
+ */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [inputmode='numeric']),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+  /* Chừa chỗ cho header sticky khi cuộn tới anchor */
+  section[id] {
+    scroll-margin-top: 4.5rem;
+  }
+}

@@ -1,0 +1,92 @@
+<?php
+
+use App\Http\Controllers\Api\Admin\BlogPostController;
+use App\Http\Controllers\Api\Admin\BlogTaxonomyController;
+use App\Http\Controllers\Api\Admin\BlogUploadController;
+use App\Http\Controllers\Api\AuthController as AdminAuthController;
+use App\Http\Controllers\Api\Blog\PublicBlogController;
+use App\Http\Controllers\Auth\AuthController;
+use App\Http\Middleware\ValidateRefreshRequest;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->group(function () {
+    Route::prefix('auth')->group(function () {
+        Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:auth-register');
+        Route::post('/verify-email', [AuthController::class, 'verifyEmail'])->middleware('throttle:auth-verify-email');
+        Route::post('/resend-otp', [AuthController::class, 'resendOtp'])->middleware('throttle:auth-resend-otp');
+        Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:auth-login');
+        Route::post('/google', [AuthController::class, 'googleLogin'])->middleware('throttle:auth-google');
+        Route::post('/2fa/verify', [AuthController::class, 'verifyTwoFactor'])
+            ->middleware('throttle:auth-two-factor-verify');
+        Route::post('/2fa/resend', [AuthController::class, 'resendTwoFactor'])
+            ->middleware('throttle:auth-two-factor-resend');
+        Route::post('/2fa/enable/request', [AuthController::class, 'requestEnableTwoFactor'])
+            ->middleware(['jwt', 'throttle:auth-two-factor-enable']);
+        Route::post('/2fa/enable/confirm', [AuthController::class, 'confirmEnableTwoFactor'])
+            ->middleware(['jwt', 'throttle:auth-two-factor-enable']);
+        Route::post('/2fa/disable/request', [AuthController::class, 'requestDisableTwoFactor'])
+            ->middleware(['jwt', 'throttle:auth-two-factor-disable']);
+        Route::post('/2fa/disable/confirm', [AuthController::class, 'confirmDisableTwoFactor'])
+            ->middleware(['jwt', 'throttle:auth-two-factor-disable']);
+        Route::post('/2fa/recovery-codes/regenerate', [AuthController::class, 'regenerateRecoveryCodes'])
+            ->middleware(['jwt', 'throttle:auth-two-factor-recovery-codes']);
+        Route::post('/refresh', [AuthController::class, 'refresh'])
+            ->middleware(['throttle:auth-refresh', ValidateRefreshRequest::class]);
+        Route::post('/logout', [AuthController::class, 'logout'])
+            ->middleware(['jwt', 'throttle:auth-logout']);
+    });
+
+    Route::get('/me', [AuthController::class, 'me'])->middleware(['jwt', 'throttle:auth-me']);
+});
+
+Route::get('/health', function () {
+    return response()->json([
+        'status' => 'ok',
+        'db' => DB::connection()->getPdo() ? 'connected' : 'failed',
+        'redis' => Cache::store('redis')->put('health', 1, 10) ? 'connected' : 'failed',
+    ]);
+});
+
+/* ------------------- Xác thực khu quản trị (Sanctum) ---------------------- */
+/* Tách riêng khỏi đăng nhập người dùng JWT ở /api/v1/auth. */
+
+Route::prefix('auth')->group(function () {
+    Route::post('/login', [AdminAuthController::class, 'login'])->middleware('throttle:20,1');
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/me', [AdminAuthController::class, 'me']);
+        Route::post('/logout', [AdminAuthController::class, 'logout']);
+    });
+});
+
+/* --------------------------- Blog – công khai ----------------------------- */
+
+Route::prefix('blog')->middleware('throttle:120,1')->group(function () {
+    Route::get('/posts', [PublicBlogController::class, 'index']);
+    Route::get('/posts/{slug}', [PublicBlogController::class, 'show'])->where('slug', '[a-z0-9-]+');
+    Route::get('/categories', [PublicBlogController::class, 'categories']);
+    Route::get('/tags', [PublicBlogController::class, 'tags']);
+});
+
+/* --------------------------- Blog – quản trị ------------------------------ */
+
+Route::prefix('admin/blog')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.blog.')
+    ->group(function () {
+        Route::post('/posts/preview', [BlogPostController::class, 'preview'])->name('posts.preview');
+        Route::apiResource('posts', BlogPostController::class);
+
+        Route::get('/categories', [BlogTaxonomyController::class, 'categories'])->name('categories.index');
+        Route::post('/categories', [BlogTaxonomyController::class, 'storeCategory'])->name('categories.store');
+        Route::put('/categories/{category}', [BlogTaxonomyController::class, 'updateCategory'])->name('categories.update');
+        Route::delete('/categories/{category}', [BlogTaxonomyController::class, 'destroyCategory'])->name('categories.destroy');
+
+        Route::get('/tags', [BlogTaxonomyController::class, 'tags'])->name('tags.index');
+        Route::post('/tags', [BlogTaxonomyController::class, 'storeTag'])->name('tags.store');
+        Route::put('/tags/{tag}', [BlogTaxonomyController::class, 'updateTag'])->name('tags.update');
+        Route::delete('/tags/{tag}', [BlogTaxonomyController::class, 'destroyTag'])->name('tags.destroy');
+
+        Route::post('/uploads', [BlogUploadController::class, 'store'])->middleware('throttle:30,1')->name('uploads.store');
+    });
