@@ -16,9 +16,9 @@ class CreditWalletResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'balance_available' => (int) $this->balance_available,
-            'balance_held' => (int) $this->balance_held,
-            'total_balance' => (int) ($this->balance_available + $this->balance_held),
+            'usable_credits' => (int) $this->usable_credits,
+            'held_credits' => (int) $this->held_credits,
+            'total_balance' => (int) ($this->usable_credits + $this->held_credits),
             'updated_at' => $this->updated_at,
         ];
     }
