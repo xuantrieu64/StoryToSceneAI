@@ -2,6 +2,10 @@ import { useRef, useState, useSyncExternalStore, type CSSProperties, type Keyboa
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { siteLinks } from '@/config/site-links'
+import { useNavigate } from 'react-router-dom'
+import { ShieldCheck } from 'lucide-react'
+import { useAuth } from '@/auth/useAuth'
+import { paths } from '@/routes/paths'
 
 /* Kéo thanh phân chia để đổi chiều rộng Sidebar (chỉ trên màn hình > 760px). */
 const SIDEBAR_DEFAULT_WIDTH = 256
@@ -59,7 +63,7 @@ const useIsNarrow = () => useSyncExternalStore(subscribeNarrow, () => window.mat
 
 type SidebarProps = {
   /** null = không mục nào đang chọn (vd. trang Nâng cấp gói). */
-  activeItem?: 'projects' | 'tasks' | null
+  activeItem?: 'projects' | 'tasks' | 'security' | null
   /** Mở bảng Hướng dẫn. */
   onOpenGuide?: () => void
   guideOpen?: boolean
@@ -87,7 +91,7 @@ export type OpenProjectNav = {
 type NavigationItemProps = {
   active?: boolean
   rail?: boolean
-  icon: 'folder' | 'list'
+  icon: 'folder' | 'list' | 'shield'
   label: string
   /** Route đích; không có thì hiển thị dạng nút. */
   to?: string
@@ -100,7 +104,11 @@ function NavigationItem({ active = false, rail = false, icon, label, to }: Navig
     }`
   const content = (
     <>
-      {icon === 'folder' ? <FolderIcon /> : <ListIcon />}
+      {icon === 'folder'
+        ? <FolderIcon />
+        : icon === 'list'
+          ? <ListIcon />
+          : <ShieldCheck aria-hidden="true" className="size-5 shrink-0" />}
       {!rail && <span className="truncate pl-3">{label}</span>}
     </>
   )
@@ -200,6 +208,8 @@ function OpenProjectSection({ rail, project }: { rail: boolean; project: OpenPro
 }
 
 export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = false, openProject }: SidebarProps) {
+  const navigate = useNavigate()
+  const { user, logout } = useAuth()
   const [collapsed, setCollapsed] = useState(false)
   const isNarrow = useIsNarrow()
   /** Thu gọn (người dùng chọn) hoặc màn hình hẹp → hiển thị dạng rail chỉ có icon. */
@@ -346,6 +356,7 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
         <nav aria-label="Điều hướng chính" className={rail ? RAIL_COLUMN : 'grid gap-1'}>
           <NavigationItem active={activeItem === 'projects'} icon="folder" label="Dự án của tôi" rail={rail} to={siteLinks.studio} />
           <NavigationItem active={activeItem === 'tasks'} icon="list" label="Danh sách việc" rail={rail} />
+          <NavigationItem active={activeItem === 'security'} icon="shield" label="Bảo mật tài khoản" rail={rail} to={paths.accountSecurity} />
         </nav>
 
         {openProject && <OpenProjectSection project={openProject} rail={rail} />}
@@ -382,19 +393,27 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
         )}
 
         <button
-          aria-label="Tài khoản tvxt12"
+          aria-label={user ? `Tài khoản ${user.name || user.email}` : 'Tài khoản'}
           className={`${rail ? RAIL_ITEM : 'mt-2 flex w-full items-center rounded-lg px-1.5 pb-1.5 pt-2 text-left'} hover:bg-gray-50`}
-          title={rail ? 'tvxt12' : undefined}
+          title={rail ? (user?.name || user?.email || 'Tài khoản') : 'Đăng xuất'}
+          onClick={async () => {
+            try {
+              await logout()
+              navigate('/login', { replace: true })
+            } catch {
+              navigate('/login', { replace: true })
+            }
+          }}
           type="button"
         >
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#eaf7e9] text-xs font-bold text-[#39b536]">
-            T
+            {(user?.name?.trim()[0] || user?.email?.trim()[0] || 'U').toUpperCase()}
           </span>
           {!rail && (
             <>
               <span className="grid min-w-0 flex-1 pl-2.5">
-                <strong className="truncate text-xs leading-4 text-[#111827]">tvxt12</strong>
-                <small className="truncate text-[11px] text-[#6b7280]">tvxt12@gmail.com</small>
+                <strong className="truncate text-xs leading-4 text-[#111827]">{user?.name || 'Người dùng'}</strong>
+                <small className="truncate text-[11px] text-[#6b7280]">{user?.email || ''}</small>
               </span>
               <ChevronIcon />
             </>

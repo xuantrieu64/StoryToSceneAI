@@ -9,6 +9,7 @@ import { ActionLink } from './shared/ActionLink'
 import { homeButton } from './shared/button-styles'
 import { Logo } from './shared/Logo'
 import { Container } from './shared/Container'
+import { useAuth } from '@/auth/useAuth'
 
 type SiteHeaderProps = {
   /**
@@ -19,6 +20,7 @@ type SiteHeaderProps = {
 }
 
 export function SiteHeader({ page = 'home' }: SiteHeaderProps) {
+  const { isAuthenticated } = useAuth()
   const [open, setOpen] = useState(false)
   const panelId = useId()
 
@@ -88,13 +90,15 @@ export function SiteHeader({ page = 'home' }: SiteHeaderProps) {
         <div className="flex items-center gap-3 sm:gap-5">
           <LanguageToggle className="hidden sm:flex" />
           <span aria-hidden="true" className="hidden h-5 w-px bg-slate-200 sm:block" />
-          <ActionLink
-            href={siteLinks.login}
-            unavailableLabel="Đăng nhập sắp ra mắt"
-            className="hidden text-sm leading-5 font-semibold text-slate-700 sm:inline"
-          >
-            Đăng nhập
-          </ActionLink>
+          {isAuthenticated ? (
+            <ActionLink href="/dashboard" className="hidden text-sm leading-5 font-semibold text-jade-700 sm:inline">
+              Dự án của tôi
+            </ActionLink>
+          ) : (
+            <ActionLink href={siteLinks.login} className="hidden text-sm leading-5 font-semibold text-slate-700 sm:inline">
+              Đăng nhập
+            </ActionLink>
+          )}
           {/* < 640px: nút này chuyển vào menu ☰ để header không bị tràn */}
           <ActionLink href={siteLinks.register} className={cn(homeButton({ size: 'sm' }), 'hidden sm:inline-flex')}>
             Dùng thử miễn phí
@@ -125,13 +129,15 @@ export function SiteHeader({ page = 'home' }: SiteHeaderProps) {
           </nav>
           <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-2 pt-4 sm:hidden">
             <LanguageToggle />
-            <ActionLink
-              href={siteLinks.login}
-              unavailableLabel="Đăng nhập sắp ra mắt"
-              className="text-sm leading-5 font-semibold text-slate-700"
-            >
-              Đăng nhập
-            </ActionLink>
+            {isAuthenticated ? (
+              <ActionLink href="/dashboard" className="text-sm leading-5 font-semibold text-jade-700">
+                Dự án của tôi
+              </ActionLink>
+            ) : (
+              <ActionLink href={siteLinks.login} className="text-sm leading-5 font-semibold text-slate-700">
+                Đăng nhập
+              </ActionLink>
+            )}
           </div>
           <ActionLink
             href={siteLinks.register}

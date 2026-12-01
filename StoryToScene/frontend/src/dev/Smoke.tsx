@@ -42,7 +42,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { getPing } from '@/lib/api'
+import { getBackendHealth } from '@/lib/api'
 
 const formSchema = z.object({
   name: z.string().min(2, 'Enter at least 2 characters.'),
@@ -157,8 +157,8 @@ function ProfileForm() {
 
 function ApiPing() {
   const query = useQuery({
-    queryKey: ['api', 'ping'],
-    queryFn: getPing,
+    queryKey: ['api', 'health'],
+    queryFn: getBackendHealth,
     enabled: false,
     retry: false,
   })
@@ -166,18 +166,18 @@ function ApiPing() {
   async function checkApi() {
     const result = await query.refetch()
     if (result.isSuccess) {
-      toast.success('API ping succeeded.')
+      toast.success('API health check succeeded.')
     } else if (result.isError) {
-      toast.error('API ping failed.', { description: result.error.message })
+      toast.error('API health check failed.', { description: result.error.message })
     }
   }
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>TanStack Query</CardTitle>
+        <CardTitle>Backend health</CardTitle>
         <CardDescription>
-          Sends GET to <code>{import.meta.env.VITE_API_URL}/ping</code>.
+          Sends GET to <code>{import.meta.env.VITE_API_URL ?? '/api'}/health</code>.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -189,7 +189,7 @@ function ApiPing() {
           )}
         </Button>
         <div aria-live="polite" className="text-sm">
-          {query.isFetching && <p>Loading ping response…</p>}
+          {query.isFetching && <p>Checking backend health…</p>}
           {query.isError && (
             <p className="flex items-start gap-2 text-destructive">
               <TriangleAlert aria-hidden="true" className="mt-0.5 size-4" />
