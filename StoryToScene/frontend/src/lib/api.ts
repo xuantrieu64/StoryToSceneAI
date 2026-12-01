@@ -1,13 +1,16 @@
 import axios, { AxiosError, type AxiosRequestConfig, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import { getAccessToken, setAccessToken } from '@/auth/tokenStorage'
-import type { ApiError, ApiFieldErrors } from '@/types/auth'
+import type { ApiError, ApiFieldErrors, SessionResponse } from '@/types/auth'
 
-const configuredBaseUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
-const apiBaseUrl = configuredBaseUrl ? `${configuredBaseUrl}/v1` : '/api/v1'
+const configuredBaseUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '')
+const apiRootUrl = configuredBaseUrl
+  ? configuredBaseUrl.replace(/\/v1$/i, '')
+  : '/api'
+const apiBaseUrl = configuredBaseUrl
+  ? (/\/v1$/i.test(configuredBaseUrl) ? configuredBaseUrl : `${configuredBaseUrl}/v1`)
+  : '/api/v1'
 
-// Origin do trình duyệt gửi tự động. TODO: xác nhận VITE_AUTH_REFRESH_ORIGIN sau khi biết domain SPA thật.
 export const REFRESH_REQUEST_CONFIG = {
-  origin: (import.meta.env.VITE_AUTH_REFRESH_ORIGIN as string | undefined) ?? window.location.origin,
   requestedWith: 'XMLHttpRequest',
 } as const
 
@@ -21,6 +24,7 @@ export const api = axios.create({
 })
 
 let refreshPromise: Promise<string> | null = null
+let refreshSessionPromise: Promise<SessionResponse> | null = null
 let loginRedirectStarted = false
 
 function normalizeApiError(error: unknown): ApiError {
@@ -45,7 +49,9 @@ function normalizeApiError(error: unknown): ApiError {
       code: typeof record.code === 'string' ? record.code : 'unknown_error',
       message: typeof record.message === 'string'
         ? record.message
-        : 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.',
+        : error.response
+          ? 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.'
+          : 'Không thể kết nối máy chủ. Vui lòng thử lại.',
       status: error.response?.status ?? 0,
       fieldErrors,
     }
@@ -60,7 +66,7 @@ function normalizeApiError(error: unknown): ApiError {
 
 function shouldSkipRefresh(url: string | undefined): boolean {
   if (! url) return false
-  return /\/auth\/(?:login|register|refresh)(?:\?|$)/.test(url)
+  return /\/auth\/(?:login|register|verify-email|resend-otp|google|refresh|2fa\/(?:verify|resend))(?:[/?]|$)/.test(url)
 }
 
 function redirectToLoginOnce(): void {
@@ -70,10 +76,10 @@ function redirectToLoginOnce(): void {
   window.location.replace('/login')
 }
 
-async function refreshAccessToken(): Promise<string> {
-  if (refreshPromise) return refreshPromise
+export function refreshSession(): Promise<SessionResponse> {
+  if (refreshSessionPromise) return refreshSessionPromise
 
-  refreshPromise = api.post<{ access_token: string }>(
+  refreshSessionPromise = api.post<SessionResponse>(
     '/auth/refresh',
     undefined,
     {
@@ -83,12 +89,30 @@ async function refreshAccessToken(): Promise<string> {
     },
   ).then((response) => {
     setAccessToken(response.data.access_token)
-    return response.data.access_token
+    return response.data
   }).finally(() => {
+    refreshSessionPromise = null
+  })
+
+  return refreshSessionPromise
+}
+
+async function refreshAccessToken(): Promise<string> {
+  if (refreshPromise) return refreshPromise
+
+  refreshPromise = refreshSession().then((session) => session.access_token).finally(() => {
     refreshPromise = null
   })
 
   return refreshPromise
+}
+
+export function isApiError(error: unknown): error is ApiError {
+  if (typeof error !== 'object' || error === null) return false
+  const record = error as Record<string, unknown>
+  return typeof record.code === 'string'
+    && typeof record.message === 'string'
+    && typeof record.status === 'number'
 }
 
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
@@ -132,7 +156,10 @@ api.interceptors.response.use(
   },
 )
 
-export async function getPing(): Promise<unknown> {
-  const response = await api.get('/ping')
+export async function getBackendHealth(): Promise<unknown> {
+  const response = await axios.get(`${apiRootUrl}/health`, {
+    timeout: 15_000,
+    headers: { Accept: 'application/json' },
+  })
   return response.data
 }

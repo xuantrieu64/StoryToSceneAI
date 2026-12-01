@@ -5,19 +5,19 @@ import { GuestOnlyRoute, ProtectedRoute } from './guards'
 export function AppRouter() {
   return (
     <Routes>
-      {routeConfig.map(({ path, element: Page, access }) => (
-        <Route
-          key={path}
-          path={path}
-          element={
-            access === 'protected'
-              ? <ProtectedRoute><Page /></ProtectedRoute>
-              : access === 'guestOnly'
-                ? <GuestOnlyRoute><Page /></GuestOnlyRoute>
-                : <Page />
-          }
-        />
-      ))}
+      {routeConfig.map(({ path, element: Page, access, roles }) => {
+        const page = <Page />
+        const element =
+          access === 'protected' ? (
+            <ProtectedRoute roles={roles}>{page}</ProtectedRoute>
+          ) : access === 'guestOnly' ? (
+            <GuestOnlyRoute>{page}</GuestOnlyRoute>
+          ) : (
+            page
+          )
+
+        return <Route key={path} path={path} element={element} />
+      })}
     </Routes>
   )
 }

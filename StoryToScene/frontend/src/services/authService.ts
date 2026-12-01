@@ -1,12 +1,16 @@
-import { api } from '@/lib/api'
+import { api, refreshSession } from '@/lib/api'
 import type {
   CurrentUserResponse,
   GoogleLoginPayload,
   LoginPayload,
   LoginResponse,
+  MessageResponse,
+  RecoveryCodesResponse,
   RegisterPayload,
   RegisterResponse,
   SessionResponse,
+  TwoFactorRequestPayload,
+  TwoFactorVerification,
   VerifyEmailPayload,
 } from '@/types/auth'
 
@@ -19,8 +23,8 @@ export const authService = {
     return api.post<SessionResponse>('/auth/verify-email', payload).then((response) => response.data)
   },
 
-  resendOtp(email: string): Promise<{ message: string }> {
-    return api.post<{ message: string }>('/auth/resend-otp', {
+  resendOtp(email: string): Promise<MessageResponse> {
+    return api.post<MessageResponse>('/auth/resend-otp', {
       email,
       purpose: 'register',
     }).then((response) => response.data)
@@ -31,7 +35,7 @@ export const authService = {
   },
 
   refresh(): Promise<SessionResponse> {
-    return api.post<SessionResponse>('/auth/refresh', undefined).then((response) => response.data)
+    return refreshSession()
   },
 
   logout(): Promise<{ message: string }> {
@@ -42,14 +46,45 @@ export const authService = {
     return api.get<CurrentUserResponse>('/me').then((response) => response.data)
   },
 
-  // TODO: Google login cần credential id_token lấy từ Google Identity Services.
-  googleLogin(_payload: GoogleLoginPayload): Promise<LoginResponse> {
-    // throw new Error('Google login chưa được triển khai trên giao diện.')
-    return api.post<LoginResponse>('/auth/google', _payload).then((response) => response.data)
+  googleLogin(payload: GoogleLoginPayload): Promise<LoginResponse> {
+    return api.post<LoginResponse>('/auth/google', payload).then((response) => response.data)
   },
 
-  // TODO: 2FA cần màn hình nhập OTP/mã khôi phục và gọi POST /auth/2fa/verify.
-  verifyTwoFactor(_twoFactorToken: string, _otp?: string, _recoveryCode?: string): Promise<SessionResponse> {
-    throw new Error('Luồng xác thực hai lớp chưa được triển khai trên giao diện.')
+  verifyTwoFactor(token: string, verification: TwoFactorVerification): Promise<SessionResponse> {
+    return api.post<SessionResponse>('/auth/2fa/verify', {
+      two_factor_token: token,
+      ...verification,
+    }).then((response) => response.data)
+  },
+
+  resendTwoFactorOtp(token: string): Promise<MessageResponse> {
+    return api.post<MessageResponse>('/auth/2fa/resend', {
+      two_factor_token: token,
+    }).then((response) => response.data)
+  },
+
+  requestTwoFactorEnable(payload: TwoFactorRequestPayload = {}): Promise<MessageResponse> {
+    return api.post<MessageResponse>('/auth/2fa/enable/request', payload).then((response) => response.data)
+  },
+
+  confirmTwoFactorEnable(otp: string): Promise<RecoveryCodesResponse> {
+    return api.post<RecoveryCodesResponse>('/auth/2fa/enable/confirm', { otp }).then((response) => response.data)
+  },
+
+  requestTwoFactorDisable(payload: TwoFactorRequestPayload = {}): Promise<MessageResponse> {
+    return api.post<MessageResponse>('/auth/2fa/disable/request', payload).then((response) => response.data)
+  },
+
+  confirmTwoFactorDisable(otp: string): Promise<SessionResponse> {
+    return api.post<SessionResponse>('/auth/2fa/disable/confirm', { otp }).then((response) => response.data)
+  },
+
+  regenerateRecoveryCodes(
+    payload: TwoFactorRequestPayload & { otp?: string } = {},
+  ): Promise<MessageResponse | RecoveryCodesResponse> {
+    return api.post<MessageResponse | RecoveryCodesResponse>(
+      '/auth/2fa/recovery-codes/regenerate',
+      payload,
+    ).then((response) => response.data)
   },
 }

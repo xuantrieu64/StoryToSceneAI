@@ -5,7 +5,12 @@ import { AuthContext } from './AuthContextCore'
 import type {
   LoginPayload,
   LoginResponse,
+  MessageResponse,
+  RecoveryCodesResponse,
   RegisterPayload,
+  RegisterResponse,
+  SessionResponse,
+  TwoFactorVerification,
   User,
 } from '@/types/auth'
 
@@ -19,13 +24,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async function restoreSession() {
       try {
         const session = await authService.refresh()
+        if (!active) return
         setAccessToken(session.access_token)
 
         const current = await authService.getCurrentUser()
         if (active) setUser(current.user)
       } catch {
-        setAccessToken(null)
-        if (active) setUser(null)
+        if (active) {
+          setAccessToken(null)
+          setUser(null)
+        }
       } finally {
         if (active) setIsLoading(false)
       }
@@ -46,25 +54,69 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return result
   }
 
-  async function register(payload: RegisterPayload): Promise<void> {
-    await authService.register(payload)
+  async function register(payload: RegisterPayload): Promise<RegisterResponse> {
+    return authService.register(payload)
   }
 
-  async function verifyEmail(email: string, otp: string): Promise<void> {
-    const session = await authService.verifyEmail({ email, otp })
+  function acceptSession(session: SessionResponse): void {
     setAccessToken(session.access_token)
     setUser(session.user)
-
-    try {
-      await authService.logout()
-    } finally {
-      setAccessToken(null)
-      setUser(null)
-    }
   }
 
-  async function resendOtp(email: string): Promise<void> {
-    await authService.resendOtp(email)
+  async function verifyEmail(email: string, otp: string): Promise<SessionResponse> {
+    const session = await authService.verifyEmail({ email, otp })
+    acceptSession(session)
+    return session
+  }
+
+  async function resendOtp(email: string): Promise<MessageResponse> {
+    return authService.resendOtp(email)
+  }
+
+  async function verifyTwoFactor(
+    token: string,
+    verification: TwoFactorVerification,
+  ): Promise<SessionResponse> {
+    const session = await authService.verifyTwoFactor(token, verification)
+    acceptSession(session)
+    return session
+  }
+
+  async function resendTwoFactorOtp(token: string): Promise<MessageResponse> {
+    return authService.resendTwoFactorOtp(token)
+  }
+
+  async function refreshCurrentUser(): Promise<void> {
+    const current = await authService.getCurrentUser()
+    setUser(current.user)
+  }
+
+  async function requestTwoFactorEnable(password?: string): Promise<MessageResponse> {
+    return authService.requestTwoFactorEnable(password ? { password } : {})
+  }
+
+  async function confirmTwoFactorEnable(otp: string): Promise<RecoveryCodesResponse> {
+    return authService.confirmTwoFactorEnable(otp)
+  }
+
+  async function requestTwoFactorDisable(password?: string): Promise<MessageResponse> {
+    return authService.requestTwoFactorDisable(password ? { password } : {})
+  }
+
+  async function confirmTwoFactorDisable(otp: string): Promise<SessionResponse> {
+    const session = await authService.confirmTwoFactorDisable(otp)
+    acceptSession(session)
+    return session
+  }
+
+  async function regenerateRecoveryCodes(
+    password?: string,
+    otp?: string,
+  ): Promise<MessageResponse | RecoveryCodesResponse> {
+    return authService.regenerateRecoveryCodes({
+      ...(password ? { password } : {}),
+      ...(otp ? { otp } : {}),
+    })
   }
 
   async function logout(): Promise<void> {
@@ -80,8 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const result = await authService.googleLogin({ credential })
     if ('requires_2fa' in result) return result
 
-    setAccessToken(result.access_token)
-    setUser(result.user)
+    acceptSession(result)
     return result
   }
 
@@ -95,6 +146,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         register,
         verifyEmail,
         resendOtp,
+        verifyTwoFactor,
+        resendTwoFactorOtp,
+        acceptSession,
+        refreshCurrentUser,
+        requestTwoFactorEnable,
+        confirmTwoFactorEnable,
+        requestTwoFactorDisable,
+        confirmTwoFactorDisable,
+        regenerateRecoveryCodes,
         logout,
         loginWithGoogle,
       }}

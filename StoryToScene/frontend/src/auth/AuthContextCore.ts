@@ -2,7 +2,12 @@ import { createContext } from 'react'
 import type {
   LoginPayload,
   LoginResponse,
+  MessageResponse,
+  RecoveryCodesResponse,
   RegisterPayload,
+  RegisterResponse,
+  SessionResponse,
+  TwoFactorVerification,
   User,
 } from '@/types/auth'
 
@@ -11,9 +16,18 @@ export type AuthContextValue = {
   isAuthenticated: boolean
   isLoading: boolean
   login: (payload: LoginPayload) => Promise<LoginResponse>
-  register: (payload: RegisterPayload) => Promise<void>
-  verifyEmail: (email: string, otp: string) => Promise<void>
-  resendOtp: (email: string) => Promise<void>
+  register: (payload: RegisterPayload) => Promise<RegisterResponse>
+  verifyEmail: (email: string, otp: string) => Promise<SessionResponse>
+  resendOtp: (email: string) => Promise<MessageResponse>
+  verifyTwoFactor: (token: string, verification: TwoFactorVerification) => Promise<SessionResponse>
+  resendTwoFactorOtp: (token: string) => Promise<MessageResponse>
+  acceptSession: (session: SessionResponse) => void
+  refreshCurrentUser: () => Promise<void>
+  requestTwoFactorEnable: (password?: string) => Promise<MessageResponse>
+  confirmTwoFactorEnable: (otp: string) => Promise<RecoveryCodesResponse>
+  requestTwoFactorDisable: (password?: string) => Promise<MessageResponse>
+  confirmTwoFactorDisable: (otp: string) => Promise<SessionResponse>
+  regenerateRecoveryCodes: (password?: string, otp?: string) => Promise<MessageResponse | RecoveryCodesResponse>
   logout: () => Promise<void>
   loginWithGoogle: (credential: string) => Promise<LoginResponse>
 }

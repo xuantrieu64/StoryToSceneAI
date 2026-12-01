@@ -9,7 +9,7 @@ import { ActionLink } from './shared/ActionLink'
 import { homeButton } from './shared/button-styles'
 import { Logo } from './shared/Logo'
 import { Container } from './shared/Container'
-import { useAuth } from '@/features/auth/AuthContext'
+import { useAuth } from '@/auth/useAuth'
 
 type SiteHeaderProps = {
   /**

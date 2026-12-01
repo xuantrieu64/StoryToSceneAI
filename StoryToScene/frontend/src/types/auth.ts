@@ -50,6 +50,22 @@ export type TwoFactorChallenge = {
 
 export type LoginResponse = SessionResponse | TwoFactorChallenge
 
+export type TwoFactorVerification =
+  | { otp: string }
+  | { recovery_code: string }
+
+export type MessageResponse = {
+  message: string
+}
+
+export type RecoveryCodesResponse = MessageResponse & {
+  recovery_codes: string[]
+}
+
+export type TwoFactorRequestPayload = {
+  password?: string
+}
+
 export type CurrentUserResponse = {
   user: User
 }

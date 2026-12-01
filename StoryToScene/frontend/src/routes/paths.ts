@@ -3,11 +3,13 @@ export const paths = {
   login: '/login',
   register: '/register',
   dashboard: '/dashboard',
+  accountSecurity: '/account/security',
   tutorials: '/tutorials',
   upgrade: '/upgrade',
   forbidden: '/403',
   projectOverview: (projectId: string) => `/projects/${projectId}`,
   projectStory: (projectId: string) => `/projects/${projectId}/story`,
+  projectStoryboard: (projectId: string) => `/projects/${projectId}/storyboard`,
   projectScriptAssistant: (projectId: string) => `/projects/${projectId}/script-assistant`,
   projectScripts: (projectId: string) => `/projects/${projectId}/scripts`,
   scriptEditor: (projectId: string, scriptId: string) =>

@@ -11,13 +11,28 @@ function AuthLoadingScreen() {
   )
 }
 
-export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading } = useAuth()
+export function ProtectedRoute({
+  children,
+  roles,
+}: {
+  children: ReactNode
+  roles?: readonly string[]
+}) {
+  const { user, isAuthenticated, isLoading } = useAuth()
   const location = useLocation()
 
   if (isLoading) return <AuthLoadingScreen />
   if (! isAuthenticated) {
-    return <Navigate to={paths.login} replace state={{ from: location.pathname + location.search }} />
+    return (
+      <Navigate
+        to={paths.login}
+        replace
+        state={{ from: location.pathname + location.search + location.hash }}
+      />
+    )
+  }
+  if (roles?.length && (!user || !roles.includes(user.role))) {
+    return <Navigate to={paths.forbidden} replace />
   }
 
   return children

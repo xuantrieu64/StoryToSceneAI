@@ -12,6 +12,11 @@ declare global {
         }
       }
     }
+    __storyToSceneGoogleLogin?: {
+      clientId: string | null
+      onCredential: Props['onCredential'] | null
+      onFailure: Props['onFailure'] | null
+    }
   }
 }
 
@@ -21,6 +26,15 @@ type Props = ComponentProps<'div'> & {
 }
 
 let googleScriptPromise: Promise<void> | null = null
+
+function getGoogleLoginState() {
+  window.__storyToSceneGoogleLogin ??= {
+    clientId: null,
+    onCredential: null,
+    onFailure: null,
+  }
+  return window.__storyToSceneGoogleLogin
+}
 
 function loadGoogleScript(): Promise<void> {
   if (window.google) return Promise.resolve()
@@ -48,32 +62,51 @@ function loadGoogleScript(): Promise<void> {
 
 export function GoogleLoginButton({ onCredential, onFailure, className, ...props }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const initializedRef = useRef(false)
+  const callbacksRef = useRef({ onCredential, onFailure })
+
+  useEffect(() => {
+    callbacksRef.current = { onCredential, onFailure }
+    const state = getGoogleLoginState()
+    state.onCredential = onCredential
+    state.onFailure = onFailure
+  }, [onCredential, onFailure])
+
+  useEffect(() => {
+    const state = getGoogleLoginState()
+    return () => {
+      if (state.onCredential === callbacksRef.current.onCredential) state.onCredential = null
+      if (state.onFailure === callbacksRef.current.onFailure) state.onFailure = null
+    }
+  }, [])
 
   useEffect(() => {
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
     if (!clientId) {
-      onFailure('Google OAuth chưa được cấu hình.')
+      callbacksRef.current.onFailure('Google OAuth chưa được cấu hình.')
       return
     }
 
     let active = true
     void loadGoogleScript()
       .then(() => {
-        if (!active || initializedRef.current || !containerRef.current || !window.google) return
+        if (!active || !containerRef.current || !window.google) return
 
-        initializedRef.current = true
-        window.google.accounts.id.disableAutoSelect()
-        window.google.accounts.id.initialize({
-          client_id: clientId,
-          callback: ({ credential }) => {
-            if (!credential) {
-              onFailure('Google không cung cấp thông tin đăng nhập.')
-              return
-            }
-            onCredential(credential)
-          },
-        })
+        const state = getGoogleLoginState()
+        if (state.clientId !== clientId) {
+          window.google.accounts.id.disableAutoSelect()
+          window.google.accounts.id.initialize({
+            client_id: clientId,
+            callback: ({ credential }) => {
+              const callbacks = getGoogleLoginState()
+              if (!credential) {
+                callbacks.onFailure?.('Google không cung cấp thông tin đăng nhập.')
+                return
+              }
+              callbacks.onCredential?.(credential)
+            },
+          })
+          state.clientId = clientId
+        }
         window.google.accounts.id.renderButton(containerRef.current, {
           type: 'standard',
           theme: 'outline',
@@ -86,13 +119,15 @@ export function GoogleLoginButton({ onCredential, onFailure, className, ...props
         })
       })
       .catch((error) => {
-        if (active) onFailure(error instanceof Error ? error.message : 'Không thể tải Google Sign-In.')
+        if (active) {
+          callbacksRef.current.onFailure(error instanceof Error ? error.message : 'Không thể tải Google Sign-In.')
+        }
       })
 
     return () => {
       active = false
     }
-  }, [onCredential, onFailure])
+  }, [])
 
   return (
     <div
