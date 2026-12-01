@@ -71,7 +71,7 @@ export function AuthSiteHeader({ cta }: AuthSiteHeaderProps) {
       <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-10 xl:gap-14">
           <Link to={authRoutes.home} aria-label="StoryToScene – trang chủ" className="flex items-center gap-2.5 rounded-lg">
-            <LogoMark className="size-9 rounded-xl" />
+            <LogoMark />
             <span className="text-xl leading-7 font-bold tracking-[-0.02em] text-slate-800">StoryToScene</span>
           </Link>
           <nav aria-label="Điều hướng chính" className="hidden xl:block">

@@ -391,7 +391,7 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
                       <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-[#39b536]" />
                     </span>
                   )}
-                  <span className="mt-1 block text-center text-[10px] text-[#6b7280]">
+                  <span className="mt-1 block text-center text-2xs text-[#6b7280]">
                     v{version.number} · {version.image ? 'tải lên' : version.tier === 'premium' ? 'cao cấp' : 'thường'}
                   </span>
                 </button>

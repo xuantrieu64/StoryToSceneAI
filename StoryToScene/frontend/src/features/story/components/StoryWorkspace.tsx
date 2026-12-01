@@ -190,12 +190,12 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
             value={queryInput}
           />
           <button
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#39b536] px-3.5 text-[13px] font-medium text-white shadow-sm hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#39b536] px-3.5 text-[13px] font-medium text-white shadow-sm hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:opacity-60 max-[420px]:w-9 max-[420px]:justify-center max-[420px]:px-0"
             disabled={!hasChapters}
             type="submit"
           >
             <Search aria-hidden="true" className="size-4" />
-            Tìm kiếm
+            <span className="max-[420px]:sr-only">Tìm kiếm</span>
           </button>
         </form>
       </div>

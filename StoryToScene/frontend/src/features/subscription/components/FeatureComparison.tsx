@@ -22,7 +22,8 @@ export function FeatureComparison({ plans }: { plans: SubscriptionPlan[] }) {
         So sánh tính năng
       </h2>
 
-      <div className="mt-5 overflow-x-auto">
+      {/* relative: để các nhãn sr-only (position absolute) trong bảng bị khung cuộn cắt, không kéo giãn trang trên điện thoại */}
+      <div className="relative mt-5 overflow-x-auto">
         <table className="w-full min-w-[520px] border-collapse text-sm leading-5">
           <thead>
             <tr>

@@ -23,6 +23,14 @@
   --color-night-900: #0f141c;
   --color-night-800: #1a2230;
   --color-night-700: #273244;
+
+  /*
+   * Thang cỡ chữ: dùng thang mặc định của Tailwind (xs 12 · sm 14 · base 16 · lg 18 · xl 20 · 2xl 24…)
+   * cộng thêm `text-2xs` (11px) – cỡ NHỎ NHẤT được phép cho chữ hiển thị
+   * (nhãn phụ, badge, timecode). Không dùng chữ < 11px cho nội dung đọc được.
+   */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
 }
 
 :root {
@@ -172,6 +180,38 @@ body {
   }
   html {
     @apply font-sans;
+    /* iOS Safari / Chrome Android không tự phóng to chữ khi xoay ngang */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    /* Từ/chuỗi dài (email, tên dự án, URL) xuống dòng thay vì tràn khỏi card, modal */
+    overflow-wrap: break-word;
+  }
+  /* Tiêu đề chia dòng cân đối, tránh 1 chữ đứng lẻ ở dòng cuối */
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
+}
+
+/*
+ * Thiết bị cảm ứng: iOS Safari tự zoom trang khi focus ô nhập có cỡ chữ < 16px.
+ * Đặt ngoài @layer để thắng các tiện ích text-[13px]/text-sm của từng ô nhập.
+ * Bỏ qua ô OTP (inputmode numeric, đã dùng chữ 18px).
+ */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [inputmode='numeric']),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
   }
 }
 

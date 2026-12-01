@@ -42,8 +42,8 @@ export function UsageStats({ plan, subscription }: UsageStatsProps) {
 
       <ul className="m-0 mt-4 list-none divide-y divide-slate-100 p-0">
         {items.map(({ icon: Icon, label, detail, percent }) => (
-          <li className="flex items-center gap-4 py-5 last:pb-1" key={label}>
-            <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-jade-50 text-jade-500">
+          <li className="flex items-center gap-4 py-5 last:pb-1 max-[400px]:gap-3" key={label}>
+            <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-jade-50 text-jade-500 max-[400px]:hidden">
               <Icon aria-hidden="true" className="size-6" strokeWidth={1.75} />
             </span>
             <div className="w-28 shrink-0 max-sm:w-24">

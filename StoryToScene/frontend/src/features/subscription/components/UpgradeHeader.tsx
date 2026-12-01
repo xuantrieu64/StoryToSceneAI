@@ -8,8 +8,9 @@ type UpgradeHeaderProps = {
 
 export function UpgradeHeader({ accountInitial, onOpenHelp, onOpenNotifications }: UpgradeHeaderProps) {
   return (
-    <header className="flex items-start justify-between gap-4">
-      <div className="flex min-w-0 items-start gap-4">
+    // Mobile: nút thao tác lên hàng trên, tiêu đề + mô tả chiếm trọn chiều ngang (tránh chữ bị bóp từng từ)
+    <header className="flex items-start justify-between gap-4 max-sm:flex-wrap-reverse max-sm:gap-3">
+      <div className="flex min-w-0 items-start gap-4 max-sm:basis-full max-sm:gap-3">
         <span className="mt-0.5 grid size-12 shrink-0 place-items-center rounded-full bg-jade-50 text-jade-500 max-sm:size-10">
           <Crown aria-hidden="true" className="size-6 fill-current max-sm:size-5" strokeWidth={1.75} />
         </span>
@@ -23,7 +24,7 @@ export function UpgradeHeader({ accountInitial, onOpenHelp, onOpenNotifications 
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 max-sm:gap-1">
+      <div className="flex shrink-0 items-center gap-2 max-sm:ml-auto max-sm:gap-1">
         <button
           aria-label="Thông báo"
           className="relative grid size-10 place-items-center rounded-full text-slate-600 hover:bg-slate-100 focus-visible:ring-3 focus-visible:ring-jade-500/40 focus-visible:outline-none"

@@ -16,7 +16,7 @@ type SiteHeaderProps = {
    * Trang đang hiển thị header. Ở trang chủ, link section là anchor trong trang (#...);
    * ở trang khác, link trỏ về trang chủ (/#...). Mục tương ứng được đánh dấu đang chọn.
    */
-  page?: 'home' | 'tutorials'
+  page?: 'home' | 'tutorials' | 'blog'
 }
 
 export function SiteHeader({ page = 'home' }: SiteHeaderProps) {

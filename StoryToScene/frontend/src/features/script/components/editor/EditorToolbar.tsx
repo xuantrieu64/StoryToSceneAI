@@ -90,9 +90,9 @@ export function EditorToolbar({ projectId, script, scripts, mode, onModeChange, 
             <History aria-hidden="true" className="size-4" />
             <span className="max-[420px]:sr-only">Lịch sử</span>
           </button>
-          <button aria-pressed={mode === 'edit'} className={cn(toggleButton(mode === 'edit'), 'px-3')} onClick={() => onModeChange('edit')} type="button">
+          <button aria-pressed={mode === 'edit'} className={cn(toggleButton(mode === 'edit'), 'px-3 max-[420px]:w-9 max-[420px]:justify-center max-[420px]:px-0')} onClick={() => onModeChange('edit')} type="button">
             <PencilLine aria-hidden="true" className="size-4" />
-            Biên tập
+            <span className="max-[420px]:sr-only">Biên tập</span>
           </button>
           <button
             aria-label="Chế độ đọc"

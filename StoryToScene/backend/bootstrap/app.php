@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\AuthenticateTwoFactorJwt;
+use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\JwtAuthenticate;
 use App\Services\Auth\AuthErrorCode;
 use Illuminate\Foundation\Application;
@@ -8,6 +9,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -16,6 +18,9 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        then: function () {
+            Route::group([], __DIR__.'/../routes/seo.php');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
@@ -23,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'jwt' => JwtAuthenticate::class,
             'jwt.auth' => JwtAuthenticate::class,
             'jwt.two_factor' => AuthenticateTwoFactorJwt::class,
+            'admin' => EnsureUserIsAdmin::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

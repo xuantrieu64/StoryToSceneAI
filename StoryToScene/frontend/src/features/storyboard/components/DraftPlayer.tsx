@@ -245,7 +245,7 @@ export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: Dra
                   type="button"
                 >
                   <ShotFrame className="rounded-none [&>span]:hidden" heading={storyboard.scenes.find((item) => item.shots.includes(shot))?.heading ?? ''} shot={shot} />
-                  <span className="absolute bottom-1 left-1 rounded bg-black/65 px-1.5 py-px text-[10px] font-semibold tabular-nums text-white">
+                  <span className="absolute bottom-1 left-1 rounded bg-black/65 px-1.5 py-px text-2xs font-semibold tabular-nums text-white">
                     #{shot.number} · {shot.duration}s
                   </span>
                   <span aria-hidden="true" className={cn('absolute right-1.5 top-1.5 size-2 rounded-full ring-2 ring-white', THUMB_STATUS[itemStatus].dot)} />

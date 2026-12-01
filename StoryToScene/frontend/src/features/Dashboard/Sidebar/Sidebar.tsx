@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { ShieldCheck } from 'lucide-react'
 import { useAuth } from '@/auth/useAuth'
 import { paths } from '@/routes/paths'
+import { LogoMark } from '@/features/home/components/shared/Logo'
 
 /* Kéo thanh phân chia để đổi chiều rộng Sidebar (chỉ trên màn hình > 760px). */
 const SIDEBAR_DEFAULT_WIDTH = 256
@@ -132,15 +133,15 @@ function OpenProjectSection({ rail, project }: { rail: boolean; project: OpenPro
   return (
     <nav aria-label={`Dự án đang mở: ${project.name}`} className={rail ? `mt-4 ${RAIL_COLUMN}` : 'mt-5 grid grid-cols-[minmax(0,1fr)] gap-0.5'}>
       {!rail && (
-        <p className="mb-1 mt-0 px-[14px] text-[10.5px] font-semibold uppercase tracking-[0.6px] text-[#9ca3af]">Đang mở</p>
+        <p className="mb-1 mt-0 px-[14px] text-2xs font-semibold uppercase tracking-[0.6px] text-[#9ca3af]">Đang mở</p>
       )}
       <div className={rail ? RAIL_ITEM : 'mb-1.5 flex items-center gap-2 px-[14px]'} title={rail ? project.name : undefined}>
         <span className="relative size-6 shrink-0 overflow-hidden rounded-md bg-[#eaf7e9]">
           {project.cover ? (
             <img alt="" className="absolute inset-0 size-full object-cover" src={project.cover} />
           ) : (
-            <span className="absolute inset-0 grid place-items-center [&_svg]:size-4">
-              <BrandIcon />
+            <span className="absolute inset-0 grid place-items-center">
+              <BrandIcon className="size-5" />
             </span>
           )}
         </span>
@@ -337,7 +338,7 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
           // Rail: logo nằm trên cùng trục với các icon bên dưới
           <div className={`mb-4 ${RAIL_COLUMN}`}>
             <a aria-label="StoryToScene, trang chủ" className={RAIL_ITEM} href="#" title="StoryToScene">
-              <BrandIcon />
+              <BrandIcon className="size-9" />
             </a>
           </div>
         ) : (
@@ -347,7 +348,7 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
               className="flex min-w-0 items-center text-[15px] font-bold tracking-[-0.375px] text-[#111827]"
               href="#"
             >
-              <BrandIcon />
+              <BrandIcon className="h-7 w-auto" />
               <span className="truncate pl-2.5">StoryToScene</span>
             </a>
           </div>
@@ -424,13 +425,9 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
   )
 }
 
-export function BrandIcon() {
-  return (
-    <svg aria-hidden="true" className="size-6 shrink-0" fill="none" viewBox="0 0 24 24">
-      <path d="M4 11v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8H4Z" fill="#EAF7E9" stroke="#39B536" strokeWidth="2" />
-      <path d="m4 11 2-6h12l2 6M7 5l1.5 6M12 5v6m5-6-1.5 6" stroke="#39B536" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
-    </svg>
-  )
+/** Logo StoryToScene (dùng chung ảnh với LogoMark). Mặc định: khung vuông 24px, logo co vừa. */
+export function BrandIcon({ className }: { className?: string }) {
+  return <LogoMark className={className ?? 'size-6'} />
 }
 
 function FolderIcon() {

@@ -11,7 +11,7 @@ export function BillingCycleToggle({ value, onChange }: BillingCycleToggleProps)
     <button
       aria-checked={value === cycle}
       className={cn(
-        'inline-flex h-10 items-center gap-2 rounded-full px-5 text-sm leading-5 font-semibold whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-jade-500/40 focus-visible:outline-none max-sm:px-3.5 max-sm:text-[13px]',
+        'inline-flex h-10 items-center gap-2 rounded-full px-5 text-sm leading-5 font-semibold whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-jade-500/40 focus-visible:outline-none max-sm:px-3.5 max-sm:text-[13px] max-[400px]:h-auto max-[400px]:min-h-10 max-[400px]:flex-wrap max-[400px]:gap-x-2 max-[400px]:gap-y-1 max-[400px]:py-1.5 max-[400px]:whitespace-normal',
         value === cycle
           ? 'bg-jade-500 text-white shadow-[0_8px_20px_-6px_rgb(0_176_116/0.55)]'
           : 'font-medium text-slate-700 hover:bg-slate-100',

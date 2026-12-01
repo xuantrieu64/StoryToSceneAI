@@ -1,4 +1,4 @@
-import { sectionIds } from '@/config/site-links'
+import { sectionIds, siteLinks } from '@/config/site-links'
 
 /** Đường dẫn dùng trong các trang xác thực (khớp với route khai báo trong App.tsx). */
 export const authRoutes = {
@@ -22,7 +22,7 @@ export const authNav = {
   links: [
     { label: 'Bảng giá', href: homeSection(sectionIds.pricing) },
     { label: 'Hướng dẫn', href: homeSection(sectionIds.faq) },
-    { label: 'Blog', href: homeSection(sectionIds.blog) },
+    { label: 'Blog', href: siteLinks.blog },
   ],
 }
 

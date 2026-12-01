@@ -50,7 +50,7 @@ function Upgrade() {
               <BillingCycleToggle value={cycle} onChange={setCycle} />
             </div>
 
-            <div className="mt-6 grid gap-5 xl:grid-cols-3">
+            <div className="mt-6 grid grid-cols-1 gap-5 xl:grid-cols-3">
               {subscriptionPlans.map((plan) => (
                 <PlanCard
                   currentPlanId={subscription.planId}
@@ -67,7 +67,8 @@ function Upgrade() {
             </div>
           </section>
 
-          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+          {/* grid-cols-1 = minmax(0,1fr): không để bảng so sánh (min-w 520px) kéo giãn cột gây tràn ngang ở tablet */}
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
             <FeatureComparison plans={subscriptionPlans} />
             <UsageStats plan={currentPlan} subscription={subscription} />
           </div>

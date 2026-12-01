@@ -34,7 +34,8 @@ export const siteLinks: Record<
   studio: '/dashboard',
   checkoutBasic: undefined,
   checkoutPro: undefined,
-  blog: undefined,
+  /** Blog "Góc điện ảnh" – danh sách bài viết */
+  blog: '/blog',
   releaseNotes: undefined,
   /** Trang Hướng dẫn sử dụng (video) */
   tutorials: '/tutorials',

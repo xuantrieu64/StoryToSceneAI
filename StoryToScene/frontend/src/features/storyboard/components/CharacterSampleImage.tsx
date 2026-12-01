@@ -72,7 +72,7 @@ export function CharacterSampleImage({ sample, name, className, showLabel = fals
         <path d="M40 64 Q45 67 50 64" fill="none" stroke="#9a5b45" strokeLinecap="round" strokeWidth="1.3" />
       </svg>
       {showLabel && (
-        <span className="absolute bottom-1.5 left-1.5 rounded bg-black/45 px-1.5 py-0.5 text-[10px] font-medium text-white">
+        <span className="absolute bottom-1.5 left-1.5 rounded bg-black/45 px-1.5 py-0.5 text-2xs font-medium text-white">
           Ảnh mẫu · {sample.tier === 'premium' ? 'Cao cấp' : 'Thường'}
         </span>
       )}

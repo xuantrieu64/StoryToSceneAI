@@ -36,13 +36,13 @@ export function StudioTerminal() {
             <img src={images.terminalStill} alt="" width={512} height={279} className="absolute inset-0 size-full object-cover" />
             <div aria-hidden="true" className="absolute inset-0 bg-linear-to-t from-night-900/90 via-night-900/10 to-transparent" />
             <div className="absolute top-2.5 left-2.5 flex items-center gap-2">
-              <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] leading-4 font-bold text-white">REC • 24FPS</span>
-              <span className="rounded bg-black/50 px-1.5 py-0.5 text-[10px] leading-4 font-medium text-slate-200">35mm T1.5</span>
+              <span className="rounded bg-rose-600 px-1.5 py-0.5 text-2xs leading-4 font-bold text-white">REC • 24FPS</span>
+              <span className="rounded bg-black/50 px-1.5 py-0.5 text-2xs leading-4 font-medium text-slate-200">35mm T1.5</span>
             </div>
             <div className="absolute inset-x-2.5 bottom-2.5 flex items-end justify-between gap-2">
               <div>
                 <p className="text-[11px] leading-4 font-semibold tracking-[0.04em] text-jade-500">{t.shot}</p>
-                <p className="text-[10px] leading-4 text-slate-300">{t.shotNote}</p>
+                <p className="text-2xs leading-4 text-slate-300">{t.shotNote}</p>
               </div>
               <span className="shrink-0 rounded bg-black/50 px-1.5 py-0.5 text-[11px] leading-4 font-semibold text-jade-500">{t.match}</span>
             </div>
@@ -63,7 +63,7 @@ export function StudioTerminal() {
             >
               <div className="h-full rounded-full bg-jade-500" style={{ width: `${t.dramaRatio}%` }} />
             </div>
-            <div className="mt-2 flex justify-between gap-2 text-[10px] leading-4 text-slate-400">
+            <div className="mt-2 flex justify-between gap-2 text-2xs leading-4 text-slate-400">
               <span>{t.pace}</span>
               <span>{t.conflict}</span>
             </div>

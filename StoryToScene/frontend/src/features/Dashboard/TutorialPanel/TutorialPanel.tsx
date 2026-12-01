@@ -71,9 +71,7 @@ export function TutorialPanel({ open, onClose }: TutorialPanelProps) {
                 <img alt="" className="absolute inset-0 size-full object-cover opacity-60" src={youTubeThumbnailUrl(trailerId)} />
               )}
               <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center gap-3">
-                <span className="grid size-11 place-items-center rounded-xl bg-white/10 ring-1 ring-white/10">
-                  <BrandIcon />
-                </span>
+                <BrandIcon className="h-11 w-auto rounded-xl bg-white p-1.5" />
                 <span className="text-[26px] font-bold tracking-[-0.5px] text-white">StoryToScene</span>
               </span>
               <span
@@ -156,7 +154,7 @@ function LessonRow({ lesson, onOpen }: { lesson: Tutorial; onOpen: () => void })
         {thumbnail && (
           <img alt="" className="absolute inset-0 size-full object-cover" decoding="async" loading="lazy" src={thumbnail} />
         )}
-        <span className="absolute bottom-1 right-1 rounded bg-[#111827]/85 px-1 text-[10px] font-medium leading-4 tabular-nums text-white">
+        <span className="absolute bottom-1 right-1 rounded bg-[#111827]/85 px-1 text-2xs font-medium leading-4 tabular-nums text-white">
           {video.duration ?? (id ? 'Video' : 'Sắp ra mắt')}
         </span>
       </span>

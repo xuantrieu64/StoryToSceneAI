@@ -2,21 +2,33 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
-    use HasFactory, Notifiable, SoftDeletes;
+    use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
+
+    public const ROLE_USER = 'user';
+
+    public const ROLE_ADMIN = 'admin';
 
     protected $table = 'users';
 
+    /**
+     * `role` KHÔNG nằm trong Fillable: chỉ đổi qua lệnh quản trị (`blog:create-admin`)
+     * hoặc gán trực tiếp trong code, không bao giờ từ dữ liệu người dùng gửi lên.
+     * `name` là bí danh của `full_name` (xem accessor `name()` bên dưới) cho phần Blog.
+     */
     protected $fillable = [
         'full_name',
+        'name',
         'email',
         'password',
         'google_id',
@@ -28,6 +40,10 @@ class User extends Authenticatable
         'last_login_at',
         'last_login_ip',
         'password_changed_at',
+    ];
+
+    protected $attributes = [
+        'role' => self::ROLE_USER,
     ];
 
     protected $hidden = [
@@ -116,4 +132,17 @@ class User extends Authenticatable
         return ! is_null($this->two_factor_enabled_at);
     }
 
+    public function isAdmin(): bool
+    {
+        return $this->role === self::ROLE_ADMIN;
+    }
+
+    /** Bí danh `name` ↔ cột `full_name` (code Blog/Admin dùng `name`). */
+    protected function name(): Attribute
+    {
+        return Attribute::make(
+            get: fn () => $this->full_name,
+            set: fn (?string $value) => ['full_name' => $value],
+        );
+    }
 }

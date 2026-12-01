@@ -57,7 +57,7 @@ export function VideoDialog({ open, onClose }: VideoDialogProps) {
               />
             ) : (
               <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[radial-gradient(circle_at_50%_40%,#1d2a26_0%,#0b0f0e_70%)] px-6 text-center">
-                <LogoMark className="size-12 rounded-xl [&_svg]:size-6" />
+                <LogoMark className="h-12 rounded-xl bg-white p-1.5" />
                 <p className="text-lg leading-7 font-semibold text-white">Video sắp ra mắt</p>
                 <p className="max-w-md text-sm leading-6 text-slate-400">
                   Video {languageLabel} cho bài này đang được hoàn thiện và sẽ sớm được cập nhật trên kênh YouTube của StoryToScene.
