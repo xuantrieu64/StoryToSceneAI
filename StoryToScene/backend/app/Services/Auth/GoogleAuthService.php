@@ -133,7 +133,7 @@ class GoogleAuthService
 
             $user = new User;
             $user->forceFill([
-                'name' => $name,
+                'full_name' => $name,
                 'email' => $email,
                 'password' => null,
                 'google_id' => $googleId,
@@ -187,10 +187,7 @@ class GoogleAuthService
 
     private function ensureWallet(User $user): void
     {
-        $user->creditWallet()->firstOrCreate([], [
-            'balance_available' => 0,
-            'balance_held' => 0,
-        ]);
+        $user->creditWallet()->firstOrCreate();
     }
 
     private function avatarUrl(mixed $picture): ?string

@@ -40,6 +40,7 @@ class User extends Authenticatable
     {
         return [
             'password' => 'hashed',
+            'two_factor_recovery_codes' => 'array',
             'two_factor_enabled_at' => 'datetime',
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
@@ -103,6 +104,16 @@ class User extends Authenticatable
     public function activityLogs(): HasMany
     {
         return $this->hasMany(ActivityLog::class, 'user_id');
+    }
+
+    public function creditWallet(): HasOne
+    {
+        return $this->hasOne(CreditWallet::class, 'user_id');
+    }
+
+    public function hasTwoFactorEnabled(): bool
+    {
+        return ! is_null($this->two_factor_enabled_at);
     }
 
 }

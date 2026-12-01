@@ -7,8 +7,8 @@ export type User = {
   two_factor_enabled: boolean
   two_factor_recovery_codes_remaining: number
   wallet?: {
-    balance_available: number
-    balance_held: number
+    usable_credits: number
+    held_credits: number
   } | null
   last_login_at: string | null
   created_at: string | null

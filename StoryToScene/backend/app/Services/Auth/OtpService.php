@@ -6,6 +6,7 @@ use App\Jobs\SendOtpMailJob;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 class OtpService
@@ -62,6 +63,7 @@ class OtpService
 
             DB::table('email_otps')->insert([
                 'user_id' => $userId,
+                'challenge_id' => (string) Str::uuid(),
                 'email' => $email,
                 'purpose' => $purpose,
                 'otp_hash' => hash_hmac('sha256', $otp, (string) config('app.key')),
@@ -70,7 +72,6 @@ class OtpService
                 'last_sent_at' => $now,
                 'consumed_at' => null,
                 'created_at' => $now,
-                'updated_at' => $now,
             ]);
         });
 
@@ -113,7 +114,6 @@ class OtpService
             if (hash_equals((string) $record->otp_hash, $expectedHash)) {
                 DB::table('email_otps')->where('id', $record->id)->update([
                     'consumed_at' => now(),
-                    'updated_at' => now(),
                 ]);
 
                 return true;

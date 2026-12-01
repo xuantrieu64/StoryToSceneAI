@@ -11,7 +11,7 @@ class DatabaseSchemaTest extends TestCase
     private array $expectedColumns = [
         'users' => 18,
         'email_otps' => 12,
-        'refresh_tokens' => 10,
+        'refresh_tokens' => 12,
         'plans' => 13,
         'user_subscriptions' => 10,
         'user_quotas' => 10,
@@ -62,7 +62,7 @@ class DatabaseSchemaTest extends TestCase
         $this->assertSame('sqlsrv', config('database.default'), 'Schema tests must run on SQL Server.');
 
         $this->assertCount(46, $this->expectedColumns);
-        $this->assertSame(355, array_sum($this->expectedColumns));
+        $this->assertSame(357, array_sum($this->expectedColumns));
 
         foreach ($this->expectedColumns as $table => $expectedCount) {
             $actualCount = (int) DB::table('INFORMATION_SCHEMA.COLUMNS')
@@ -83,7 +83,7 @@ class DatabaseSchemaTest extends TestCase
             ->whereIn('sys.tables.name', array_keys($this->expectedColumns))
             ->count();
 
-        $this->assertSame(55, $fkCount);
+        $this->assertSame(56, $fkCount);
 
         $cascadeCount = (int) DB::table('sys.foreign_keys')
             ->where(function ($query) {

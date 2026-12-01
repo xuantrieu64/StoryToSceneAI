@@ -46,14 +46,14 @@ class AuthService
             if ($user === null) {
                 $user = new User;
                 $user->forceFill([
-                    'name' => $data['name'],
+                    'full_name' => $data['name'],
                     'email' => $email,
                     'password' => $data['password'],
                     'email_verified_at' => null,
                 ])->save();
             } else {
                 $user->forceFill([
-                    'name' => $data['name'],
+                    'full_name' => $data['name'],
                     'password' => $data['password'],
                     'email_verified_at' => null,
                 ])->save();
@@ -103,10 +103,7 @@ class AuthService
                 $user->forceFill(['email_verified_at' => now()])->save();
             }
 
-            $user->creditWallet()->firstOrCreate([], [
-                'balance_available' => 0,
-                'balance_held' => 0,
-            ]);
+            $user->creditWallet()->firstOrCreate();
 
             return $this->createSession($user, $request);
         });
