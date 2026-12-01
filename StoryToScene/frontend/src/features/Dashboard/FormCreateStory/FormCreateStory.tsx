@@ -226,7 +226,7 @@ function CreateStoryDialog({
               aria-label="Phong cách, thể loại và bối cảnh"
               className="flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-[#f1f5f9] px-6 py-6 max-[1000px]:px-[18px] max-[760px]:min-h-[550px] max-[760px]:shrink-0 max-[760px]:overflow-visible max-[760px]:border-l-0 max-[760px]:border-t max-[760px]:p-[18px]"
             >
-              <div aria-label="Tùy chọn dự án" className="flex min-h-[31px] shrink-0 items-stretch" role="tablist">
+              <div aria-label="Tùy chọn dự án" className="-mx-1 flex min-h-[31px] shrink-0 items-stretch overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
                 {tabs.map((tab) => (
                   <TabButton active={activeTab === tab.id} id={tab.id} key={tab.id} onClick={() => setActiveTab(tab.id)}>
                     {tab.label}
@@ -389,7 +389,7 @@ function TabButton({ active, children, id, onClick }: TabButtonProps) {
     <button
       aria-controls="create-story-options"
       aria-selected={active}
-      className={`relative inline-flex min-h-[31px] shrink-0 items-center justify-center px-[14px] pb-2 text-xs ${
+      className={`relative inline-flex min-h-[31px] shrink-0 items-center justify-center px-[14px] pb-2 text-xs whitespace-nowrap max-[400px]:px-2.5 ${
         active ? 'text-black' : 'text-[#949494] hover:text-[#4b5563]'
       }`}
       id={`create-story-tab-${id}`}
@@ -463,7 +463,7 @@ function OptionCard({ onClick, option, selected }: OptionCardProps) {
         <strong className="text-xs font-bold leading-[16.5px] text-[#1e293b]">
           {option.name}
         </strong>
-        <span className="text-[10.5px] leading-[17px] text-[#94a3b8]">
+        <span className="text-2xs leading-[17px] text-[#94a3b8]">
           {option.description}
         </span>
       </span>

@@ -13,7 +13,12 @@ const socials = [
   { label: 'Zalo', icon: MessageCircle, href: siteLinks.zalo },
 ]
 
-export function SiteFooter() {
+/**
+ * @param onHomePage  false khi footer nằm ở trang khác trang chủ (vd. Blog): link section "#…" được đổi thành "/#…".
+ */
+export function SiteFooter({ onHomePage = true }: { onHomePage?: boolean }) {
+  const resolve = (href?: string) => (href && !onHomePage && href.startsWith('#') ? `/${href}` : href)
+
   return (
     <footer className="border-t border-slate-100 bg-white">
       <Container className="py-12 lg:py-16">
@@ -51,7 +56,7 @@ export function SiteFooter() {
               <ul className="mt-4 flex flex-col gap-3">
                 {col.links.map((link) => (
                   <li key={link.label}>
-                    <ActionLink href={link.href} className="text-[13px] leading-5 text-slate-500 transition-colors hover:text-slate-900">
+                    <ActionLink href={resolve(link.href)} className="text-[13px] leading-5 text-slate-500 transition-colors hover:text-slate-900">
                       {link.label}
                     </ActionLink>
                   </li>

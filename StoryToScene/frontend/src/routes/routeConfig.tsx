@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react'
+import { lazy, type ComponentType } from 'react'
 import CharacterDetailPage from '@/Page/CharacterDetailPage'
 import Dashboard from '@/Page/Dashboard'
 import Home from '@/Page/Home'
@@ -17,6 +17,24 @@ import AccountSecurity from '@/Page/AccountSecurity'
 import { Smoke } from '@/dev/Smoke'
 import StatusPage from '@/Page/StatusPage'
 import { paths } from './paths'
+
+// Blog & Quản trị: tải theo nhu cầu (không làm nặng bundle của các trang khác)
+const BlogList = lazy(() => import('@/Page/BlogList'))
+const BlogPost = lazy(() => import('@/Page/BlogPost'))
+const AdminLogin = lazy(() => import('@/Page/admin/AdminLogin'))
+const AdminPosts = lazy(() => import('@/Page/admin/AdminPosts'))
+const AdminPostEditor = lazy(() => import('@/Page/admin/AdminPostEditor'))
+const AdminTaxonomies = lazy(() => import('@/Page/admin/AdminTaxonomies'))
+const RequireAdmin = lazy(() =>
+  import('@/features/admin/components/RequireAdmin').then((m) => ({ default: m.RequireAdmin })),
+)
+
+/** Khu quản trị dùng phiên Sanctum riêng (RequireAdmin), không dùng ProtectedRoute. */
+const adminOnly = (Page: ComponentType) => () => (
+  <RequireAdmin>
+    <Page />
+  </RequireAdmin>
+)
 
 export type RouteAccess = 'public' | 'guestOnly' | 'protected'
 
@@ -46,6 +64,14 @@ const routes: RouteConfig[] = [
   { path: '/projects/:projectId/frames', element: () => <ProjectStoryboard mode="frames" />, access: 'protected' },
   { path: '/projects/:projectId/voice', element: () => <ProjectStoryboard mode="voice" />, access: 'protected' },
   { path: '/projects/:projectId/video', element: () => <ProjectStoryboard mode="video" />, access: 'protected' },
+  { path: '/blog', element: BlogList, access: 'public' },
+  { path: '/blog/:slug', element: BlogPost, access: 'public' },
+  { path: '/admin/login', element: AdminLogin, access: 'public' },
+  { path: '/admin', element: adminOnly(AdminPosts), access: 'public' },
+  { path: '/admin/blog', element: adminOnly(AdminPosts), access: 'public' },
+  { path: '/admin/blog/new', element: adminOnly(AdminPostEditor), access: 'public' },
+  { path: '/admin/blog/:postId/edit', element: adminOnly(AdminPostEditor), access: 'public' },
+  { path: '/admin/blog/taxonomies', element: adminOnly(AdminTaxonomies), access: 'public' },
   { path: paths.forbidden, element: () => <StatusPage code={403} />, access: 'public' },
   { path: '*', element: () => <StatusPage code={404} />, access: 'public' },
 ]

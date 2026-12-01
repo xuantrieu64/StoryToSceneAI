@@ -60,7 +60,7 @@ export function AuthPanel({ eyebrow, title, titleId, compact = false, children }
     >
       <CardArt />
       <p className="text-xs leading-4 font-semibold tracking-[0.1em] text-jade-600 uppercase">{eyebrow}</p>
-      <h2 id={titleId} className="mt-2 text-[30px] leading-9 font-bold tracking-[-0.02em] text-slate-800">
+      <h2 id={titleId} className="mt-2 text-[26px] leading-8 font-bold sm:text-[30px] sm:leading-9 tracking-[-0.02em] text-slate-800">
         {title}
       </h2>
       <div className={compact ? 'mt-5' : 'mt-7'}>

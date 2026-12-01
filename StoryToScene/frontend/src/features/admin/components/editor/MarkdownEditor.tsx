@@ -1,0 +1,175 @@
+import { useRef, useState, type ReactNode } from 'react'
+import { Bold, Heading2, Heading3, ImagePlus, Italic, Link2, List, ListOrdered, LoaderCircle, Quote, Table } from 'lucide-react'
+import { toast } from 'sonner'
+import { apiErrorMessage } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import { uploadImage } from '../../api/admin-api'
+
+type ToolId = 'h2' | 'h3' | 'bold' | 'italic' | 'link' | 'ul' | 'ol' | 'quote' | 'table'
+
+const tools: { id: ToolId; label: string; icon: ReactNode }[] = [
+  { id: 'h2', label: 'Tiêu đề H2', icon: <Heading2 className="size-4" /> },
+  { id: 'h3', label: 'Tiêu đề H3', icon: <Heading3 className="size-4" /> },
+  { id: 'bold', label: 'In đậm', icon: <Bold className="size-4" /> },
+  { id: 'italic', label: 'In nghiêng', icon: <Italic className="size-4" /> },
+  { id: 'link', label: 'Chèn liên kết', icon: <Link2 className="size-4" /> },
+  { id: 'ul', label: 'Danh sách', icon: <List className="size-4" /> },
+  { id: 'ol', label: 'Danh sách đánh số', icon: <ListOrdered className="size-4" /> },
+  { id: 'quote', label: 'Trích dẫn', icon: <Quote className="size-4" /> },
+  { id: 'table', label: 'Chèn bảng', icon: <Table className="size-4" /> },
+]
+
+type MarkdownEditorProps = {
+  id: string
+  value: string
+  onChange: (value: string) => void
+  /** Nội dung tab "Xem trước" (HTML render từ server). */
+  preview: ReactNode
+  onPreviewOpen?: () => void
+  error?: string
+}
+
+/** Trình soạn Markdown: thanh công cụ, chèn ảnh (upload), xem trước định dạng thật. */
+export function MarkdownEditor({ id, value, onChange, preview, onPreviewOpen, error }: MarkdownEditorProps) {
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [tab, setTab] = useState<'write' | 'preview'>('write')
+  const [uploading, setUploading] = useState(false)
+
+  /** Thay vùng chọn bằng `before + (chọn hoặc placeholder) + after`, rồi chọn lại phần placeholder. */
+  const apply = (before: string, after = '', placeholder = '') => {
+    const el = textareaRef.current
+    if (!el) return
+    const { selectionStart: start, selectionEnd: end } = el
+    const selected = value.slice(start, end) || placeholder
+    const next = value.slice(0, start) + before + selected + after + value.slice(end)
+    onChange(next)
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(start + before.length, start + before.length + selected.length)
+    })
+  }
+
+  /** Thêm tiền tố cho đầu mỗi dòng đang chọn (heading, danh sách, trích dẫn). */
+  const prefixLines = (prefix: string | ((i: number) => string)) => {
+    const el = textareaRef.current
+    if (!el) return
+    const lineStart = value.lastIndexOf('\n', el.selectionStart - 1) + 1
+    const lineEndIndex = value.indexOf('\n', el.selectionEnd)
+    const lineEnd = lineEndIndex === -1 ? value.length : lineEndIndex
+    const block = value.slice(lineStart, lineEnd)
+    const replaced = block
+      .split('\n')
+      .map((line, i) => (typeof prefix === 'function' ? prefix(i) : prefix) + line.replace(/^(#{1,6}\s|>\s|[-*]\s|\d+\.\s)/, ''))
+      .join('\n')
+    onChange(value.slice(0, lineStart) + replaced + value.slice(lineEnd))
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(lineStart, lineStart + replaced.length)
+    })
+  }
+
+  const insertImage = async (file: File | undefined) => {
+    if (!file) return
+    setUploading(true)
+    try {
+      const image = await uploadImage(file)
+      const el = textareaRef.current
+      const pos = el?.selectionStart ?? value.length
+      const snippet = `\n\n![](${image.url} "Chú thích ảnh (có thể xóa)")\n\n`
+      onChange(value.slice(0, pos) + snippet + value.slice(pos))
+      // Đặt con trỏ vào ô ALT để người viết nhập mô tả ảnh ngay (SEO + trợ năng).
+      requestAnimationFrame(() => {
+        el?.focus()
+        el?.setSelectionRange(pos + 4, pos + 4)
+      })
+      toast.info('Đã chèn ảnh. Hãy nhập mô tả ALT trong cặp [ ].')
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Không tải được ảnh lên.'))
+    } finally {
+      setUploading(false)
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  const runTool = (tool: ToolId) => {
+    switch (tool) {
+      case 'h2':
+        return prefixLines('## ')
+      case 'h3':
+        return prefixLines('### ')
+      case 'bold':
+        return apply('**', '**', 'chữ đậm')
+      case 'italic':
+        return apply('*', '*', 'chữ nghiêng')
+      case 'link':
+        return apply('[', '](https://)', 'văn bản liên kết')
+      case 'ul':
+        return prefixLines('- ')
+      case 'ol':
+        return prefixLines((i) => `${i + 1}. `)
+      case 'quote':
+        return prefixLines('> ')
+      case 'table':
+        return apply('\n\n| Cột 1 | Cột 2 |\n| --- | --- |\n| ', ' | Nội dung |\n\n', 'Nội dung')
+    }
+  }
+
+  const tabClass = (active: boolean) =>
+    cn('h-9 rounded-lg px-3 text-sm font-medium transition-colors', active ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-800')
+
+  return (
+    <div className={cn('overflow-hidden rounded-xl border bg-white', error ? 'border-rose-300' : 'border-slate-200')}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-2 py-1.5">
+        <div role="tablist" aria-label="Chế độ soạn thảo" className="flex gap-1">
+          <button type="button" role="tab" aria-selected={tab === 'write'} onClick={() => setTab('write')} className={tabClass(tab === 'write')}>
+            Soạn thảo
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'preview'}
+            onClick={() => {
+              setTab('preview')
+              onPreviewOpen?.()
+            }}
+            className={tabClass(tab === 'preview')}
+          >
+            Xem trước
+          </button>
+        </div>
+        {tab === 'write' && (
+          <div role="toolbar" aria-label="Định dạng" className="flex flex-wrap items-center gap-0.5">
+            {tools.map((tool) => (
+              <button key={tool.id} type="button" onClick={() => runTool(tool.id)} aria-label={tool.label} title={tool.label} className="grid size-8 place-items-center rounded-md text-slate-600 hover:bg-white hover:text-slate-900">
+                {tool.icon}
+              </button>
+            ))}
+            <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} aria-label="Chèn ảnh" title="Chèn ảnh" className="grid size-8 place-items-center rounded-md text-slate-600 hover:bg-white hover:text-slate-900">
+              {uploading ? <LoaderCircle className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+            </button>
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" tabIndex={-1} onChange={(e) => insertImage(e.target.files?.[0])} />
+          </div>
+        )}
+      </div>
+
+      {tab === 'write' ? (
+        <textarea
+          id={id}
+          ref={textareaRef}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          spellCheck
+          placeholder={'Viết nội dung bằng Markdown…\n\n## Tiêu đề mục\nĐoạn văn…'}
+          className="block min-h-[520px] w-full resize-y bg-white px-4 py-3 font-mono text-[14px] leading-6 text-slate-800 outline-none"
+        />
+      ) : (
+        <div className="min-h-[520px] px-4 py-5 sm:px-6">{preview}</div>
+      )}
+
+      <p className="border-t border-slate-100 px-4 py-2 text-xs leading-4 text-slate-500">
+        Markdown: <code>## H2</code>, <code>### H3</code>, <code>**đậm**</code>, <code>[link](url)</code>, <code>![ALT](ảnh "chú thích")</code>. HTML thô sẽ bị loại bỏ khi hiển thị.
+      </p>
+    </div>
+  )
+}

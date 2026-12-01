@@ -67,7 +67,7 @@ export function AuthIllustration({
       >
         <div className="flex items-center gap-2 px-1.5 pb-2">
           <span className="text-[10px] font-bold text-rose-400">‹•</span>
-          <LogoMark className="size-4 rounded [&_svg]:size-2.5" />
+          <LogoMark className="h-4" />
           <span className="text-[10px] font-bold text-slate-700">StoryToScene</span>
         </div>
         <div className="flex gap-2.5">
@@ -78,7 +78,7 @@ export function AuthIllustration({
                 className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[8.5px] leading-3 font-medium whitespace-nowrap ${active ? 'bg-jade-500 text-white' : 'text-slate-600'}`}
               >
                 <Icon className="size-2.5 shrink-0" />
-                {label}
+                <span className="truncate">{label}</span>
               </li>
             ))}
           </ul>

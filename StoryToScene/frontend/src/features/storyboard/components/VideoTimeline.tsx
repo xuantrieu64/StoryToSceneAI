@@ -201,7 +201,7 @@ export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, on
               </span>
             ))}
             {ticks.map((tick) => (
-              <span className={cn('absolute bottom-1 text-[10px] tabular-nums text-[#9ca3af]', tick > 0 && '-translate-x-1/2')} key={tick} style={{ left: percent(tick) }}>
+              <span className={cn('absolute bottom-1 text-2xs tabular-nums text-[#9ca3af]', tick > 0 && '-translate-x-1/2')} key={tick} style={{ left: percent(tick) }}>
                 {formatClock(tick)}
               </span>
             ))}
@@ -237,9 +237,9 @@ export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, on
                         {status === 'generating' && <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-[#bfdbfe]/60" style={{ width: `${clipProgress(shot, now) * 100}%` }} />}
                         <span className="relative flex items-baseline gap-1 whitespace-nowrap pt-1">
                           <span className="text-[13px] font-bold">{shot.number}</span>
-                          <span className="text-[10px] tabular-nums opacity-75">{shot.duration}s</span>
+                          <span className="text-2xs tabular-nums opacity-75">{shot.duration}s</span>
                         </span>
-                        <span className="relative block truncate text-[10px] opacity-75">{shot.size}</span>
+                        <span className="relative block truncate text-2xs opacity-75">{shot.size}</span>
                       </button>
                     )
                   })}
@@ -255,7 +255,7 @@ export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, on
                       return (
                         <button
                           className={cn(
-                            'absolute inset-y-2.5 overflow-hidden rounded-md px-1.5 text-left text-[10px] font-medium focus-visible:outline-2 focus-visible:outline-[#39b536]',
+                            'absolute inset-y-2.5 overflow-hidden rounded-md px-1.5 text-left text-2xs font-medium focus-visible:outline-2 focus-visible:outline-[#39b536]',
                             ready ? 'bg-[#3b82f6] text-white' : 'border border-dashed border-[#93c5fd] bg-[#eff6ff] text-[#1e40af]',
                           )}
                           key={shot.id}
@@ -276,7 +276,7 @@ export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, on
                 {id === 'sound' &&
                   soundSegments.map((segment) => (
                     <span
-                      className="absolute inset-y-2.5 overflow-hidden rounded-md bg-[#5f8f6a] px-1.5 text-[10px] font-medium leading-[30px] text-white"
+                      className="absolute inset-y-2.5 overflow-hidden rounded-md bg-[#5f8f6a] px-1.5 text-2xs font-medium leading-[30px] text-white"
                       key={`${segment.start}-${segment.label}`}
                       style={{ left: `calc(${percent(segment.start)} + 1px)`, width: `calc(${percent(segment.duration)} - 2px)` }}
                       title={`${segment.label} · ${formatClock(segment.start)}–${formatClock(segment.start + segment.duration)}`}

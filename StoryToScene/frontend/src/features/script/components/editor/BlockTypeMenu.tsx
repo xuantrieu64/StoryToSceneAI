@@ -17,7 +17,7 @@ export function BlockTypeMenu({ type, onChangeType, onDelete, className }: Block
       <Menu.Trigger
         aria-label={`Loại dòng: ${BLOCK_LABELS[type]}. Bấm để đổi loại hoặc xóa`}
         className={cn(
-          'inline-flex h-6 shrink-0 items-center justify-center whitespace-nowrap rounded-md bg-[#f3f4f6] px-2 text-[10.5px] font-semibold uppercase tracking-[0.6px] text-[#6b7280] outline-none transition-colors hover:bg-[#e5e7eb] hover:text-[#374151] focus-visible:ring-2 focus-visible:ring-[#39b536]/40 data-[popup-open]:bg-[#eaf7e9] data-[popup-open]:text-[#39b536]',
+          'inline-flex h-6 shrink-0 items-center justify-center whitespace-nowrap rounded-md bg-[#f3f4f6] px-2 text-2xs font-semibold uppercase tracking-[0.6px] text-[#6b7280] outline-none transition-colors hover:bg-[#e5e7eb] hover:text-[#374151] focus-visible:ring-2 focus-visible:ring-[#39b536]/40 data-[popup-open]:bg-[#eaf7e9] data-[popup-open]:text-[#39b536]',
           className,
         )}
         title="Đổi loại dòng / xóa dòng"

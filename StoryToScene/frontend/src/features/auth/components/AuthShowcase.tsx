@@ -29,7 +29,7 @@ export function AuthHeadline({ badgeIcon: BadgeIcon, badge, title, description }
         <BadgeIcon aria-hidden="true" className="size-4 text-jade-600" />
         {badge}
       </p>
-      <h1 className="mt-6 text-[38px] leading-[1.12] font-bold tracking-[-0.03em] text-slate-800 sm:text-[46px] xl:text-[46px]">{title}</h1>
+      <h1 className="mt-6 text-[32px] leading-[1.15] font-bold tracking-[-0.03em] text-slate-800 sm:text-[46px] sm:leading-[1.12] xl:text-[42px]">{title}</h1>
       <p className="mt-7 max-w-[470px] text-base leading-7 text-slate-600">{description}</p>
     </div>
   )

@@ -22,6 +22,8 @@ export function TierToggle({ tier, onChange, full = false }: TierToggleProps) {
             aria-checked={selected}
             className={cn(
               'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#39b536] max-[560px]:min-w-0 max-[560px]:flex-1 max-[560px]:justify-center',
+              // Điện thoại hẹp: nhãn + số lượt xếp 2 dòng, không để chữ hai nút đè lên nhau
+              'max-[420px]:h-auto max-[420px]:min-h-7 max-[420px]:flex-col max-[420px]:gap-0 max-[420px]:py-1 max-[420px]:leading-4',
               selected ? 'bg-white shadow-sm' : 'hover:bg-white/60',
               full && 'min-w-0 flex-1 justify-center',
             )}

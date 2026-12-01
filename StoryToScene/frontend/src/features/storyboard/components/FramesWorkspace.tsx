@@ -215,7 +215,7 @@ function FrameCard({ shot, heading, now, tierLabel, queuePosition, onGenerate, o
             </span>
           </button>
         )}
-        <span className="pointer-events-none absolute right-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white">{badge}</span>
+        <span className="pointer-events-none absolute right-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-2xs font-medium text-white">{badge}</span>
       </div>
 
       <p className="mb-0 mt-2.5 line-clamp-2 px-1 text-[13px] leading-5 text-[#1f2937]" title={shot.description}>

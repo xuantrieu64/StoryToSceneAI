@@ -344,7 +344,7 @@ function ClipCard({ shot, heading, now, selected, recording, voiceCount, onSelec
     >
       <button aria-label={`Chọn cú máy ${shot.number}`} className="relative w-[168px] shrink-0 overflow-hidden rounded-lg max-[560px]:w-full" onClick={onSelect} type="button">
         <ShotFrame className="[&>span]:hidden" heading={heading} shot={shot} />
-        <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-white">{formatClock(shot.duration)}</span>
+        <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-2xs font-medium tabular-nums text-white">{formatClock(shot.duration)}</span>
         {busy && (
           <span className="absolute inset-0 grid place-items-center bg-white/65">
             <span className="flex flex-col items-center text-[11px] font-medium text-[#1e40af]">

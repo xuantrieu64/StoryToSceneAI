@@ -22,7 +22,7 @@ export function HeroSection() {
 
           <h1
             id="hero-title"
-            className="text-[40px] leading-[1.12] font-bold tracking-[-0.03em] text-slate-900 sm:text-5xl lg:text-[52px]"
+            className="text-[clamp(2rem,10vw,2.5rem)] leading-[1.12] font-bold tracking-[-0.03em] text-slate-900 sm:text-5xl lg:text-[52px]"
           >
             Biến truyện thành <span className="block text-jade-500">kịch bản phim ngắn</span>
           </h1>

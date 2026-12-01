@@ -163,3 +163,83 @@ export async function getBackendHealth(): Promise<unknown> {
   })
   return response.data
 }
+
+/* ------------------------------------------------------------------------- */
+/* Blog & Quản trị: API gốc /api (không /v1), xác thực bằng token Sanctum     */
+/* riêng, tách khỏi phiên JWT của người dùng ở trên.                          */
+/* ------------------------------------------------------------------------- */
+
+/** Khóa lưu token đăng nhập quản trị (Sanctum Bearer token). */
+export const AUTH_TOKEN_KEY = 'storytoscene.auth.token'
+
+export function getAuthToken(): string | null {
+  try {
+    return window.localStorage.getItem(AUTH_TOKEN_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function setAuthToken(token: string | null) {
+  try {
+    if (token) window.localStorage.setItem(AUTH_TOKEN_KEY, token)
+    else window.localStorage.removeItem(AUTH_TOKEN_KEY)
+  } catch {
+    /* localStorage bị chặn: phiên chỉ tồn tại trong tab hiện tại */
+  }
+}
+
+export const rootApi = axios.create({
+  // Mặc định đi qua nginx cùng origin (/api → Laravel).
+  baseURL: apiRootUrl,
+  headers: {
+    Accept: 'application/json',
+  },
+  withCredentials: true,
+})
+
+rootApi.interceptors.request.use((config) => {
+  const token = getAuthToken()
+  if (token) config.headers.set('Authorization', `Bearer ${token}`)
+  return config
+})
+
+// Token hết hạn / bị thu hồi khi đang ở khu quản trị → về trang đăng nhập, giữ lại trang đang mở.
+rootApi.interceptors.response.use(undefined, (error: unknown) => {
+  if (error instanceof AxiosError && error.response?.status === 401 && getAuthToken()) {
+    setAuthToken(null)
+    const { pathname, search } = window.location
+    if (pathname.startsWith('/admin') && pathname !== '/admin/login') {
+      window.location.assign(`/admin/login?next=${encodeURIComponent(pathname + search)}`)
+    }
+  }
+  return Promise.reject(error)
+})
+
+/** Thông báo lỗi dễ đọc từ phản hồi Laravel (validation 422, 403, 404…). */
+export function apiErrorMessage(error: unknown, fallback = 'Đã có lỗi xảy ra. Vui lòng thử lại.'): string {
+  if (error instanceof AxiosError) {
+    const data = error.response?.data as { message?: string; errors?: Record<string, string[]> } | undefined
+    const firstFieldError = data?.errors ? Object.values(data.errors)[0]?.[0] : undefined
+    if (firstFieldError) return firstFieldError
+    if (data?.message) return data.message
+    if (!error.response) return 'Không kết nối được máy chủ. Kiểm tra mạng và thử lại.'
+  }
+  if (isApiError(error)) {
+    const firstFieldError = error.fieldErrors ? Object.values(error.fieldErrors)[0]?.[0] : undefined
+    return firstFieldError || error.message || fallback
+  }
+  return fallback
+}
+
+/** Lỗi validation theo từng trường (422). */
+export function apiFieldErrors(error: unknown): Record<string, string> {
+  if (error instanceof AxiosError && error.response?.status === 422) {
+    const errors = (error.response.data as { errors?: Record<string, string[]> }).errors ?? {}
+    return Object.fromEntries(Object.entries(errors).map(([field, messages]) => [field, messages[0] ?? '']))
+  }
+  if (isApiError(error) && error.status === 422 && error.fieldErrors) {
+    return Object.fromEntries(Object.entries(error.fieldErrors).map(([field, messages]) => [field, messages[0] ?? '']))
+  }
+  return {}
+}

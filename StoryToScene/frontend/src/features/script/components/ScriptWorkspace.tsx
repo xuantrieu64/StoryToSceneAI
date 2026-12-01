@@ -6,6 +6,7 @@ import { patchProject } from '@/features/Dashboard/lib/project-storage'
 import type { Project } from '@/features/Dashboard/types/project'
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
 import { loadStory } from '@/features/story/lib/story-storage'
+import { cn } from '@/lib/utils'
 import { downloadScripts } from '../lib/export-scripts'
 import { removeScriptHistory } from '../lib/script-history'
 import { byEpisode, createScript, loadScripts, nextEpisode, saveScripts, scriptHeading, type Script } from '../lib/script-storage'
@@ -137,9 +138,9 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
             type="search"
             value={queryInput}
           />
-          <button className={greenButton} disabled={!hasScripts} type="submit">
+          <button className={cn(greenButton, 'max-[420px]:w-9 max-[420px]:justify-center max-[420px]:px-0')} disabled={!hasScripts} type="submit">
             <Search aria-hidden="true" className="size-4" />
-            Tìm kiếm
+            <span className="max-[420px]:sr-only">Tìm kiếm</span>
           </button>
         </form>
         <button className={greenButton} onClick={() => openDialog('new')} type="button">

@@ -24,7 +24,7 @@ export function TrailerCard({ video, caption, onPlay }: TrailerCardProps) {
         {/* Khi có link YouTube: dùng ảnh bìa của video làm nền */}
         {id && <img src={youTubeThumbnailUrl(id)} alt="" className="absolute inset-0 size-full object-cover opacity-60" />}
         <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center gap-3">
-          <LogoMark className="size-11 rounded-xl [&_svg]:size-6" />
+          <LogoMark className="h-11 rounded-xl bg-white p-1.5" />
           <span className="text-2xl font-bold tracking-[-0.02em] text-white sm:text-[28px]">StoryToScene</span>
         </span>
         <span className="absolute bottom-5 left-5 inline-flex h-10 items-center gap-2 rounded-full bg-jade-500 px-4 text-sm font-semibold text-white shadow-[0_10px_24px_-10px_rgb(0_176_116/0.8)] transition-colors group-hover:bg-jade-600 sm:bottom-6 sm:left-6">

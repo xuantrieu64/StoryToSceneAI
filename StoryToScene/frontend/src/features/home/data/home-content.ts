@@ -5,7 +5,6 @@ import { anchor, sectionIds, siteLinks } from '@/config/site-links'
  * Tạm dùng ảnh cùng chủ đề đã có trong dự án – thay file tại đây khi có ảnh xuất từ Figma.
  */
 import terminalStill from '@/assets/home/hero/trinh-tham.jpg'
-import blogNovel from '@/assets/home/hero/cong-so.jpg'
 import genreHaiHuoc from '@/assets/home/genres/hai-huoc.jpg'
 import genreThanhXuan from '@/assets/home/genres/thanh-xuan.jpg'
 import genreGiaDinh from '@/assets/home/genres/gia-dinh.jpg'
@@ -20,7 +19,7 @@ export const images = { terminalStill }
 /* ------------------------------ Điều hướng ------------------------------ */
 
 /** `page`: trang mà mục menu này đại diện (để đánh dấu đang chọn). */
-export type NavItem = { label: string; href?: string; page?: 'tutorials' }
+export type NavItem = { label: string; href?: string; page?: 'tutorials' | 'blog' }
 
 /** Menu chính (theo thiết kế trang Hướng dẫn). Section "Quy trình sản xuất" không còn trong menu, vẫn nằm trên trang chủ. */
 export const mainNav: NavItem[] = [
@@ -29,6 +28,7 @@ export const mainNav: NavItem[] = [
   { label: 'Bảng giá', href: anchor(sectionIds.pricing) },
   { label: 'FAQ', href: anchor(sectionIds.faq) },
   { label: 'Hướng dẫn', href: siteLinks.tutorials, page: 'tutorials' },
+  { label: 'Blog', href: siteLinks.blog, page: 'blog' },
 ]
 
 /* ------------------------- Thanh "phân cảnh hôm nay" ------------------------- */
@@ -234,32 +234,6 @@ export const faqs = [
   },
 ]
 
-/* ---------------------------------- Blog ---------------------------------- */
-
-export const blogPosts = [
-  {
-    tag: 'Kỹ thuật biên kịch • 5 phút đọc',
-    date: '18 Tháng 5, 2025',
-    title: "Từ tiểu thuyết 100.000 chữ đến kịch bản 15 phút: Bí quyết cô đọng chi tiết mà không mất 'hồn' truyện",
-    excerpt: "Phương pháp bóc tách 'xương sống xung đột' và chuyển hóa độc thoại nội tâm miên man thành hành động hình ảnh điện ảnh sống động.",
-    src: blogNovel,
-  },
-  {
-    tag: 'Đạo diễn & Visual • 8 phút đọc',
-    date: '12 Tháng 5, 2025',
-    title: '18 Phong cách hình ảnh Auteur: Chọn góc máy & ánh sáng nào cho từng thể loại phim?',
-    excerpt: 'Cẩm nang phân loại phong cách thị giác từ Low-Key rùng rợn đến góc quay Anamorphic sử thi, giúp đạo diễn định hình visual identity.',
-    src: genreHanhDong,
-  },
-  {
-    tag: 'Tiền kỳ & Xuất bản • 6 phút đọc',
-    date: '05 Tháng 5, 2025',
-    title: 'Cách định dạng kịch bản Hollywood chuẩn Final Draft cho các cuộc thi phim ngắn quốc tế',
-    excerpt: 'Tìm hiểu quy chuẩn slugline, căn lề thoại, mô tả hành động và cách chuẩn bị hồ sơ kịch bản dự thi liên hoan phim chuyên nghiệp.',
-    src: genreSuThi,
-  },
-]
-
 /* --------------------------------- Footer --------------------------------- */
 
 export type FooterLink = { label: string; href?: string }
@@ -279,6 +253,7 @@ export const footerColumns: { title: string; links: FooterLink[] }[] = [
     links: [
       { label: 'Tài liệu hướng dẫn', href: siteLinks.docs },
       { label: 'Câu hỏi thường gặp', href: anchor(sectionIds.faq) },
+      { label: 'Blog Góc điện ảnh', href: siteLinks.blog },
       { label: 'Kho kịch bản mẫu', href: anchor(sectionIds.pipeline) },
       { label: 'Hội biên kịch AI', href: siteLinks.community },
     ],

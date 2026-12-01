@@ -97,7 +97,7 @@ export function ShotDetailTable({ storyboard, selectedShot, highlightedShot, onO
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-[#eceef1] bg-white">
+    <div className="relative overflow-x-auto rounded-xl border border-[#eceef1] bg-white">
       <table className="w-full min-w-[920px] table-fixed border-collapse text-left text-[13px] leading-5">
         <colgroup>
           {COLUMNS.map((column, index) => (

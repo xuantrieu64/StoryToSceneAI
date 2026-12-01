@@ -17,7 +17,7 @@ export function TutorialsHero({ lessonCount, totalMinutes, languageFilter, trail
       <Container className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-14">
         <div>
           <p className="text-xs leading-4 font-semibold tracking-[0.12em] text-jade-600 uppercase">Hướng dẫn</p>
-          <h1 id="tutorials-title" className="mt-3 text-[36px] leading-[1.12] font-bold tracking-[-0.03em] text-slate-900 sm:text-[44px] lg:text-[48px]">
+          <h1 id="tutorials-title" className="mt-3 text-[clamp(1.875rem,9vw,2.25rem)] leading-[1.12] font-bold tracking-[-0.03em] text-slate-900 sm:text-[44px] lg:text-[48px]">
             Học StoryToScene <span className="sm:block">qua {lessonCount} video ngắn</span>
           </h1>
           <p className="mt-5 max-w-[520px] text-base leading-7 text-slate-600 sm:text-[17px]">

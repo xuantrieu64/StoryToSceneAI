@@ -44,7 +44,7 @@ export function ScriptCard({ script, href, selected, onToggle, onDelete }: Scrip
       <div className="flex items-center justify-between gap-3">
         {firstScene ? (
           <p className="m-0 flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-[#4b5563]" title={[sceneHeading(firstScene, 0), firstScene.summary].filter(Boolean).join(' – ')}>
-            <span className="shrink-0 max-[420px]:shrink">{sceneHeading(firstScene, 0)}</span>
+            <span className="shrink-0 max-[420px]:min-w-0 max-[420px]:shrink max-[420px]:truncate">{sceneHeading(firstScene, 0)}</span>
             {firstScene.summary && (
               <>
                 <Triangle aria-hidden="true" className="size-3 shrink-0 text-[#6b7280]" strokeWidth={1.8} />

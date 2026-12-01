@@ -34,40 +34,40 @@ export function PlanCard({ plan, cycle, currentPlanId, onCheckoutUnavailable }: 
   const isLower = planRank[plan.id] < planRank[currentPlanId]
   const checkoutHref = plan.checkoutHref?.[cycle]
   const ctaClass = featured
-    ? homeButton({ variant: 'primary', size: 'block', className: 'h-12 bg-[linear-gradient(180deg,#00b074_0%,#009865_100%)] text-base font-bold' })
-    : homeButton({ variant: 'outline', size: 'block', className: 'h-12 text-base font-bold text-jade-600 hover:text-jade-700' })
+    ? homeButton({ variant: 'primary', size: 'block', className: 'h-12 max-sm:h-auto max-sm:min-h-12 max-sm:py-2.5 max-sm:text-sm max-sm:whitespace-normal max-sm:text-center bg-[linear-gradient(180deg,#00b074_0%,#009865_100%)] text-base font-bold' })
+    : homeButton({ variant: 'outline', size: 'block', className: 'h-12 max-sm:h-auto max-sm:min-h-12 max-sm:py-2.5 max-sm:text-sm max-sm:whitespace-normal max-sm:text-center text-base font-bold text-jade-600 hover:text-jade-700' })
 
   return (
     <article
       aria-labelledby={`plan-${plan.id}-name`}
       className={cn(
-        'relative flex flex-col rounded-2xl p-6',
+        'relative flex flex-col rounded-2xl p-6 max-sm:p-4',
         featured
           ? 'border-2 border-jade-500 bg-[linear-gradient(180deg,#effaf5_0%,#ffffff_70%)] shadow-[0_24px_50px_-28px_rgb(0_176_116/0.55)]'
           : 'border border-slate-200 bg-white shadow-xs',
       )}
     >
       {featured && (
-        <span className="absolute -top-3 right-4 inline-flex items-center gap-1 rounded-md bg-jade-500 px-2.5 py-1 text-xs leading-4 font-semibold text-white shadow-sm">
+        <span className="absolute -top-3 right-4 inline-flex items-center gap-1 rounded-md bg-jade-500 px-2.5 py-1 text-xs leading-4 font-semibold text-white shadow-sm max-sm:static max-sm:mb-3 max-sm:self-start">
           <Star aria-hidden="true" className="size-3.5 fill-amber-300 text-amber-300" />
           {FEATURED_BADGE}
         </span>
       )}
 
-      <div className="flex items-center gap-4">
-        <span className={cn('grid size-14 shrink-0 place-items-center rounded-full', badge)}>
-          <Icon aria-hidden="true" className="size-7" strokeWidth={1.75} />
+      <div className="flex items-center gap-4 max-sm:gap-3">
+        <span className={cn('grid size-14 shrink-0 place-items-center rounded-full max-sm:size-11', badge)}>
+          <Icon aria-hidden="true" className="size-7 max-sm:size-6" strokeWidth={1.75} />
         </span>
         <div className="min-w-0">
-          <h3 id={`plan-${plan.id}-name`} className="m-0 text-xl leading-7 font-bold text-slate-900">
+          <h3 id={`plan-${plan.id}-name`} className="m-0 text-xl leading-7 font-bold text-slate-900 max-sm:text-lg max-sm:leading-6">
             {content.name}
           </h3>
           <p className="m-0 text-[13px] leading-5 text-slate-500">{content.audience}</p>
         </div>
       </div>
 
-      <p className="mt-6 mb-0 flex flex-wrap items-baseline gap-x-2">
-        <span className="text-[32px] leading-10 font-bold tracking-[-0.02em] text-slate-900 tabular-nums">{formatNumber(price)} đ</span>
+      <p className="mt-6 mb-0 flex flex-wrap items-baseline gap-x-2 max-sm:mt-4">
+        <span className="text-[32px] leading-10 font-bold tracking-[-0.02em] text-slate-900 tabular-nums max-sm:text-[28px] max-sm:leading-9">{formatNumber(price)} đ</span>
         <span className="text-base text-slate-500">/ {unit}</span>
       </p>
       {cycle === 'yearly' && !isFree && (

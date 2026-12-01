@@ -110,7 +110,7 @@ export function ShotFrame({ shot, heading, className }: ShotFrameProps) {
         )}
         {rendered && <rect fill={`url(#${vignetteId})`} height="90" width="160" />}
       </svg>
-      <span className="absolute bottom-1.5 left-1.5 rounded bg-black/45 px-1.5 py-0.5 text-[10px] font-medium text-white">{label}</span>
+      <span className="absolute bottom-1.5 left-1.5 rounded bg-black/45 px-1.5 py-0.5 text-2xs font-medium text-white">{label}</span>
     </div>
   )
 }

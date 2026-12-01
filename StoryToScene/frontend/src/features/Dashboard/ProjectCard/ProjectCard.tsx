@@ -30,7 +30,7 @@ export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
           <img alt="" className="absolute inset-0 size-full object-cover" decoding="async" loading="lazy" src={cover} />
         ) : (
           <span aria-hidden="true" className="absolute inset-0 grid place-items-center bg-[linear-gradient(135deg,#f3faf2_0%,#eaf7e9_100%)]">
-            <BrandIcon />
+            <BrandIcon className="h-14 w-auto" />
           </span>
         )}
 
