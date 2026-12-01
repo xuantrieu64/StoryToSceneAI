@@ -2,12 +2,15 @@ import { useId, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { ArrowRight, Eye, EyeOff, Lock, Mail, MailCheck, RotateCw, Send, UserRound } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { z } from 'zod'
 import { siteLinks } from '@/config/site-links'
 import { ActionLink } from '@/features/home/components/shared/ActionLink'
-import { AUTH_NOT_CONNECTED, authRoutes } from '../auth-config'
-import { FormNotice, GoogleButton, OrDivider, PrimaryButton, TextField } from './FormControls'
+import { authRoutes } from '../auth-config'
+import { FormNotice, OrDivider, PrimaryButton, TextField } from './FormControls'
+import { GoogleLoginButton } from './GoogleLoginButton'
+import { useAuth } from '../AuthContext'
+import axios from 'axios'
 import { OtpInput } from './OtpInput'
 import { PasswordStrength } from './PasswordStrength'
 
@@ -20,7 +23,7 @@ const registerSchema = z
     email: z.email('Vui lòng nhập email hợp lệ.'),
     password: z.string().min(MIN_PASSWORD, `Mật khẩu cần tối thiểu ${MIN_PASSWORD} ký tự.`),
     confirmPassword: z.string().min(1, 'Vui lòng nhập lại mật khẩu.'),
-    code: z.string().regex(new RegExp(`^\\d{${OTP_LENGTH}}$`), `Vui lòng nhập đủ ${OTP_LENGTH} số của mã xác minh.`),
+    code: z.string(),
     agree: z.boolean().refine((v) => v, 'Bạn cần đồng ý Điều khoản sử dụng và Chính sách bảo mật.'),
   })
   .refine((v) => v.password === v.confirmPassword, {
@@ -30,7 +33,7 @@ const registerSchema = z
 
 type RegisterValues = z.infer<typeof registerSchema>
 /** Nơi hiện thông báo "chưa kết nối máy chủ" – ngay dưới nút vừa bấm. */
-type NoticeAt = 'code' | 'submit' | 'google' | null
+type NoticeAt = string | null
 
 /** Nút hiện/ẩn mật khẩu nằm trong ô nhập. */
 function VisibilityToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
@@ -48,6 +51,8 @@ function VisibilityToggle({ shown, onToggle }: { shown: boolean; onToggle: () =>
 }
 
 export function RegisterForm() {
+  const navigate = useNavigate()
+  const { register: registerAccount, googleLogin, isLoading } = useAuth()
   const id = useId()
   const [notice, setNotice] = useState<NoticeAt>(null)
   const [showPassword, setShowPassword] = useState(false)
@@ -66,20 +71,51 @@ export function RegisterForm() {
     else setFocus('email')
   }
 
-  /** Đăng ký bằng Google: cần đồng ý điều khoản trước. */
-  const googleSignUp = () => {
+  const handleGoogleCredential = async (credential: string) => {
     if (!agreed) {
       setError('agree', { message: 'Bạn cần đồng ý Điều khoản sử dụng và Chính sách bảo mật trước khi đăng ký bằng Google.' })
       setFocus('agree')
       return
     }
-    setNotice('google')
+    setNotice(null)
+    try {
+      await googleLogin(credential)
+      navigate(authRoutes.dashboard, { replace: true })
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        const messages = error.response?.data?.errors
+        const credentialMessage = typeof messages?.credential?.[0] === 'string' ? messages.credential[0] : null
+        const responseMessage = typeof error.response?.data?.message === 'string' ? error.response.data.message : null
+        setNotice(credentialMessage ?? responseMessage ?? 'Google từ chối đăng ký.')
+      } else {
+        setNotice('Không thể kết nối máy chủ.')
+      }
+    }
+  }
+
+  const submitAccount = async (values: RegisterValues) => {
+    setNotice(null)
+    try {
+      await registerAccount({
+        full_name: values.fullName,
+        email: values.email,
+        password: values.password,
+      })
+      navigate(authRoutes.dashboard, { replace: true })
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        const message = error.response?.data?.message
+        setNotice(typeof message === 'string' ? message : 'Đăng ký không thành công.')
+      } else {
+        setNotice('Không thể kết nối máy chủ.')
+      }
+    }
   }
 
   const codeLabelId = `${id}-code-label`
 
   return (
-    <form noValidate onSubmit={handleSubmit(() => setNotice('submit'))}>
+    <form noValidate onSubmit={handleSubmit(submitAccount)}>
       <div className="flex flex-col gap-4">
         <TextField
           id={`${id}-name`}
@@ -156,7 +192,7 @@ export function RegisterForm() {
             Gửi mã xác minh
           </button>
         </div>
-        {notice === 'code' && <FormNotice>{AUTH_NOT_CONNECTED}</FormNotice>}
+        {notice === 'code' && <FormNotice tone="error">Gửi mã xác minh email chưa được cấu hình.</FormNotice>}
 
         <p id={codeLabelId} className="mt-4 mb-2 text-sm leading-5 font-semibold text-slate-800">
           Nhập mã xác minh
@@ -232,18 +268,20 @@ export function RegisterForm() {
 
       <PrimaryButton
         type="submit"
+        disabled={isLoading}
         className="mt-5 h-[52px] gap-2 rounded-xl bg-jade-700 text-base shadow-[0_12px_24px_-12px_rgb(3_108_69/0.7)] hover:bg-jade-800"
       >
-        Đăng ký tài khoản
+        {isLoading ? 'Đang đăng ký...' : 'Đăng ký tài khoản'}
         <ArrowRight aria-hidden="true" className="size-5" />
       </PrimaryButton>
-      {notice === 'submit' && <FormNotice>{AUTH_NOT_CONNECTED}</FormNotice>}
+      {notice && notice !== 'code' && <FormNotice tone="error">{notice}</FormNotice>}
 
       <OrDivider label="Hoặc" />
-      <GoogleButton className="h-[52px] gap-3 rounded-xl text-base font-semibold [&_svg]:size-5" onClick={googleSignUp}>
-        Đăng ký bằng Google
-      </GoogleButton>
-      {notice === 'google' && <FormNotice>{AUTH_NOT_CONNECTED}</FormNotice>}
+      <GoogleLoginButton
+        className="h-[52px] gap-3 rounded-xl text-base font-semibold [&_svg]:size-5"
+        onCredential={handleGoogleCredential}
+        onFailure={setNotice}
+      />
 
       <p className="mt-6 text-center text-[15px] leading-6 text-slate-700">
         Đã có tài khoản?{' '}

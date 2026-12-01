@@ -2,10 +2,13 @@ import { useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { z } from 'zod'
-import { AUTH_NOT_CONNECTED, authRoutes } from '../auth-config'
-import { FormNotice, GoogleButton, OrDivider, PrimaryButton, TextField } from './FormControls'
+import { authRoutes } from '../auth-config'
+import { FormNotice, OrDivider, PrimaryButton, TextField } from './FormControls'
+import { GoogleLoginButton } from './GoogleLoginButton'
+import { useAuth } from '../AuthContext'
+import axios from 'axios'
 
 const emailField = z.email('Vui lòng nhập email hợp lệ.')
 
@@ -21,7 +24,7 @@ const bigPrimary = 'h-[52px] gap-2 rounded-xl bg-jade-700 text-base hover:bg-jad
 const bigGoogle = 'h-[52px] gap-3 rounded-xl text-base font-semibold [&_svg]:size-5'
 
 /** Đăng nhập bằng mật khẩu: email, mật khẩu (hiện/ẩn), ghi nhớ đăng nhập. */
-function PasswordForm({ onSubmitted, onForgot }: { onSubmitted: () => void; onForgot: () => void }) {
+function PasswordForm({ onSubmitted, onForgot, submitting }: { onSubmitted: (values: z.infer<typeof passwordSchema>) => void; onForgot: () => void; submitting: boolean }) {
   const id = useId()
   const [showPassword, setShowPassword] = useState(false)
   const { register, handleSubmit, formState } = useForm<z.infer<typeof passwordSchema>>({
@@ -73,8 +76,8 @@ function PasswordForm({ onSubmitted, onForgot }: { onSubmitted: () => void; onFo
         <input type="checkbox" className="size-5 shrink-0 cursor-pointer rounded accent-jade-600" {...register('remember')} />
         Ghi nhớ đăng nhập trên thiết bị này
       </label>
-      <PrimaryButton type="submit" className={bigPrimary}>
-        Đăng nhập
+      <PrimaryButton type="submit" className={bigPrimary} disabled={submitting}>
+        {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
         <ArrowRight aria-hidden="true" className="size-5" />
       </PrimaryButton>
     </form>
@@ -115,27 +118,59 @@ function CodeForm({ onSubmitted, onBack }: { onSubmitted: () => void; onBack: ()
 
 export function LoginForm() {
   const [mode, setMode] = useState<'password' | 'code'>('password')
-  const [notice, setNotice] = useState(false)
-  const showNotice = () => setNotice(true)
+  const [notice, setNotice] = useState<string | null>(null)
+  const { login, googleLogin, isLoading } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const from = (location.state as { from?: string } | null)?.from ?? authRoutes.dashboard
   const switchMode = (next: 'password' | 'code') => {
     setMode(next)
-    setNotice(false)
+    setNotice(null)
+  }
+
+  const handlePasswordLogin = async (values: z.infer<typeof passwordSchema>) => {
+    try {
+      await login({ email: values.email, password: values.password, remember: values.remember })
+      navigate(from, { replace: true })
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        const messages = error.response?.data?.errors
+        setNotice(typeof messages?.email?.[0] === 'string' ? messages.email[0] : 'Đăng nhập không thành công.')
+      } else {
+        setNotice('Không thể kết nối máy chủ.')
+      }
+    }
+  }
+
+  const handleGoogleLogin = async (credential: string) => {
+    setNotice(null)
+    try {
+      await googleLogin(credential)
+      navigate(from, { replace: true })
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        const messages = error.response?.data?.errors
+        const credentialMessage = typeof messages?.credential?.[0] === 'string' ? messages.credential[0] : null
+        const responseMessage = typeof error.response?.data?.message === 'string' ? error.response.data.message : null
+        setNotice(credentialMessage ?? responseMessage ?? 'Google từ chối đăng nhập.')
+      } else {
+        setNotice('Không thể kết nối máy chủ.')
+      }
+    }
   }
 
   return (
     <div>
-      <GoogleButton className={bigGoogle} onClick={showNotice}>
-        Tiếp tục với Google
-      </GoogleButton>
+      <GoogleLoginButton className={bigGoogle} onCredential={handleGoogleLogin} onFailure={setNotice} />
       <OrDivider label="HOẶC" />
 
       {mode === 'password' ? (
-        <PasswordForm onSubmitted={showNotice} onForgot={() => switchMode('code')} />
+        <PasswordForm onSubmitted={handlePasswordLogin} onForgot={() => switchMode('code')} submitting={isLoading} />
       ) : (
-        <CodeForm onSubmitted={showNotice} onBack={() => switchMode('password')} />
+        <CodeForm onSubmitted={() => setNotice('Đăng nhập bằng mã email chưa được cấu hình.')} onBack={() => switchMode('password')} />
       )}
 
-      {notice && <FormNotice>{AUTH_NOT_CONNECTED}</FormNotice>}
+      {notice && <FormNotice tone="error">{notice}</FormNotice>}
 
       <p className="mt-7 text-center text-[15px] leading-6 text-slate-700">
         Chưa có tài khoản?{' '}

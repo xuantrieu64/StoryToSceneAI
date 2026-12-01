@@ -2,6 +2,8 @@ import { useRef, useState, useSyncExternalStore, type CSSProperties, type Keyboa
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { siteLinks } from '@/config/site-links'
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from '@/features/auth/AuthContext'
 
 /* Kéo thanh phân chia để đổi chiều rộng Sidebar (chỉ trên màn hình > 760px). */
 const SIDEBAR_DEFAULT_WIDTH = 256
@@ -200,6 +202,8 @@ function OpenProjectSection({ rail, project }: { rail: boolean; project: OpenPro
 }
 
 export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = false, openProject }: SidebarProps) {
+  const navigate = useNavigate()
+  const { user, logout } = useAuth()
   const [collapsed, setCollapsed] = useState(false)
   const isNarrow = useIsNarrow()
   /** Thu gọn (người dùng chọn) hoặc màn hình hẹp → hiển thị dạng rail chỉ có icon. */
@@ -382,19 +386,27 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
         )}
 
         <button
-          aria-label="Tài khoản tvxt12"
+          aria-label={user ? `Tài khoản ${user.full_name || user.email}` : 'Tài khoản'}
           className={`${rail ? RAIL_ITEM : 'mt-2 flex w-full items-center rounded-lg px-1.5 pb-1.5 pt-2 text-left'} hover:bg-gray-50`}
-          title={rail ? 'tvxt12' : undefined}
+          title={rail ? (user?.full_name || user?.email || 'Tài khoản') : 'Đăng xuất'}
+          onClick={async () => {
+            try {
+              await logout()
+              navigate('/login', { replace: true })
+            } catch {
+              navigate('/login', { replace: true })
+            }
+          }}
           type="button"
         >
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#eaf7e9] text-xs font-bold text-[#39b536]">
-            T
+            {(user?.full_name?.trim()[0] || user?.email?.trim()[0] || 'U').toUpperCase()}
           </span>
           {!rail && (
             <>
               <span className="grid min-w-0 flex-1 pl-2.5">
-                <strong className="truncate text-xs leading-4 text-[#111827]">tvxt12</strong>
-                <small className="truncate text-[11px] text-[#6b7280]">tvxt12@gmail.com</small>
+                <strong className="truncate text-xs leading-4 text-[#111827]">{user?.full_name || 'Người dùng'}</strong>
+                <small className="truncate text-[11px] text-[#6b7280]">{user?.email || ''}</small>
               </span>
               <ChevronIcon />
             </>

@@ -26,6 +26,3 @@ export const authNav = {
   ],
 }
 
-/** Thông báo dùng chung khi backend chưa có API xác thực (routes/api.php chỉ có /user và /health). */
-export const AUTH_NOT_CONNECTED =
-  'Chức năng này chưa được kết nối máy chủ (backend chưa có API đăng nhập/đăng ký). Dữ liệu bạn nhập chưa được gửi đi.'
