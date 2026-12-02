@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\Plan\PlanController;
 use App\Http\Middleware\ValidateRefreshRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +35,7 @@ Route::prefix('v1')->group(function () {
     });
 
     Route::get('/me', [AuthController::class, 'me'])->middleware(['jwt', 'throttle:auth-me']);
+    Route::get('/plans', [PlanController::class, 'index']);
 });
 
 Route::get('/health', function () {
