@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class DatabaseSchemaTest extends TestCase
@@ -59,15 +58,15 @@ class DatabaseSchemaTest extends TestCase
 
     public function test_business_schema_has_exact_table_and_column_counts(): void
     {
-        $this->assertSame('sqlsrv', config('database.default'), 'Schema tests must run on SQL Server.');
+        $this->assertSame('mysql', config('database.default'), 'Schema tests must run on MySQL.');
 
         $this->assertCount(46, $this->expectedColumns);
         $this->assertSame(357, array_sum($this->expectedColumns));
 
         foreach ($this->expectedColumns as $table => $expectedCount) {
-            $actualCount = (int) DB::table('INFORMATION_SCHEMA.COLUMNS')
-                ->where('TABLE_SCHEMA', 'dbo')
-                ->where('TABLE_NAME', $table)
+            $actualCount = (int) DB::table('information_schema.columns')
+                ->where('table_schema', DB::getDatabaseName())
+                ->where('table_name', $table)
                 ->count();
 
             $this->assertSame($expectedCount, $actualCount, "Unexpected column count for {$table}");
@@ -76,44 +75,56 @@ class DatabaseSchemaTest extends TestCase
 
     public function test_business_schema_has_expected_foreign_keys_and_no_cascade(): void
     {
-        $this->assertSame('sqlsrv', config('database.default'), 'Schema tests must run on SQL Server.');
+        $this->assertSame('mysql', config('database.default'), 'Schema tests must run on MySQL.');
 
-        $fkCount = (int) DB::table('sys.foreign_keys')
-            ->join('sys.tables', 'sys.foreign_keys.parent_object_id', '=', 'sys.tables.object_id')
-            ->whereIn('sys.tables.name', array_keys($this->expectedColumns))
+        $fkCount = (int) DB::table('information_schema.table_constraints')
+            ->where('constraint_schema', DB::getDatabaseName())
+            ->where('constraint_type', 'FOREIGN KEY')
+            ->whereIn('table_name', array_keys($this->expectedColumns))
             ->count();
 
         $this->assertSame(56, $fkCount);
 
-        $cascadeCount = (int) DB::table('sys.foreign_keys')
+        $cascadeCount = (int) DB::table('information_schema.referential_constraints')
+            ->where('constraint_schema', DB::getDatabaseName())
+            ->whereIn('table_name', array_keys($this->expectedColumns))
             ->where(function ($query) {
-                $query->where('delete_referential_action', '!=', 0)
-                    ->orWhere('update_referential_action', '!=', 0);
+                $query->whereNotIn('delete_rule', ['RESTRICT', 'NO ACTION'])
+                    ->orWhereNotIn('update_rule', ['RESTRICT', 'NO ACTION']);
             })
             ->count();
 
         $this->assertSame(0, $cascadeCount);
     }
 
-    public function test_nullable_unique_indexes_are_filtered(): void
+    public function test_nullable_columns_have_unique_indexes(): void
     {
-        $this->assertSame('sqlsrv', config('database.default'), 'Schema tests must run on SQL Server.');
+        $this->assertSame('mysql', config('database.default'), 'Schema tests must run on MySQL.');
 
         $indexes = [
-            'users' => 'users_google_id_unique',
-            'user_subscriptions' => 'user_subscriptions_transaction_code_unique',
-            'credit_purchases' => 'credit_purchases_transaction_code_unique',
+            'users' => ['google_id', 'users_google_id_unique'],
+            'user_subscriptions' => ['transaction_code', 'user_subscriptions_transaction_code_unique'],
+            'credit_purchases' => ['transaction_code', 'credit_purchases_transaction_code_unique'],
         ];
 
-        foreach ($indexes as $table => $index) {
-            $hasFilter = (int) DB::selectOne(
-                'SELECT CAST(has_filter AS int) AS has_filter FROM sys.indexes i
-                 JOIN sys.tables t ON t.object_id = i.object_id
-                 WHERE t.name = ? AND i.name = ?',
-                [$table, $index]
-            )->has_filter;
+        foreach ($indexes as $table => [$column, $index]) {
+            $uniqueIndex = DB::selectOne(
+                'SELECT NON_UNIQUE AS non_unique FROM information_schema.statistics
+                 WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1',
+                [DB::getDatabaseName(), $table, $index]
+            );
 
-            $this->assertSame(1, $hasFilter);
+            $this->assertNotNull($uniqueIndex, "Missing unique index {$index}");
+            $this->assertSame(0, (int) $uniqueIndex->non_unique, "Index {$index} is not unique");
+
+            $columnMetadata = DB::selectOne(
+                'SELECT IS_NULLABLE AS is_nullable FROM information_schema.columns
+                 WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+                [DB::getDatabaseName(), $table, $column]
+            );
+
+            $this->assertNotNull($columnMetadata, "Missing column {$table}.{$column}");
+            $this->assertSame('YES', $columnMetadata->is_nullable, "{$table}.{$column} must remain nullable");
         }
     }
 }

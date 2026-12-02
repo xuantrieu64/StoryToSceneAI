@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -11,12 +10,12 @@ return new class extends Migration
     {
         Schema::create('script_versions', function (Blueprint $table) {
             $table->id();
-            $table->bigInteger('script_id');
+            $table->unsignedBigInteger('script_id');
             $table->integer('version_number');
             $table->integer('total_char_count')->default(0);
             $table->longText('snapshot_json');
-            $table->bigInteger('created_by');
-            $table->dateTime('created_at', 7)->default(DB::raw('SYSDATETIME()'));
+            $table->unsignedBigInteger('created_by');
+            $table->dateTime('created_at', 6)->useCurrent();
 
             $table->foreign('script_id')->references('id')->on('scripts');
             $table->foreign('created_by')->references('id')->on('users');

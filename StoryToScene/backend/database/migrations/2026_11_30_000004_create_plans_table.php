@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -22,7 +21,7 @@ return new class extends Migration
             $table->integer('daily_prem_images_limit')->default(0);
             $table->integer('monthly_voice_chars_limit')->default(0);
             $table->boolean('is_active')->default(true);
-            $table->dateTime('created_at', 7)->default(DB::raw('SYSDATETIME()'));
+            $table->dateTime('created_at')->useCurrent();
 
         });
     }

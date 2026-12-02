@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -11,11 +10,11 @@ return new class extends Migration
     {
         Schema::create('story_sources', function (Blueprint $table) {
             $table->id();
-            $table->bigInteger('project_id');
+            $table->unsignedBigInteger('project_id');
             $table->string('file_name', 255)->nullable();
             $table->longText('raw_content');
             $table->integer('word_count')->default(0);
-            $table->dateTime('uploaded_at', 7)->default(DB::raw('SYSDATETIME()'));
+            $table->dateTime('uploaded_at', 6)->useCurrent();
 
             $table->foreign('project_id')->references('id')->on('projects');
         });
