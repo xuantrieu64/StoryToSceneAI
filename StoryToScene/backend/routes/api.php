@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Plan\PlanController;
+use App\Http\Controllers\Project\ProjectController;
 use App\Http\Middleware\ValidateRefreshRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +37,12 @@ Route::prefix('v1')->group(function () {
 
     Route::get('/me', [AuthController::class, 'me'])->middleware(['jwt', 'throttle:auth-me']);
     Route::get('/plans', [PlanController::class, 'index']);
+    Route::prefix('projects')->middleware('jwt')->group(function () {
+        Route::get('/', [ProjectController::class, 'index']);
+        Route::post('/', [ProjectController::class, 'store']);
+        Route::match(['put', 'patch'], '/{project}', [ProjectController::class, 'update']);
+        Route::delete('/{project}', [ProjectController::class, 'destroy']);
+    });
 });
 
 Route::get('/health', function () {

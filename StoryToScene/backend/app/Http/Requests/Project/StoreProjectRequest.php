@@ -13,6 +13,37 @@ class StoreProjectRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $input = [];
+        if (! $this->has('title') && $this->has('name')) {
+            $input['title'] = $this->input('name');
+        }
+        if (! $this->has('project_type') && $this->has('type')) {
+            $input['project_type'] = $this->input('type');
+        }
+        if (! $this->has('genre') && ($this->has('genreNote') || $this->has('storyGenreId'))) {
+            $input['genre'] = $this->filled('genreNote')
+                ? $this->input('genreNote')
+                : $this->input('storyGenreId');
+        }
+        if (! $this->has('target_language') && $this->has('aiLanguage')) {
+            $input['target_language'] = $this->input('aiLanguage');
+        }
+        if (! $this->has('aspect_ratio') && $this->has('aspectRatio')) {
+            $input['aspect_ratio'] = $this->input('aspectRatio');
+        }
+        if (! $this->has('visual_style_id') && $this->has('visualStyleId')) {
+            $input['visual_style_id'] = $this->input('visualStyleId');
+        }
+        if (! $this->has('storytelling_style_id') && $this->has('storytellingStyleId')) {
+            $input['storytelling_style_id'] = $this->input('storytellingStyleId');
+        }
+        if ($input !== []) {
+            $this->merge($input);
+        }
+    }
+
     /**
      * @return array<string, ValidationRule|array<mixed>|string>
      */
@@ -21,31 +52,24 @@ class StoreProjectRequest extends FormRequest
         return [
             'title' => ['required', 'string', 'max:120'],
             'project_type' => ['required', Rule::in(['novel', 'script'])],
-            'genre_note' => ['nullable', 'string'],
-            'genre_id' => [
-                'nullable',
-                'integer',
-                Rule::exists('genres', 'id')->where('is_active', true),
-            ],
-            'visual_style_id' => [
-                'nullable',
-                'integer',
-                Rule::exists('visual_styles', 'id')->where('is_active', true),
-            ],
+            'genre' => ['nullable', 'string', 'max:100'],
+            'visual_style_id' => ['nullable', 'string', 'max:100'],
+            'storytelling_style_id' => ['nullable', 'string', 'max:100'],
             'aspect_ratio' => ['required', Rule::in(['16:9', '9:16'])],
-            'ai_language' => ['required', Rule::in(['vi', 'en'])],
+            'target_language' => ['required', Rule::in(['vi', 'en'])],
             'setting' => [
+                'sometimes',
                 'nullable',
-                'array:era,location,people_description,costume_description,architecture_description,sign_language_text,life_details,negative_prompt',
+                'array:era,location,people,costume,architecture,signage,dailyLife,forbidden',
             ],
             'setting.era' => ['nullable', 'string', 'max:255'],
-            'setting.location' => ['nullable', 'string', 'max:255'],
-            'setting.people_description' => ['nullable', 'string'],
-            'setting.costume_description' => ['nullable', 'string'],
-            'setting.architecture_description' => ['nullable', 'string'],
-            'setting.sign_language_text' => ['nullable', 'string', 'max:255'],
-            'setting.life_details' => ['nullable', 'string'],
-            'setting.negative_prompt' => ['nullable', 'string'],
+            'setting.location' => ['nullable', 'string', 'max:500'],
+            'setting.people' => ['nullable', 'string', 'max:500'],
+            'setting.costume' => ['nullable', 'string', 'max:500'],
+            'setting.architecture' => ['nullable', 'string', 'max:500'],
+            'setting.signage' => ['nullable', 'string', 'max:255'],
+            'setting.dailyLife' => ['nullable', 'string', 'max:500'],
+            'setting.forbidden' => ['nullable', 'string'],
         ];
     }
 
@@ -59,10 +83,8 @@ class StoreProjectRequest extends FormRequest
             'title.max' => 'Tên dự án không được vượt quá 120 ký tự.',
             'project_type.required' => 'Vui lòng chọn loại dự án.',
             'project_type.in' => 'Loại dự án không hợp lệ.',
-            'genre_id.exists' => 'Thể loại không tồn tại hoặc không còn hoạt động.',
-            'visual_style_id.exists' => 'Phong cách hình ảnh không tồn tại hoặc không còn hoạt động.',
             'aspect_ratio.in' => 'Tỷ lệ video không hợp lệ.',
-            'ai_language.in' => 'Ngôn ngữ AI không hợp lệ.',
+            'target_language.in' => 'Ngôn ngữ AI không hợp lệ.',
             'setting.array' => 'Dữ liệu bối cảnh không hợp lệ.',
         ];
     }

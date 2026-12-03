@@ -18,9 +18,10 @@ class Project extends Model
         'user_id',
         'project_type',
         'title',
-        'genre_id',
+        'genre',
         'visual_style_id',
         'storytelling_style_id',
+        'project_context_id',
         'target_language',
         'aspect_ratio',
         'original_story_text',
@@ -33,9 +34,9 @@ class Project extends Model
     {
         return [
             'user_id' => 'integer',
-            'genre_id' => 'integer',
             'visual_style_id' => 'integer',
             'storytelling_style_id' => 'integer',
+            'project_context_id' => 'integer',
             'word_count' => 'integer',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
@@ -45,11 +46,6 @@ class Project extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
-    }
-
-    public function genre(): BelongsTo
-    {
-        return $this->belongsTo(Genre::class, 'genre_id');
     }
 
     public function visualStyle(): BelongsTo
@@ -62,9 +58,9 @@ class Project extends Model
         return $this->belongsTo(StorytellingStyle::class, 'storytelling_style_id');
     }
 
-    public function context(): HasOne
+    public function projectContext(): BelongsTo
     {
-        return $this->hasOne(ProjectContext::class, 'project_id');
+        return $this->belongsTo(ProjectContext::class, 'project_context_id');
     }
 
     public function storySources(): HasMany

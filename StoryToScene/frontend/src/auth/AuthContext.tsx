@@ -12,6 +12,7 @@ import type {
   SessionResponse,
   TwoFactorVerification,
   User,
+  VerifyEmailResponse,
 } from '@/types/auth'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -63,10 +64,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(session.user)
   }
 
-  async function verifyEmail(email: string, otp: string): Promise<SessionResponse> {
-    const session = await authService.verifyEmail({ email, otp })
-    acceptSession(session)
-    return session
+  async function verifyEmail(email: string, otp: string): Promise<VerifyEmailResponse> {
+    const response = await authService.verifyEmail({ email, otp })
+    // acceptSession(session)
+    return response
   }
 
   async function resendOtp(email: string): Promise<MessageResponse> {

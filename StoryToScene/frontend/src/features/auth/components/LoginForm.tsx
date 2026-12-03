@@ -1,8 +1,8 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { z } from 'zod'
 import { authRoutes } from '../auth-config'
 import { FormNotice, OrDivider, PrimaryButton, TextField } from './FormControls'
@@ -18,18 +18,37 @@ const passwordSchema = z.object({
   password: z.string().min(1, 'Vui lòng nhập mật khẩu.'),
 })
 
+type PasswordValues = z.infer<typeof passwordSchema>
+
 /** Kiểu nút chính / nút Google cỡ lớn theo thiết kế Login. */
 const bigPrimary = 'h-[52px] gap-2 rounded-xl bg-jade-700 text-base hover:bg-jade-800 shadow-[0_12px_24px_-12px_rgb(3_108_69/0.7)]'
 const bigGoogle = 'h-[52px] gap-3 rounded-xl text-base font-semibold [&_svg]:size-5'
 
 /** Đăng nhập bằng email và mật khẩu. */
-function PasswordForm({ onSubmitted, onForgot, submitting }: { onSubmitted: (values: z.infer<typeof passwordSchema>) => void; onForgot: () => void; submitting: boolean }) {
+function PasswordForm({
+  onSubmitted,
+  onForgot,
+  submitting,
+  defaultEmail = '',
+}: {
+  onSubmitted: (values: PasswordValues) => void;
+  onForgot: () => void;
+  submitting: boolean,
+  defaultEmail?: string
+}) {
   const id = useId()
   const [showPassword, setShowPassword] = useState(false)
-  const { register, handleSubmit, formState } = useForm<z.infer<typeof passwordSchema>>({
+  const { register, handleSubmit, formState, reset } = useForm<PasswordValues>({
     resolver: zodResolver(passwordSchema),
-    defaultValues: { email: '', password: '' },
+    defaultValues: { email: defaultEmail, password: '' },
   })
+
+    // Nếu defaultEmail thay đổi (user verify xong, navigate tới login), cập nhật lại email
+  useEffect(() => {
+    if (defaultEmail) {
+      reset((prev) => ({ ...prev, email: defaultEmail }))
+    }
+  }, [defaultEmail, reset])
 
   return (
     <form noValidate onSubmit={handleSubmit(onSubmitted)} className="flex flex-col gap-5">
@@ -87,6 +106,27 @@ export function LoginForm() {
   const { login, loginWithGoogle } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  
+    // Đọc query string do RegisterForm truyền sang
+  const justVerified = searchParams.get('verified') === '1'
+  const prefilledEmail = searchParams.get('email') ?? ''
+
+    // Hiện banner xanh ngay khi vừa verify thành công
+  useEffect(() => {
+    if (justVerified) {
+      setNotice('Xác minh email thành công. Vui lòng đăng nhập để tiếp tục.')
+      setNoticeTone('info')
+    }
+  }, [justVerified])
+
+    // Dọn query string sau khi đọc — để F5 không hiện banner lặp
+  useEffect(() => {
+    if (justVerified || searchParams.has('email')) {
+      setSearchParams({}, { replace: true })
+    }
+  }, [justVerified, searchParams, setSearchParams])
+
   const requestedPath = (location.state as { from?: unknown } | null)?.from
   const from = (() => {
     if (typeof requestedPath !== 'string') return authRoutes.dashboard
@@ -158,6 +198,7 @@ export function LoginForm() {
 
       <PasswordForm
         onSubmitted={handlePasswordLogin}
+        defaultEmail={prefilledEmail}
         onForgot={() => {
           setNotice('Đặt lại mật khẩu chưa được cung cấp bởi API máy chủ.')
           setNoticeTone('info')

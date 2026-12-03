@@ -12,6 +12,7 @@ import type {
   TwoFactorRequestPayload,
   TwoFactorVerification,
   VerifyEmailPayload,
+  VerifyEmailResponse,
 } from '@/types/auth'
 
 export const authService = {
@@ -19,8 +20,8 @@ export const authService = {
     return api.post<RegisterResponse>('/auth/register', payload).then((response) => response.data)
   },
 
-  verifyEmail(payload: VerifyEmailPayload): Promise<SessionResponse> {
-    return api.post<SessionResponse>('/auth/verify-email', payload).then((response) => response.data)
+  verifyEmail(payload: VerifyEmailPayload): Promise<VerifyEmailResponse> {
+    return api.post<VerifyEmailResponse>('/auth/verify-email', payload).then((response) => response.data)
   },
 
   resendOtp(email: string): Promise<MessageResponse> {

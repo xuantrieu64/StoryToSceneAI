@@ -13,9 +13,10 @@ return new class extends Migration
             $table->unsignedBigInteger('user_id');
             $table->string('project_type', 50)->default('Novel');
             $table->string('title', 255);
-            $table->unsignedInteger('genre_id');
+            $table->string('genre', 100);
             $table->unsignedInteger('visual_style_id');
             $table->unsignedInteger('storytelling_style_id');
+            $table->unsignedInteger('project_context_id');
             $table->string('target_language', 20)->default('vi');
             $table->string('aspect_ratio', 10)->default('16:9');
             $table->longText('original_story_text')->nullable();
@@ -25,9 +26,9 @@ return new class extends Migration
             $table->timestamps();
 
             $table->foreign('user_id')->references('id')->on('users');
-            $table->foreign('genre_id')->references('id')->on('genres');
             $table->foreign('visual_style_id')->references('id')->on('visual_styles');
             $table->foreign('storytelling_style_id')->references('id')->on('storytelling_styles');
+            $table->foreign('project_context_id')->references('id')->on('project_contexts');
         });
     }
 

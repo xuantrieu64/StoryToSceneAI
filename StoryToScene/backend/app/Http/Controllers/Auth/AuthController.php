@@ -44,11 +44,12 @@ class AuthController extends Controller
 
     public function verifyEmail(VerifyEmailRequest $request): JsonResponse
     {
-        return $this->tokenResponse($this->auth->verifyEmail(
+        $this->auth->verifyEmail(
             $request->validated('email'),
             $request->validated('otp'),
-            $request,
-        ));
+        );
+
+        return response()->json(['message' => 'Email đã được xác minh.']);
     }
 
     public function resendOtp(ResendOtpRequest $request): JsonResponse

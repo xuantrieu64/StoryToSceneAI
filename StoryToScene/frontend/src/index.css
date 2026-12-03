@@ -75,6 +75,36 @@ body {
   min-height: 100vh;
 }
 
+@keyframes account-verification-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes account-success-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.account-verification-modal {
+  animation: account-verification-slide-down 280ms ease-out;
+}
+
+.account-success-notice {
+  animation: account-success-slide-in 220ms ease-out;
+}
+
 @theme inline {
   /*
    * Typography: Be Vietnam Pro là font DUY NHẤT của giao diện (body, heading, nav,

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ProjectContext extends Model
 {
@@ -15,7 +16,6 @@ class ProjectContext extends Model
     public const CREATED_AT = null;
 
     protected $fillable = [
-        'project_id',
         'era',
         'people',
         'place',
@@ -29,14 +29,13 @@ class ProjectContext extends Model
     protected function casts(): array
     {
         return [
-            'project_id' => 'integer',
             'updated_at' => 'datetime',
         ];
     }
 
-    public function project(): BelongsTo
+    public function project(): HasMany
     {
-        return $this->belongsTo(Project::class, 'project_id');
+        return $this->hasMany(Project::class, 'project_context_id');
     }
 
 }

@@ -9,6 +9,7 @@ import type {
   SessionResponse,
   TwoFactorVerification,
   User,
+  VerifyEmailResponse,
 } from '@/types/auth'
 
 export type AuthContextValue = {
@@ -17,7 +18,7 @@ export type AuthContextValue = {
   isLoading: boolean
   login: (payload: LoginPayload) => Promise<LoginResponse>
   register: (payload: RegisterPayload) => Promise<RegisterResponse>
-  verifyEmail: (email: string, otp: string) => Promise<SessionResponse>
+  verifyEmail: (email: string, otp: string) => Promise<VerifyEmailResponse>
   resendOtp: (email: string) => Promise<MessageResponse>
   verifyTwoFactor: (token: string, verification: TwoFactorVerification) => Promise<SessionResponse>
   resendTwoFactorOtp: (token: string) => Promise<MessageResponse>

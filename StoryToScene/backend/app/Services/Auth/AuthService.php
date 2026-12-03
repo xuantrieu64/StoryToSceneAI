@@ -13,7 +13,8 @@ class AuthService
     public function __construct(
         private readonly OtpService $otpService,
         private readonly TokenService $tokens,
-    ) {}
+    ) {
+    }
 
     /**
      * @param  array{name: string, email: string, password: string}  $data
@@ -77,18 +78,16 @@ class AuthService
         }
     }
 
-    /**
-     * @return array{user: User, access_token: string, expires_in: int, refresh_token: string}
-     */
-    public function verifyEmail(string $email, string $otp, Request $request): array
+    
+    public function verifyEmail(string $email, string $otp): void
     {
         $email = mb_strtolower(trim($email));
 
-        if (! $this->otpService->verify($email, OtpService::PURPOSE_REGISTER, $otp)) {
+        if (!$this->otpService->verify($email, OtpService::PURPOSE_REGISTER, $otp)) {
             throw new AuthException(AuthErrorCode::OTP_INVALID, 'Mã xác minh không hợp lệ hoặc đã hết hạn.', 422);
         }
 
-        return DB::transaction(function () use ($email, $request): array {
+        DB::transaction(function () use ($email): void {
             $user = User::query()->where('email', $email)->lockForUpdate()->first();
 
             if ($user === null) {
@@ -105,7 +104,7 @@ class AuthService
 
             $user->creditWallet()->firstOrCreate();
 
-            return $this->createSession($user, $request);
+            // return $this->createSession($user, $request);
         });
     }
 
@@ -115,7 +114,7 @@ class AuthService
     public function login(string $email, string $password, Request $request): array
     {
         $email = mb_strtolower(trim($email));
-        $loginKey = 'auth-login-fail:'.hash('sha256', $email.'|'.(string) $request->ip());
+        $loginKey = 'auth-login-fail:' . hash('sha256', $email . '|' . (string) $request->ip());
 
         if (RateLimiter::tooManyAttempts($loginKey, 5)) {
             throw new AuthException(
@@ -127,7 +126,7 @@ class AuthService
 
         $user = User::query()->where('email', $email)->first();
 
-        if ($user === null || $user->password === null || ! Hash::check($password, $user->password)) {
+        if ($user === null || $user->password === null || !Hash::check($password, $user->password)) {
             RateLimiter::hit($loginKey, 60);
             throw new AuthException(AuthErrorCode::INVALID_CREDENTIALS, 'Email hoặc mật khẩu không chính xác.', 401);
         }
@@ -169,7 +168,7 @@ class AuthService
     public function refresh(Request $request): array
     {
         $refreshToken = $request->cookie('refresh_token');
-        if (! is_string($refreshToken) || $refreshToken === '') {
+        if (!is_string($refreshToken) || $refreshToken === '') {
             throw new AuthException(AuthErrorCode::TOKEN_INVALID, 'Refresh token không hợp lệ.', 401);
         }
 

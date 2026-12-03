@@ -82,3 +82,7 @@ export type ApiError = {
   status: number
   fieldErrors?: ApiFieldErrors
 }
+
+export type VerifyEmailResponse = {
+  message: string
+}
