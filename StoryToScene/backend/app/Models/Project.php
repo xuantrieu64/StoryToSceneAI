@@ -15,13 +15,11 @@ class Project extends Model
     protected $table = 'projects';
 
     protected $fillable = [
-        'user_id',
         'project_type',
         'title',
         'genre',
         'visual_style_id',
         'storytelling_style_id',
-        'project_context_id',
         'target_language',
         'aspect_ratio',
         'original_story_text',
@@ -36,7 +34,6 @@ class Project extends Model
             'user_id' => 'integer',
             'visual_style_id' => 'integer',
             'storytelling_style_id' => 'integer',
-            'project_context_id' => 'integer',
             'word_count' => 'integer',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
@@ -58,9 +55,9 @@ class Project extends Model
         return $this->belongsTo(StorytellingStyle::class, 'storytelling_style_id');
     }
 
-    public function projectContext(): BelongsTo
+    public function projectContext(): HasOne
     {
-        return $this->belongsTo(ProjectContext::class, 'project_context_id');
+        return $this->hasOne(ProjectContext::class, 'project_id');
     }
 
     public function storySources(): HasMany

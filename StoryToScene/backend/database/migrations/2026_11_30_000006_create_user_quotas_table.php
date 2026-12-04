@@ -11,7 +11,7 @@ return new class extends Migration
         Schema::create('user_quotas', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('user_id')->unique();
-            $table->unsignedInteger('current_plan_id');
+            $table->unsignedBigInteger('current_plan_id');
             $table->integer('used_ai_chats_monthly')->default(0);
             $table->integer('used_std_images_today')->default(0);
             $table->integer('used_prem_images_today')->default(0);

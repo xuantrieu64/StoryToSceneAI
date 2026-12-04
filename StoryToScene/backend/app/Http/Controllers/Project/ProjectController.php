@@ -6,68 +6,58 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Project\StoreProjectRequest;
 use App\Http\Requests\Project\UpdateProjectRequest;
 use App\Http\Resources\ProjectResource;
-use App\Models\User;
-use App\Services\Auth\AuthErrorCode;
-use App\Services\Auth\AuthException;
 use App\Services\Project\ProjectService;
-use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class ProjectController extends Controller
 {
-    public function index(\Illuminate\Http\Request $request, ProjectService $projects): JsonResponse
-    {
-        $user = $request->user();
-        if (! $user instanceof User) {
-            throw new AuthException(AuthErrorCode::TOKEN_INVALID, 'Access token không hợp lệ.', 401);
-        }
+    public function __construct(private ProjectService $service) {}
 
-        $result = $projects->listForUser($user);
+    public function index(Request $request)
+    {
+        $result = $this->service->listForUser(
+            $request->user(),
+            $request->only('q', 'status', 'per_page'),
+        );
+
+        $paginator = $result['projects'];
 
         return response()->json([
-            'projects' => ProjectResource::collection($result['projects']),
+            'data'  => ProjectResource::collection($paginator->items())->resolve(),
+            'meta'  => [
+                'current_page' => $paginator->currentPage(),
+                'last_page'    => $paginator->lastPage(),
+                'per_page'     => $paginator->perPage(),
+                'total'        => $paginator->total(),
+            ],
             'quota' => $result['quota'],
         ]);
     }
 
-    public function store(StoreProjectRequest $request, ProjectService $projects): JsonResponse
+    public function store(StoreProjectRequest $request)
     {
-        $user = $request->user();
-        if (! $user instanceof User) {
-            throw new AuthException(AuthErrorCode::TOKEN_INVALID, 'Access token không hợp lệ.', 401);
-        }
+        $project = $this->service->create($request->user(), $request->validated());
 
-        $project = $projects->create($user, $request->validated());
-
-        return response()->json([
-            'project' => new ProjectResource($project),
-        ], 201);
+        return (new ProjectResource($project))
+            ->response()
+            ->setStatusCode(201);
     }
 
-    public function update(UpdateProjectRequest $request, int $project, ProjectService $projects): JsonResponse
+    public function update(UpdateProjectRequest $request, int $project)
     {
-        $user = $request->user();
-        if (! $user instanceof User) {
-            throw new AuthException(AuthErrorCode::TOKEN_INVALID, 'Access token không hợp lệ.', 401);
-        }
+        $updated = $this->service->update(
+            $request->user(),
+            $project,
+            $request->validated(),
+        );
 
-        $updated = $projects->update($user, $project, $request->validated());
-
-        return response()->json([
-            'project' => new ProjectResource($updated),
-        ]);
+        return new ProjectResource($updated);
     }
 
-    public function destroy(\Illuminate\Http\Request $request, int $project, ProjectService $projects): JsonResponse
+    public function destroy(Request $request, int $project)
     {
-        $user = $request->user();
-        if (! $user instanceof User) {
-            throw new AuthException(AuthErrorCode::TOKEN_INVALID, 'Access token không hợp lệ.', 401);
-        }
+        $this->service->delete($request->user(), $project);
 
-        $projects->delete($user, $project);
-
-        return response()->json([
-            'message' => 'Đã xóa dự án.',
-        ]);
+        return response()->noContent();
     }
 }

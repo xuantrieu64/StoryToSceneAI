@@ -3,6 +3,7 @@
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Plan\PlanController;
 use App\Http\Controllers\Project\ProjectController;
+use App\Http\Controllers\VisualStyleController;
 use App\Http\Middleware\ValidateRefreshRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -39,10 +40,17 @@ Route::prefix('v1')->group(function () {
     Route::get('/plans', [PlanController::class, 'index']);
     Route::prefix('projects')->middleware('jwt')->group(function () {
         Route::get('/', [ProjectController::class, 'index']);
+
+        // Route::get('/', [ProjectController::class, 'index']);
         Route::post('/', [ProjectController::class, 'store']);
         Route::match(['put', 'patch'], '/{project}', [ProjectController::class, 'update']);
         Route::delete('/{project}', [ProjectController::class, 'destroy']);
     });
+
+    Route::post('/visual-styles', [VisualStyleController::class, 'store']);
+    Route::get('/visual-styles', [VisualStyleController::class, 'index']);
+    Route::patch('/visual-styles/{visualStyle}', [VisualStyleController::class, 'update']);
+    Route::delete('/visual-styles/{visualStyle}', [VisualStyleController::class, 'destroy']);
 });
 
 Route::get('/health', function () {

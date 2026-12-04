@@ -10,7 +10,7 @@ return new class extends Migration {
         Schema::create('user_subscriptions', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('user_id');
-            $table->unsignedInteger('plan_id');
+            $table->unsignedBigInteger('plan_id');
             $table->decimal('amount_paid', 12, 2);
             $table->string('payment_method', 50)->default('qr_bank');
             $table->string('payment_status', 20)->default('pending');

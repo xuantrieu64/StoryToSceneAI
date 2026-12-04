@@ -9,7 +9,8 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('project_contexts', function (Blueprint $table) {
-            $table->increments('id');
+            $table->id();
+            $table->unsignedBigInteger('project_id')->nullable();
             $table->string('era', 255)->nullable();
             $table->string('people', 500)->nullable();
             $table->string('place', 500)->nullable();
@@ -19,6 +20,8 @@ return new class extends Migration
             $table->string('life_details', 500)->nullable();
             $table->longText('negative_prompt')->nullable();
             $table->dateTime('updated_at')->useCurrent();
+
+            $table->foreign('project_id')->references('id')->on('projects');
 
         });
     }

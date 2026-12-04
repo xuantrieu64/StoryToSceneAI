@@ -5,34 +5,63 @@ namespace App\Services\Project;
 use App\Models\Plan;
 use App\Models\Project;
 use App\Models\ProjectContext;
-use App\Models\StorytellingStyle;
 use App\Models\User;
 use App\Models\UserQuota;
-use App\Models\VisualStyle;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ProjectService
 {
-    public function listForUser(User $user): array
+    private const CONTEXT_KEYS = [
+        'era', 'place', 'people', 'costume', 'architecture',
+        'signage_text', 'life_details', 'negative_prompt',
+    ];
+
+    /** Alias FE camelCase → cột DB (để tương thích UI hiện tại) */
+    private const CONTEXT_ALIASES = [
+        'location'   => 'place',
+        'signage'    => 'signage_text',
+        'dailyLife'  => 'life_details',
+        'forbidden'  => 'negative_prompt',
+    ];
+
+    /**
+     * @param  array{q?: string, status?: string, per_page?: int}  $filters
+     * @return array{projects: \Illuminate\Contracts\Pagination\LengthAwarePaginator, quota: array}
+     */
+    public function listForUser(User $user, array $filters = []): array
     {
         $quota = $this->ensureQuota($user);
-        $plan = $quota->currentPlan()->firstOrFail();
+        $plan  = $quota->currentPlan()->firstOrFail();
+
+        $perPage = min(max((int) ($filters['per_page'] ?? 20), 1), 100);
+
         $projects = $user->projects()
-            ->with(['visualStyle', 'storytellingStyle', 'projectContext'])
+            ->with([
+                'visualStyle:id,name,sample_image_url,description',
+                'storytellingStyle:id,name,sample_image_url,description',
+                'projectContext',
+            ])
+            ->when($filters['q'] ?? null,
+                fn ($q, $v) => $q->where('title', 'like', "%{$v}%"))
+            ->when($filters['status'] ?? null,
+                fn ($q, $v) => $q->where('status', $v))
             ->latest('updated_at')
-            ->get();
+            ->paginate($perPage);
+
+        // Tổng count dùng cho quota — KHÔNG dùng paginator->total() vì đã filter
+        $totalCount = $user->projects()->count();
 
         return [
             'projects' => $projects,
-            'quota' => [
-                'plan_code' => $plan->code,
-                'plan_name' => $plan->name,
-                'max_active_projects' => $plan->max_active_projects,
-                'used_active_projects' => $projects->count(),
+            'quota'    => [
+                'plan_code'                 => $plan->code,
+                'plan_name'                 => $plan->name,
+                'max_active_projects'       => $plan->max_active_projects,
+                'used_active_projects'      => $totalCount,
                 'remaining_active_projects' => $plan->max_active_projects === null
                     ? null
-                    : max(0, $plan->max_active_projects - $projects->count()),
+                    : max(0, $plan->max_active_projects - $totalCount),
             ],
         ];
     }
@@ -43,39 +72,52 @@ class ProjectService
     public function create(User $user, array $data): Project
     {
         return DB::transaction(function () use ($user, $data): Project {
-            $user = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
-            $quota = $this->ensureQuota($user, true);
+            // 1. Lock user row để tránh 2 request đồng thời vượt quota
+            $lockedUser = User::query()
+                ->whereKey($user->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
 
-            $plan = $quota->currentPlan()->lockForUpdate()->firstOrFail();
-            $projectCount = $user->projects()->count();
+            // 2. Check quota
+            $quota = $this->ensureQuota($lockedUser, lock: true);
+            $plan  = $quota->currentPlan()->firstOrFail();
 
-            if (
-                $plan->max_active_projects !== null
-                && $projectCount >= $plan->max_active_projects
-            ) {
+            $projectCount = $lockedUser->projects()->count();
+            if ($plan->max_active_projects !== null
+                && $projectCount >= $plan->max_active_projects) {
                 throw ValidationException::withMessages([
                     'project' => sprintf(
-                        'Gói %s cho phép tối đa %d dự án.',
+                        'Gói %s cho phép tối đa %d dự án. Vui lòng nâng cấp hoặc xoá bớt.',
                         $plan->name,
                         $plan->max_active_projects,
                     ),
                 ]);
             }
 
-            $context = ProjectContext::query()->create($this->contextAttributes($data['setting'] ?? null));
-            $project = $user->projects()->create([
-                'project_type' => $data['project_type'],
-                'title' => trim($data['title']),
-                'genre' => isset($data['genre']) ? trim((string) $data['genre']) : '',
-                'visual_style_id' => $this->resolveVisualStyle($data['visual_style_id'] ?? null)->getKey(),
-                'storytelling_style_id' => $this->resolveStorytellingStyle($data['storytelling_style_id'] ?? null)->getKey(),
-                'project_context_id' => $context->getKey(),
-                'target_language' => $data['target_language'],
-                'aspect_ratio' => $data['aspect_ratio'],
-                'status' => 'draft',
+            // 3. Tạo project — style nullable, KHÔNG force default
+            $project = $lockedUser->projects()->create([
+                'project_type'          => $data['project_type'],
+                'title'                 => trim($data['title']),
+                'genre'                 => $this->nullableTrim($data['genre'] ?? null),
+                'visual_style_id'       => $data['visual_style_id'] ?? null,
+                'storytelling_style_id' => $data['storytelling_style_id'] ?? null,
+                'target_language'       => $data['target_language'],
+                'aspect_ratio'          => $data['aspect_ratio'],
+                'original_story_text'   => $data['original_story_text'] ?? null,
+                'status'                => 'draft',
             ]);
 
-            return $project->load(['visualStyle', 'storytellingStyle', 'projectContext']);
+            // 4. Tạo context qua relationship nếu có dữ liệu
+            $settingData = $data['setting'] ?? $data['context'] ?? null;
+            $contextAttrs = $this->contextAttributes($settingData);
+            if ($contextAttrs !== []) {
+                // Hướng A: hasOne(ProjectContext, 'project_id') → Eloquent tự gán project_id
+                $project->projectContext()->create($contextAttrs);
+            }
+
+            return $project->load([
+                'visualStyle', 'storytellingStyle', 'projectContext',
+            ]);
         });
     }
 
@@ -86,68 +128,66 @@ class ProjectService
     {
         return DB::transaction(function () use ($user, $projectId, $data): Project {
             $project = $user->projects()
-                ->with(['projectContext'])
+                ->with('projectContext')
                 ->whereKey($projectId)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $projectAttributes = [];
+            // === 1. Update scalar attributes ===
+            $projectAttrs = [];
+
             foreach ([
-                'project_type',
-                'title',
-                'genre',
-                'aspect_ratio',
-                'original_story_text',
-                'summary',
-                'word_count',
-                'status',
-            ] as $attribute) {
-                if (array_key_exists($attribute, $data)) {
-                    if ($attribute === 'title') {
-                        $projectAttributes[$attribute] = trim((string) $data[$attribute]);
-                    } elseif ($attribute === 'genre') {
-                        $projectAttributes[$attribute] = trim((string) ($data[$attribute] ?? ''));
-                    } else {
-                        $projectAttributes[$attribute] = $data[$attribute];
-                    }
+                'project_type', 'aspect_ratio', 'target_language',
+                'original_story_text', 'summary', 'word_count', 'status',
+            ] as $attr) {
+                if (array_key_exists($attr, $data)) {
+                    $projectAttrs[$attr] = $data[$attr];
                 }
             }
-            if (array_key_exists('target_language', $data)) {
-                $projectAttributes['target_language'] = $data['target_language'];
+
+            if (array_key_exists('title', $data)) {
+                $projectAttrs['title'] = trim((string) $data['title']);
             }
+
+            if (array_key_exists('genre', $data)) {
+                $projectAttrs['genre'] = $this->nullableTrim($data['genre']);
+            }
+
+            // FK — cho phép clear về null
             if (array_key_exists('visual_style_id', $data)) {
-                $projectAttributes['visual_style_id'] = $this->resolveVisualStyle($data['visual_style_id'])->getKey();
+                $projectAttrs['visual_style_id'] = $data['visual_style_id'];
             }
             if (array_key_exists('storytelling_style_id', $data)) {
-                $projectAttributes['storytelling_style_id'] = $this->resolveStorytellingStyle($data['storytelling_style_id'])->getKey();
-            }
-            if ($projectAttributes !== []) {
-                $project->update($projectAttributes);
+                $projectAttrs['storytelling_style_id'] = $data['storytelling_style_id'];
             }
 
-            if (array_key_exists('setting', $data)) {
-                $context = $project->projectContext;
+            if ($projectAttrs !== []) {
+                $project->update($projectAttrs);
+            }
+
+            // === 2. Update context (PUT semantics — full replace) ===
+            if (array_key_exists('setting', $data) || array_key_exists('context', $data)) {
+                $settingData = $data['setting'] ?? $data['context'];
+                $context     = $project->projectContext;
+                $nullAttrs   = array_fill_keys(self::CONTEXT_KEYS, null);
+
                 if ($context === null) {
-                    $context = ProjectContext::query()->create();
-                    $project->update(['project_context_id' => $context->getKey()]);
+                    $attrs = $this->contextAttributes($settingData);
+                    if ($attrs !== []) {
+                        $project->projectContext()->create($attrs);
+                    }
+                } else {
+                    // Reset hết về null rồi fill lại → đảm bảo field bỏ trống thành null
+                    $attrs = $settingData === null
+                        ? []
+                        : $this->contextAttributes($settingData);
+                    $context->update(array_merge($nullAttrs, $attrs));
                 }
-                $contextAttributes = [
-                    'era' => null,
-                    'people' => null,
-                    'place' => null,
-                    'costume' => null,
-                    'architecture' => null,
-                    'signage_text' => null,
-                    'life_details' => null,
-                    'negative_prompt' => null,
-                ];
-                $context->update(array_merge(
-                    $contextAttributes,
-                    $this->contextAttributes($data['setting']),
-                ));
             }
 
-            return $project->fresh(['visualStyle', 'storytellingStyle', 'projectContext']);
+            return $project->fresh([
+                'visualStyle', 'storytellingStyle', 'projectContext',
+            ]);
         });
     }
 
@@ -158,18 +198,16 @@ class ProjectService
                 ->whereKey($projectId)
                 ->lockForUpdate()
                 ->firstOrFail();
-            $contextId = $project->project_context_id;
 
+            // Hướng A: project_contexts.project_id cascadeOnDelete
+            // → xoá project tự xoá context, KHÔNG cần dọn tay
             $project->delete();
-
-            if (
-                $contextId
-                && ! Project::query()->where('project_context_id', $contextId)->exists()
-            ) {
-                ProjectContext::query()->whereKey($contextId)->delete();
-            }
         });
     }
+
+    // ========================================================================
+    // PRIVATE HELPERS
+    // ========================================================================
 
     private function ensureQuota(User $user, bool $lock = false): UserQuota
     {
@@ -177,103 +215,80 @@ class ProjectService
         if ($lock) {
             $query->lockForUpdate();
         }
-        $quota = $query->first();
 
+        $quota = $query->first();
         if ($quota !== null) {
             return $quota;
         }
 
         $today = now()->toDateString();
+
         return $user->quota()->create([
-            'current_plan_id' => $this->freePlan()->getKey(),
-            'last_daily_reset' => $today,
+            'current_plan_id'    => $this->freePlan()->getKey(),
+            'last_daily_reset'   => $today,
             'last_monthly_reset' => $today,
-        ]);
-    }
-
-    private function resolveVisualStyle(mixed $value): VisualStyle
-    {
-        if (is_numeric($value)) {
-            $style = VisualStyle::query()->find((int) $value);
-            if ($style !== null) return $style;
-        }
-
-        $names = [
-            'anime-90s' => 'Hoạt hình Nhật thập niên 90',
-            'chinese-classic' => '2D cổ phong Trung Hoa',
-            'flat-2d' => '2D phẳng tối giản',
-            'urban-cinema' => 'Đô thị điện ảnh',
-            'traditional-ink' => 'Tranh dân gian truyền thống',
-            'fantasy-cinema' => 'Huyền ảo điện ảnh',
-        ];
-        $name = is_string($value) ? ($names[$value] ?? $value) : 'Mặc định';
-
-        return VisualStyle::query()->firstOrCreate(['name' => $name], [
-            'description' => 'Phong cách hình ảnh mặc định.',
-        ]);
-    }
-
-    private function resolveStorytellingStyle(mixed $value): StorytellingStyle
-    {
-        if (is_numeric($value)) {
-            $style = StorytellingStyle::query()->find((int) $value);
-            if ($style !== null) return $style;
-        }
-
-        $name = is_string($value) && trim($value) !== '' ? trim($value) : 'Mặc định';
-        return StorytellingStyle::query()->firstOrCreate(['name' => $name], [
-            'description' => 'Phong cách kể chuyện mặc định.',
         ]);
     }
 
     private function freePlan(): Plan
     {
+        // ⚠️ Cần unique index trên plans.code để tránh race condition
         return Plan::query()->firstOrCreate(
             ['code' => 'free'],
             [
-                'name' => 'Miễn phí',
-                'price_vnd' => 0,
-                'duration_days' => 30,
-                'max_active_projects' => 1,
-                'max_story_words' => 10000,
-                'max_ai_chats_per_cycle' => 10,
-                'daily_std_images_limit' => 0,
-                'daily_prem_images_limit' => 0,
-                'monthly_voice_chars_limit' => 0,
-                'is_active' => true,
+                'name'                     => 'Miễn phí',
+                'price_vnd'                => 0,
+                'duration_days'            => 30,
+                'max_active_projects'      => 1,
+                'max_story_words'          => 10_000,
+                'max_ai_chats_per_cycle'   => 10,
+                'daily_std_images_limit'   => 0,
+                'daily_prem_images_limit'  => 0,
+                'monthly_voice_chars_limit'=> 0,
+                'is_active'                => true,
             ],
         );
     }
 
     /**
+     * Map từ FE payload → cột DB.
+     * Chấp nhận cả key chuẩn (place) lẫn alias (location).
+     *
      * @param  array<string, mixed>|null  $setting
      * @return array<string, string>
      */
     private function contextAttributes(?array $setting): array
     {
-        if ($setting === null) {
+        if ($setting === null || $setting === []) {
             return [];
         }
 
-        $columns = [
-            'era' => 'era',
-            'people' => 'people',
-            'location' => 'place',
-            'costume' => 'costume',
-            'architecture' => 'architecture',
-            'signage' => 'signage_text',
-            'dailyLife' => 'life_details',
-            'forbidden' => 'negative_prompt',
-        ];
+        $result = [];
+        foreach (self::CONTEXT_KEYS as $key) {
+            $value = $setting[$key] ?? null;
 
-        $context = [];
-        foreach ($columns as $input => $column) {
-            $value = $setting[$input] ?? null;
+            // Fallback sang alias camelCase
+            if ($value === null) {
+                $alias = array_search($key, self::CONTEXT_ALIASES, true);
+                if ($alias !== false) {
+                    $value = $setting[$alias] ?? null;
+                }
+            }
+
             if (is_string($value) && trim($value) !== '') {
-                $context[$column] = trim($value);
+                $result[$key] = trim($value);
             }
         }
 
-        return $context;
+        return $result;
+    }
+
+    private function nullableTrim(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $trimmed = trim((string) $value);
+        return $trimmed === '' ? null : $trimmed;
     }
 }

@@ -52,24 +52,25 @@ class StoreProjectRequest extends FormRequest
         return [
             'title' => ['required', 'string', 'max:120'],
             'project_type' => ['required', Rule::in(['novel', 'script'])],
-            'genre' => ['nullable', 'string', 'max:100'],
-            'visual_style_id' => ['nullable', 'string', 'max:100'],
-            'storytelling_style_id' => ['nullable', 'string', 'max:100'],
+            'genre' => ['required', 'string', 'max:100'],
+            'visual_style_id' => ['required', 'integer', 'max:100', Rule::exists('visual_styles', 'id'),],
+            'storytelling_style_id' => ['required', 'integer', 'max:100', Rule::exists('storytelling_styles', 'id'),],
             'aspect_ratio' => ['required', Rule::in(['16:9', '9:16'])],
+            'original_story_text' => ['nullable', 'string'],
             'target_language' => ['required', Rule::in(['vi', 'en'])],
-            'setting' => [
+            'context' => [
                 'sometimes',
-                'nullable',
-                'array:era,location,people,costume,architecture,signage,dailyLife,forbidden',
+                'required',
+                'array:era,people,place,costume,architecture,signage_text,life_details,negative_prompt',
             ],
-            'setting.era' => ['nullable', 'string', 'max:255'],
-            'setting.location' => ['nullable', 'string', 'max:500'],
-            'setting.people' => ['nullable', 'string', 'max:500'],
-            'setting.costume' => ['nullable', 'string', 'max:500'],
-            'setting.architecture' => ['nullable', 'string', 'max:500'],
-            'setting.signage' => ['nullable', 'string', 'max:255'],
-            'setting.dailyLife' => ['nullable', 'string', 'max:500'],
-            'setting.forbidden' => ['nullable', 'string'],
+            'context.era' => ['nullable', 'string', 'max:255'],
+            'context.people' => ['nullable', 'string', 'max:500'],
+            'context.place' => ['nullable', 'string', 'max:500'],
+            'context.costume' => ['nullable', 'string', 'max:500'],
+            'context.architecture' => ['nullable', 'string', 'max:500'],
+            'context.signage_text' => ['nullable', 'string', 'max:255'],
+            'context.life_details' => ['nullable', 'string', 'max:500'],
+            'context.negative_prompt' => ['nullable', 'string'],
         ];
     }
 
@@ -85,7 +86,10 @@ class StoreProjectRequest extends FormRequest
             'project_type.in' => 'Loại dự án không hợp lệ.',
             'aspect_ratio.in' => 'Tỷ lệ video không hợp lệ.',
             'target_language.in' => 'Ngôn ngữ AI không hợp lệ.',
-            'setting.array' => 'Dữ liệu bối cảnh không hợp lệ.',
+            'visual_style_id.exists'       => 'Phong cách hình ảnh không tồn tại.',
+            'storytelling_style_id.exists' => 'Phong cách kể chuyện không tồn tại.',
+            'original_story_text.required' => 'Nội dung câu chuyện gốc không hợp lệ.',
+            'context.array' => 'Dữ liệu bối cảnh không hợp lệ.',
         ];
     }
 }

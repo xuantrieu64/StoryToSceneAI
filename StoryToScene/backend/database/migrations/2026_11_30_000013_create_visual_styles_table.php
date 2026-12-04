@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('visual_styles', function (Blueprint $table) {
-            $table->increments('id');
+            $table->id();
             $table->string('name', 100);
             $table->string('sample_image_url', 500)->nullable();
             $table->longText('description')->nullable();

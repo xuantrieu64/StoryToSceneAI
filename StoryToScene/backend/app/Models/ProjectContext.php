@@ -16,6 +16,7 @@ class ProjectContext extends Model
     public const CREATED_AT = null;
 
     protected $fillable = [
+        'project_id',
         'era',
         'people',
         'place',
@@ -33,9 +34,8 @@ class ProjectContext extends Model
         ];
     }
 
-    public function project(): HasMany
+    public function project(): BelongsTo
     {
-        return $this->hasMany(Project::class, 'project_context_id');
+        return $this->belongsTo(Project::class, 'project_id');
     }
-
 }
