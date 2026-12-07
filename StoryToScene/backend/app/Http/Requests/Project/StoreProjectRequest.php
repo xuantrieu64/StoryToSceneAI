@@ -52,22 +52,19 @@ class StoreProjectRequest extends FormRequest
     /**
      * @return array<string, ValidationRule|array<mixed>|string>
      */
-    public function rules(): array
-    {
+    public function rules(): array {
         return [
-            'title' => ['required', 'string', 'max:120'],
-            'project_type' => ['required', Rule::in(['Novel', 'Script'])],
+            'project_type' => ['required', 'string', Rule::in(['Novel', 'Script'])],
+            'title' => ['required', 'string', 'max:255'],
             'genre' => ['required', 'string', 'max:255'],
-            'visual_style_id' => ['required', 'integer', Rule::exists('visual_styles', 'id')],
-            'storytelling_style_id' => ['required', 'integer', Rule::exists('storytelling_styles', 'id')],
-            'aspect_ratio' => ['required', Rule::in(['16:9', '9:16'])],
-            'original_story_text' => ['nullable', 'string'],
-            'target_language' => ['required', Rule::in(['vi', 'en'])],
-            'context' => [
-                'sometimes',
-                'required',
-                'array:era,people,place,costume,architecture,signage_text,life_details,negative_prompt',
-            ],
+            'visual_style_id' => ['required', 'integer', 'exists:visual_styles,id'],
+            'storytelling_style_id' => ['required', 'integer', 'exists:storytelling_styles,id'],
+            'target_language' => ['required', 'string', Rule::in(['vi', 'en'])],
+            'aspect_ratio' => ['required', 'string', Rule::in(['16:9', '9:16'])],
+            'summary' => ['nullable', 'string'],
+            
+            // Bối cảnh (Context) - Có thể null nếu để AI tự quyết
+            'context' => ['nullable', 'array'],
             'context.era' => ['nullable', 'string', 'max:255'],
             'context.people' => ['nullable', 'string', 'max:500'],
             'context.place' => ['nullable', 'string', 'max:500'],
@@ -79,22 +76,20 @@ class StoreProjectRequest extends FormRequest
         ];
     }
 
-    /**
-     * @return array<string, string>
-     */
-    public function messages(): array
-    {
-        return [
-            'title.required' => 'Vui lòng nhập tên dự án.',
-            'title.max' => 'Tên dự án không được vượt quá 120 ký tự.',
-            'project_type.required' => 'Vui lòng chọn loại dự án.',
-            'project_type.in' => 'Loại dự án không hợp lệ.',
-            'aspect_ratio.in' => 'Tỷ lệ video không hợp lệ.',
-            'target_language.in' => 'Ngôn ngữ AI không hợp lệ.',
-            'visual_style_id.exists'       => 'Phong cách hình ảnh không tồn tại.',
-            'storytelling_style_id.exists' => 'Phong cách kể chuyện không tồn tại.',
-            'original_story_text.required' => 'Nội dung câu chuyện gốc không hợp lệ.',
-            'context.array' => 'Dữ liệu bối cảnh không hợp lệ.',
-        ];
-    }
+
+    // public function messages(): array
+    // {
+    //     return [
+    //         'title.required' => 'Vui lòng nhập tên dự án.',
+    //         'title.max' => 'Tên dự án không được vượt quá 120 ký tự.',
+    //         'project_type.required' => 'Vui lòng chọn loại dự án.',
+    //         'project_type.in' => 'Loại dự án không hợp lệ.',
+    //         'aspect_ratio.in' => 'Tỷ lệ video không hợp lệ.',
+    //         'target_language.in' => 'Ngôn ngữ AI không hợp lệ.',
+    //         'visual_style_id.exists'       => 'Phong cách hình ảnh không tồn tại.',
+    //         'storytelling_style_id.exists' => 'Phong cách kể chuyện không tồn tại.',
+    //         'original_story_text.required' => 'Nội dung câu chuyện gốc không hợp lệ.',
+    //         'context.array' => 'Dữ liệu bối cảnh không hợp lệ.',
+    //     ];
+    // }
 }

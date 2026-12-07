@@ -8,57 +8,64 @@ use App\Http\Requests\Project\UpdateProjectRequest;
 use App\Http\Resources\ProjectResource;
 use App\Models\Project;
 use App\Services\Project\ProjectService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ProjectController extends Controller
 {
-    public function __construct(private ProjectService $service) {}
-
-    public function index(Request $request)
+    public function __construct(private ProjectService $projectService)
     {
-        $result = $this->service->listForUser(
-            $request->user(),
-            $request->only('q', 'status', 'per_page'),
-        );
+    }
 
-        $paginator = $result['projects'];
+    public function index(Request $request): JsonResponse
+    {
+        $filters = $request->only(['status', 'search', 'per_page']);
+        $projects = $this->projectService->listProjects($request->user(), $filters);
 
         return response()->json([
-            'data'  => ProjectResource::collection($paginator->items())->resolve(),
-            'meta'  => [
-                'current_page' => $paginator->currentPage(),
-                'last_page'    => $paginator->lastPage(),
-                'per_page'     => $paginator->perPage(),
-                'total'        => $paginator->total(),
+            'data' => ProjectResource::collection($projects->items()),
+            'meta' => [
+                'current_page' => $projects->currentPage(),
+                'last_page' => $projects->lastPage(),
+                'per_page' => $projects->perPage(),
+                'total' => $projects->total(),
             ],
-            'quota' => $result['quota'],
         ]);
     }
 
-    public function store(StoreProjectRequest $request)
+    public function store(StoreProjectRequest $request): JsonResponse
     {
-        $project = $this->service->create($request->user(), $request->validated());
-
-        return (new ProjectResource($project))
-            ->response()
-            ->setStatusCode(201);
-    }
-
-    public function update(UpdateProjectRequest $request, Project $project)
-    {
-        $updated = $this->service->update(
+        $project = $this->projectService->createProject(
             $request->user(),
-            $project->id,
-            $request->validated(),
+            $request->validated()
         );
 
-        return new ProjectResource($updated);
+        // Load relationships để trả về Resource đầy đủ
+        $project->load(['visualStyle', 'storytellingStyle', 'context']);
+
+        return response()->json([
+            'message' => 'Tạo dự án thành công.',
+            'data' => new ProjectResource($project)
+        ], 201);
     }
 
-    public function destroy(Request $request, Project $project)
-    {
-        $this->service->delete($request->user(), $project->id);
 
-        return response()->noContent();
+    public function update(UpdateProjectRequest $request, Project $project): JsonResponse
+    {
+        $updated = $this->projectService->updateProject($request->user(), $project, $request->validated());
+
+        return response()->json([
+            'message' => 'Cập nhật dự án thành công.',
+            'data' => new ProjectResource($updated),
+        ]);
+    }
+
+    public function destroy(Request $request, Project $project): JsonResponse
+    {
+        $this->projectService->deleteProject($request->user(), $project);
+
+        return response()->json([
+            'message' => 'Xóa dự án thành công.',
+        ], 200);
     }
 }

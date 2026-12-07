@@ -114,7 +114,19 @@ class User extends Authenticatable
 
     public function hasTwoFactorEnabled(): bool
     {
-        return ! is_null($this->two_factor_enabled_at);
+        return !is_null($this->two_factor_enabled_at);
     }
 
+        public function currentPlan(): ?Plan
+    {
+        // Ưu tiên lấy từ quota (nguồn chính thức theo thiết kế CSDL)
+        $plan = $this->quota?->plan;
+
+        if ($plan) {
+            return $plan;
+        }
+
+        // Fallback: user chưa có quota → trả về gói FREE mặc định
+        return Plan::where('code', 'FREE')->first();
+    }
 }

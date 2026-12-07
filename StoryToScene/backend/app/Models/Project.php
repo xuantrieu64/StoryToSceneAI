@@ -72,6 +72,11 @@ class Project extends Model
         return $this->hasOne(ProjectContext::class, 'project_id');
     }
 
+    public function context(): HasOne
+    {
+        return $this->hasOne(ProjectContext::class, 'project_id');
+    }
+
     public function storySource(): HasOne
     {
         return $this->hasOne(StorySource::class, 'project_id');
@@ -106,5 +111,4 @@ class Project extends Model
     {
         return $this->hasMany(AiJob::class, 'project_id');
     }
-
 }
