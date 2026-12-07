@@ -35,17 +35,15 @@ export type VerifyEmailPayload = {
 export type LoginPayload = {
   email: string
   password: string
+  remember: boolean
 }
 
 export type SessionResponse = {
-  access_token: string
-  expires_in: number
   user: User
 }
 
 export type TwoFactorChallenge = {
   requires_2fa: true
-  two_factor_token: string
 }
 
 export type LoginResponse = SessionResponse | TwoFactorChallenge
@@ -72,6 +70,7 @@ export type CurrentUserResponse = {
 
 export type GoogleLoginPayload = {
   credential: string
+  remember?: boolean
 }
 
 export type ApiFieldErrors = Record<string, string[]>

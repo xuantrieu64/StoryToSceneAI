@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { authService } from '@/services/authService'
-import { getAccessToken, setAccessToken } from '@/auth/tokenStorage'
+import { initializeCsrfCookie } from '@/lib/api'
 import { AuthContext } from './AuthContextCore'
 import type {
   LoginPayload,
@@ -21,18 +21,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true
+    const handleSessionExpired = () => setUser(null)
+    window.addEventListener('auth:session-expired', handleSessionExpired)
 
     async function restoreSession() {
       try {
-        const session = await authService.refresh()
-        if (!active) return
-        setAccessToken(session.access_token)
-
+        await initializeCsrfCookie()
         const current = await authService.getCurrentUser()
         if (active) setUser(current.user)
       } catch {
         if (active) {
-          setAccessToken(null)
           setUser(null)
         }
       } finally {
@@ -43,6 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void restoreSession()
     return () => {
       active = false
+      window.removeEventListener('auth:session-expired', handleSessionExpired)
     }
   }, [])
 
@@ -50,7 +49,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const result = await authService.login(payload)
     if ('requires_2fa' in result) return result
 
-    setAccessToken(result.access_token)
     setUser(result.user)
     return result
   }
@@ -60,14 +58,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function acceptSession(session: SessionResponse): void {
-    setAccessToken(session.access_token)
     setUser(session.user)
   }
 
   async function verifyEmail(email: string, otp: string): Promise<VerifyEmailResponse> {
-    const response = await authService.verifyEmail({ email, otp })
-    // acceptSession(session)
-    return response
+    return authService.verifyEmail({ email, otp })
   }
 
   async function resendOtp(email: string): Promise<MessageResponse> {
@@ -75,16 +70,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function verifyTwoFactor(
-    token: string,
     verification: TwoFactorVerification,
   ): Promise<SessionResponse> {
-    const session = await authService.verifyTwoFactor(token, verification)
+    const session = await authService.verifyTwoFactor(verification)
     acceptSession(session)
     return session
   }
 
-  async function resendTwoFactorOtp(token: string): Promise<MessageResponse> {
-    return authService.resendTwoFactorOtp(token)
+  async function resendTwoFactorOtp(): Promise<MessageResponse> {
+    return authService.resendTwoFactorOtp()
+  }
+
+  async function cancelTwoFactor(): Promise<void> {
+    await authService.cancelTwoFactor()
   }
 
   async function refreshCurrentUser(): Promise<void> {
@@ -124,13 +122,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await authService.logout()
     } finally {
-      setAccessToken(null)
       setUser(null)
     }
   }
 
-  async function loginWithGoogle(credential: string): Promise<LoginResponse> {
-    const result = await authService.googleLogin({ credential })
+  async function loginWithGoogle(credential: string, remember = false): Promise<LoginResponse> {
+    const result = await authService.googleLogin({ credential, remember })
     if ('requires_2fa' in result) return result
 
     acceptSession(result)
@@ -141,7 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
-        isAuthenticated: user !== null && getAccessToken() !== null,
+        isAuthenticated: user !== null,
         isLoading,
         login,
         register,
@@ -149,6 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         resendOtp,
         verifyTwoFactor,
         resendTwoFactorOtp,
+        cancelTwoFactor,
         acceptSession,
         refreshCurrentUser,
         requestTwoFactorEnable,

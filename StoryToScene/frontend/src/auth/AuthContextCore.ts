@@ -20,8 +20,9 @@ export type AuthContextValue = {
   register: (payload: RegisterPayload) => Promise<RegisterResponse>
   verifyEmail: (email: string, otp: string) => Promise<VerifyEmailResponse>
   resendOtp: (email: string) => Promise<MessageResponse>
-  verifyTwoFactor: (token: string, verification: TwoFactorVerification) => Promise<SessionResponse>
-  resendTwoFactorOtp: (token: string) => Promise<MessageResponse>
+  verifyTwoFactor: (verification: TwoFactorVerification) => Promise<SessionResponse>
+  resendTwoFactorOtp: () => Promise<MessageResponse>
+  cancelTwoFactor: () => Promise<void>
   acceptSession: (session: SessionResponse) => void
   refreshCurrentUser: () => Promise<void>
   requestTwoFactorEnable: (password?: string) => Promise<MessageResponse>
@@ -30,7 +31,7 @@ export type AuthContextValue = {
   confirmTwoFactorDisable: (otp: string) => Promise<SessionResponse>
   regenerateRecoveryCodes: (password?: string, otp?: string) => Promise<MessageResponse | RecoveryCodesResponse>
   logout: () => Promise<void>
-  loginWithGoogle: (credential: string) => Promise<LoginResponse>
+  loginWithGoogle: (credential: string, remember?: boolean) => Promise<LoginResponse>
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

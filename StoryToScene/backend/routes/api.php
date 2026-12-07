@@ -4,13 +4,13 @@ use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Plan\PlanController;
 use App\Http\Controllers\Project\ProjectController;
 use App\Http\Controllers\VisualStyleController;
-use App\Http\Middleware\ValidateRefreshRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
     Route::prefix('auth')->group(function () {
+        Route::get('/csrf', fn () => response()->noContent());
         Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:auth-register');
         Route::post('/verify-email', [AuthController::class, 'verifyEmail'])->middleware('throttle:auth-verify-email');
         Route::post('/resend-otp', [AuthController::class, 'resendOtp'])->middleware('throttle:auth-resend-otp');
@@ -20,30 +20,30 @@ Route::prefix('v1')->group(function () {
             ->middleware('throttle:auth-two-factor-verify');
         Route::post('/2fa/resend', [AuthController::class, 'resendTwoFactor'])
             ->middleware('throttle:auth-two-factor-resend');
+        Route::post('/2fa/cancel', [AuthController::class, 'cancelTwoFactor'])
+            ->middleware('throttle:auth-two-factor-verify');
         Route::post('/2fa/enable/request', [AuthController::class, 'requestEnableTwoFactor'])
-            ->middleware(['jwt', 'throttle:auth-two-factor-enable']);
+            ->middleware(['auth:web', 'session.valid', 'throttle:auth-two-factor-enable']);
         Route::post('/2fa/enable/confirm', [AuthController::class, 'confirmEnableTwoFactor'])
-            ->middleware(['jwt', 'throttle:auth-two-factor-enable']);
+            ->middleware(['auth:web', 'session.valid', 'throttle:auth-two-factor-enable']);
         Route::post('/2fa/disable/request', [AuthController::class, 'requestDisableTwoFactor'])
-            ->middleware(['jwt', 'throttle:auth-two-factor-disable']);
+            ->middleware(['auth:web', 'session.valid', 'throttle:auth-two-factor-disable']);
         Route::post('/2fa/disable/confirm', [AuthController::class, 'confirmDisableTwoFactor'])
-            ->middleware(['jwt', 'throttle:auth-two-factor-disable']);
+            ->middleware(['auth:web', 'session.valid', 'throttle:auth-two-factor-disable']);
         Route::post('/2fa/recovery-codes/regenerate', [AuthController::class, 'regenerateRecoveryCodes'])
-            ->middleware(['jwt', 'throttle:auth-two-factor-recovery-codes']);
-        Route::post('/refresh', [AuthController::class, 'refresh'])
-            ->middleware(['throttle:auth-refresh', ValidateRefreshRequest::class]);
+            ->middleware(['auth:web', 'session.valid', 'throttle:auth-two-factor-recovery-codes']);
         Route::post('/logout', [AuthController::class, 'logout'])
-            ->middleware(['jwt', 'throttle:auth-logout']);
+            ->middleware(['auth:web', 'session.valid', 'throttle:auth-logout']);
     });
 
-    Route::get('/me', [AuthController::class, 'me'])->middleware(['jwt', 'throttle:auth-me']);
+    Route::get('/me', [AuthController::class, 'me'])->middleware(['auth:web', 'session.valid', 'throttle:auth-me']);
     Route::get('/plans', [PlanController::class, 'index']);
-    Route::prefix('projects')->middleware('jwt')->group(function () {
+    Route::prefix('projects')->middleware(['auth:web'])->group(function () {
         Route::get('/', [ProjectController::class, 'index']);
 
         // Route::get('/', [ProjectController::class, 'index']);
         Route::post('/', [ProjectController::class, 'store']);
-        Route::match(['put', 'patch'], '/{project}', [ProjectController::class, 'update']);
+        Route::patch('/{project}', [ProjectController::class, 'update']);
         Route::delete('/{project}', [ProjectController::class, 'destroy']);
     });
 

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Project\StoreProjectRequest;
 use App\Http\Requests\Project\UpdateProjectRequest;
 use App\Http\Resources\ProjectResource;
+use App\Models\Project;
 use App\Services\Project\ProjectService;
 use Illuminate\Http\Request;
 
@@ -43,20 +44,20 @@ class ProjectController extends Controller
             ->setStatusCode(201);
     }
 
-    public function update(UpdateProjectRequest $request, int $project)
+    public function update(UpdateProjectRequest $request, Project $project)
     {
         $updated = $this->service->update(
             $request->user(),
-            $project,
+            $project->id,
             $request->validated(),
         );
 
         return new ProjectResource($updated);
     }
 
-    public function destroy(Request $request, int $project)
+    public function destroy(Request $request, Project $project)
     {
-        $this->service->delete($request->user(), $project);
+        $this->service->delete($request->user(), $project->id);
 
         return response()->noContent();
     }

@@ -1,4 +1,4 @@
-import { api, refreshSession } from '@/lib/api'
+import { api } from '@/lib/api'
 import type {
   CurrentUserResponse,
   GoogleLoginPayload,
@@ -35,10 +35,6 @@ export const authService = {
     return api.post<LoginResponse>('/auth/login', payload).then((response) => response.data)
   },
 
-  refresh(): Promise<SessionResponse> {
-    return refreshSession()
-  },
-
   logout(): Promise<{ message: string }> {
     return api.post<{ message: string }>('/auth/logout').then((response) => response.data)
   },
@@ -51,17 +47,18 @@ export const authService = {
     return api.post<LoginResponse>('/auth/google', payload).then((response) => response.data)
   },
 
-  verifyTwoFactor(token: string, verification: TwoFactorVerification): Promise<SessionResponse> {
+  verifyTwoFactor(verification: TwoFactorVerification): Promise<SessionResponse> {
     return api.post<SessionResponse>('/auth/2fa/verify', {
-      two_factor_token: token,
       ...verification,
     }).then((response) => response.data)
   },
 
-  resendTwoFactorOtp(token: string): Promise<MessageResponse> {
-    return api.post<MessageResponse>('/auth/2fa/resend', {
-      two_factor_token: token,
-    }).then((response) => response.data)
+  resendTwoFactorOtp(): Promise<MessageResponse> {
+    return api.post<MessageResponse>('/auth/2fa/resend').then((response) => response.data)
+  },
+
+  cancelTwoFactor(): Promise<MessageResponse> {
+    return api.post<MessageResponse>('/auth/2fa/cancel').then((response) => response.data)
   },
 
   requestTwoFactorEnable(payload: TwoFactorRequestPayload = {}): Promise<MessageResponse> {

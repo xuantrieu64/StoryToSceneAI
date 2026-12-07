@@ -29,11 +29,15 @@ function PasswordForm({
   onSubmitted,
   onForgot,
   submitting,
+  remember,
+  onRememberChange,
   defaultEmail = '',
 }: {
   onSubmitted: (values: PasswordValues) => void;
   onForgot: () => void;
   submitting: boolean,
+  remember: boolean,
+  onRememberChange: (remember: boolean) => void,
   defaultEmail?: string
 }) {
   const id = useId()
@@ -90,6 +94,15 @@ function PasswordForm({
         }
         {...register('password')}
       />
+      <label className="flex items-center gap-2 text-sm text-slate-700">
+        <input
+          type="checkbox"
+          checked={remember}
+          onChange={(event) => onRememberChange(event.target.checked)}
+          className="size-4 rounded border-[#cfd8cb] accent-jade-600"
+        />
+        Ghi nhớ đăng nhập
+      </label>
       <PrimaryButton type="submit" className={bigPrimary} disabled={submitting}>
         {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
         <ArrowRight aria-hidden="true" className="size-5" />
@@ -102,7 +115,8 @@ export function LoginForm() {
   const [notice, setNotice] = useState<string | null>(null)
   const [noticeTone, setNoticeTone] = useState<'error' | 'info'>('error')
   const [submitting, setSubmitting] = useState(false)
-  const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null)
+  const [twoFactorPending, setTwoFactorPending] = useState(false)
+  const [remember, setRemember] = useState(false)
   const { login, loginWithGoogle } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
@@ -145,9 +159,9 @@ export function LoginForm() {
     setNoticeTone('error')
     setSubmitting(true)
     try {
-      const result = await login({ email: values.email, password: values.password })
+      const result = await login({ email: values.email, password: values.password, remember })
       if ('requires_2fa' in result) {
-        setTwoFactorToken(result.two_factor_token)
+        setTwoFactorPending(true)
         setNotice('Mã xác minh đã được gửi đến email của bạn.')
         return
       }
@@ -164,9 +178,9 @@ export function LoginForm() {
     setNoticeTone('error')
     setSubmitting(true)
     try {
-      const result = await loginWithGoogle(credential)
+      const result = await loginWithGoogle(credential, remember)
       if ('requires_2fa' in result) {
-        setTwoFactorToken(result.two_factor_token)
+        setTwoFactorPending(true)
         setNotice('Mã xác minh đã được gửi đến email của bạn.')
         return
       }
@@ -178,13 +192,12 @@ export function LoginForm() {
     }
   }
 
-  if (twoFactorToken) {
+  if (twoFactorPending) {
     return (
       <TwoFactorVerificationForm
-        token={twoFactorToken}
         onComplete={() => navigate(from, { replace: true })}
         onCancel={() => {
-          setTwoFactorToken(null)
+          setTwoFactorPending(false)
           setNotice(null)
         }}
       />
@@ -203,6 +216,8 @@ export function LoginForm() {
           setNotice('Đặt lại mật khẩu chưa được cung cấp bởi API máy chủ.')
           setNoticeTone('info')
         }}
+        remember={remember}
+        onRememberChange={setRemember}
         submitting={submitting}
       />
 

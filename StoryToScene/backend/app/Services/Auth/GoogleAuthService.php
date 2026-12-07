@@ -3,60 +3,16 @@
 namespace App\Services\Auth;
 
 use App\Models\User;
-use Google\Client;
-use Illuminate\Http\Request;
+use App\Services\GoogleIdentityService;
 use Illuminate\Support\Facades\DB;
-use LogicException;
-use UnexpectedValueException;
+use Illuminate\Support\Str;
 
 class GoogleAuthService
 {
     public function __construct(
-        private readonly Client $googleClient,
+        private readonly GoogleIdentityService $googleIdentity,
         private readonly OtpService $otpService,
-        private readonly TokenService $tokens,
     ) {}
-
-    /**
-     * @return array<string, mixed>
-     */
-    public function verifyIdToken(string $credential): array
-    {
-        $clientId = (string) config('services.google.client_id');
-        if ($clientId === '') {
-            throw $this->invalidCredential();
-        }
-
-        try {
-            $payload = $this->googleClient->verifyIdToken($credential);
-        } catch (LogicException|UnexpectedValueException) {
-            throw $this->invalidCredential();
-        }
-
-        if (! is_array($payload)) {
-            throw $this->invalidCredential();
-        }
-
-        $audience = $payload['aud'] ?? null;
-        $issuer = $payload['iss'] ?? null;
-        $expiration = $payload['exp'] ?? null;
-
-        if (
-            $audience !== $clientId
-            || ! in_array($issuer, ['accounts.google.com', 'https://accounts.google.com'], true)
-            || (! is_int($expiration) && ! (is_string($expiration) && ctype_digit($expiration)))
-            || (int) $expiration <= time()
-            || ($payload['email_verified'] ?? null) !== true
-            || ! is_string($payload['sub'] ?? null)
-            || trim($payload['sub']) === ''
-            || ! is_string($payload['email'] ?? null)
-            || filter_var($payload['email'], FILTER_VALIDATE_EMAIL) === false
-        ) {
-            throw $this->invalidCredential();
-        }
-
-        return $payload;
-    }
 
     /**
      * @param  array<string, mixed>  $payload
@@ -65,14 +21,14 @@ class GoogleAuthService
     {
         if (
             ($payload['email_verified'] ?? null) !== true
-            || ! is_string($payload['sub'] ?? null)
+            || ! is_string($payload['google_id'] ?? null)
             || ! is_string($payload['email'] ?? null)
             || filter_var($payload['email'], FILTER_VALIDATE_EMAIL) === false
         ) {
             throw $this->invalidCredential();
         }
 
-        $googleId = trim($payload['sub']);
+        $googleId = trim($payload['google_id']);
         $email = mb_strtolower(trim($payload['email']));
         $avatarUrl = $this->avatarUrl($payload['picture'] ?? null);
         $name = $this->name($payload['name'] ?? null, $email);
@@ -108,8 +64,11 @@ class GoogleAuthService
                 }
 
                 if ($user->email_verified_at === null) {
-                    $user->forceFill(['password' => null])->save();
-                    $this->tokens->revokeAllForUser($user);
+                    $user->forceFill([
+                        'password' => null,
+                        'session_version' => (int) $user->session_version + 1,
+                        'remember_token' => Str::random(60),
+                    ])->save();
                     $user->forceFill([
                         'google_id' => $googleId,
                         'email_verified_at' => now(),
@@ -148,11 +107,11 @@ class GoogleAuthService
     }
 
     /**
-     * @return array{requires_2fa: true, two_factor_token: string}|array{user: User, access_token: string, expires_in: int, refresh_token: string}
+     * @return array{requires_2fa: true, user: User}|array{user: User}
      */
-    public function login(string $credential, Request $request): array
+    public function login(string $credential): array
     {
-        $user = $this->findOrCreateUser($this->verifyIdToken($credential));
+        $user = $this->findOrCreateUser($this->googleIdentity->verify($credential));
 
         if ($user->hasTwoFactorEnabled()) {
             $this->otpService->send(
@@ -163,18 +122,11 @@ class GoogleAuthService
 
             return [
                 'requires_2fa' => true,
-                'two_factor_token' => $this->tokens->issueTwoFactorToken($user),
+                'user' => $user,
             ];
         }
 
-        $issued = $this->tokens->issueTokens($user, $request);
-
-        return [
-            'user' => $user->load('creditWallet'),
-            'access_token' => $issued['access_token'],
-            'expires_in' => $issued['expires_in'],
-            'refresh_token' => $issued['refresh_token_plain'],
-        ];
+        return ['user' => $user];
     }
 
     private function deletedUserExists(string $column, string $value): bool

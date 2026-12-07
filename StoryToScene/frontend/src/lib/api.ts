@@ -1,6 +1,5 @@
-import axios, { AxiosError, type AxiosRequestConfig, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
-import { getAccessToken, setAccessToken } from '@/auth/tokenStorage'
-import type { ApiError, ApiFieldErrors, SessionResponse } from '@/types/auth'
+import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
+import type { ApiError, ApiFieldErrors } from '@/types/auth'
 
 const configuredBaseUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '')
 const apiRootUrl = configuredBaseUrl
@@ -10,22 +9,28 @@ const apiBaseUrl = configuredBaseUrl
   ? (/\/v1$/i.test(configuredBaseUrl) ? configuredBaseUrl : `${configuredBaseUrl}/v1`)
   : '/api/v1'
 
-export const REFRESH_REQUEST_CONFIG = {
-  requestedWith: 'XMLHttpRequest',
-} as const
-
 export const api = axios.create({
   baseURL: apiBaseUrl,
   timeout: 15_000,
   withCredentials: true,
+  withXSRFToken: true,
   headers: {
     Accept: 'application/json',
   },
 })
 
-let refreshPromise: Promise<string> | null = null
-let refreshSessionPromise: Promise<SessionResponse> | null = null
-let loginRedirectStarted = false
+let csrfCookiePromise: Promise<void> | null = null
+
+export function initializeCsrfCookie(): Promise<void> {
+  if (!csrfCookiePromise) {
+    csrfCookiePromise = api.get('/auth/csrf').then(() => undefined).catch((error: unknown) => {
+      csrfCookiePromise = null
+      throw error
+    })
+  }
+
+  return csrfCookiePromise
+}
 
 function normalizeApiError(error: unknown): ApiError {
   if (error instanceof AxiosError) {
@@ -64,49 +69,6 @@ function normalizeApiError(error: unknown): ApiError {
   }
 }
 
-function shouldSkipRefresh(url: string | undefined): boolean {
-  if (! url) return false
-  return /\/auth\/(?:login|register|verify-email|resend-otp|google|refresh|2fa\/(?:verify|resend))(?:[/?]|$)/.test(url)
-}
-
-function redirectToLoginOnce(): void {
-  if (loginRedirectStarted) return
-  loginRedirectStarted = true
-  setAccessToken(null)
-  window.location.replace('/login')
-}
-
-export function refreshSession(): Promise<SessionResponse> {
-  if (refreshSessionPromise) return refreshSessionPromise
-
-  refreshSessionPromise = api.post<SessionResponse>(
-    '/auth/refresh',
-    undefined,
-    {
-      headers: {
-        'X-Requested-With': REFRESH_REQUEST_CONFIG.requestedWith,
-      },
-    },
-  ).then((response) => {
-    setAccessToken(response.data.access_token)
-    return response.data
-  }).finally(() => {
-    refreshSessionPromise = null
-  })
-
-  return refreshSessionPromise
-}
-
-async function refreshAccessToken(): Promise<string> {
-  if (refreshPromise) return refreshPromise
-
-  refreshPromise = refreshSession().then((session) => session.access_token).finally(() => {
-    refreshPromise = null
-  })
-
-  return refreshPromise
-}
-
 export function isApiError(error: unknown): error is ApiError {
   if (typeof error !== 'object' || error === null) return false
   const record = error as Record<string, unknown>
@@ -115,41 +77,23 @@ export function isApiError(error: unknown): error is ApiError {
     && typeof record.status === 'number'
 }
 
-api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  const token = getAccessToken()
-  if (token) config.headers.set('Authorization', `Bearer ${token}`)
+api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  if (['post', 'put', 'patch', 'delete'].includes(config.method?.toLowerCase() ?? '')) {
+    await initializeCsrfCookie()
+  }
+
   return config
 })
 
-type RetryableRequestConfig = AxiosRequestConfig & { _authRetry?: boolean }
-
 api.interceptors.response.use(
   (response: AxiosResponse) => response,
-  async (error: unknown) => {
-    const axiosError = error instanceof AxiosError ? error : null
-    const status = axiosError?.response?.status
-    const originalRequest = axiosError?.config as RetryableRequestConfig | undefined
-
+  (error: unknown) => {
     if (
-      status === 401
-      && originalRequest
-      && ! originalRequest._authRetry
-      && ! shouldSkipRefresh(originalRequest.url)
+      error instanceof AxiosError
+      && error.response?.status === 401
+      && !error.config?.url?.includes('/auth/')
     ) {
-      originalRequest._authRetry = true
-
-      try {
-        const token = await refreshAccessToken()
-        originalRequest.headers = originalRequest.headers ?? {}
-        if ('set' in originalRequest.headers && typeof originalRequest.headers.set === 'function') {
-          originalRequest.headers.set('Authorization', `Bearer ${token}`)
-        } else {
-          originalRequest.headers.Authorization = `Bearer ${token}`
-        }
-        return api.request(originalRequest)
-      } catch {
-        redirectToLoginOnce()
-      }
+      window.dispatchEvent(new Event('auth:session-expired'))
     }
 
     return Promise.reject(normalizeApiError(error))

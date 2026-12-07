@@ -67,7 +67,7 @@ export function RegisterForm() {
 
   const [stage, setStage] = useState<Stage>('details')
   const [pendingEmail, setPendingEmail] = useState('')
-  const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null)
+  const [twoFactorPending, setTwoFactorPending] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [resending, setResending] = useState(false)
   const [notice, setNotice] = useState<NoticeAt>(null)
@@ -133,7 +133,7 @@ export function RegisterForm() {
         setNotice(response.message || 'Mã xác minh đã được gửi đến email của bạn.')
         setNoticeTone('info')
       } else {
-        await verifyEmail(pendingEmail, values.code)  // verifyEmail tự acceptSession + set user
+        await verifyEmail(pendingEmail, values.code)
         navigate(`${authRoutes.login}?verified=1&email=${encodeURIComponent(pendingEmail)}`,
         { replace: true },)
       }
@@ -170,7 +170,7 @@ export function RegisterForm() {
     try {
       const result = await loginWithGoogle(credential)
       if ('requires_2fa' in result) {
-        setTwoFactorToken(result.two_factor_token)
+        setTwoFactorPending(true)
         return
       }
       navigate(authRoutes.dashboard, { replace: true })
@@ -185,12 +185,11 @@ export function RegisterForm() {
     setPendingEmail('')
   }
 
-  if (twoFactorToken) {
+  if (twoFactorPending) {
     return (
       <TwoFactorVerificationForm
-        token={twoFactorToken}
         onComplete={() => navigate(authRoutes.dashboard, { replace: true })}
-        onCancel={() => setTwoFactorToken(null)}
+        onCancel={() => setTwoFactorPending(false)}
       />
     )
   }

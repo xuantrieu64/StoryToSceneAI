@@ -45,6 +45,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'password_changed_at' => 'datetime',
+            'session_version' => 'integer',
             'deleted_at' => 'datetime',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
@@ -54,11 +55,6 @@ class User extends Authenticatable
     public function emailOtps(): HasMany
     {
         return $this->hasMany(EmailOtp::class, 'user_id');
-    }
-
-    public function refreshTokens(): HasMany
-    {
-        return $this->hasMany(RefreshToken::class, 'user_id');
     }
 
     public function userSubscriptions(): HasMany

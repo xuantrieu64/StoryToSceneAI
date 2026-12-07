@@ -12,7 +12,6 @@ class AuthService
 {
     public function __construct(
         private readonly OtpService $otpService,
-        private readonly TokenService $tokens,
     ) {
     }
 
@@ -104,12 +103,11 @@ class AuthService
 
             $user->creditWallet()->firstOrCreate();
 
-            // return $this->createSession($user, $request);
         });
     }
 
     /**
-     * @return array{requires_2fa: true, two_factor_token: string}|array{user: User, access_token: string, expires_in: int, refresh_token: string}
+     * @return array{requires_2fa: true, user: User}|array{user: User}
      */
     public function login(string $email, string $password, Request $request): array
     {
@@ -142,58 +140,10 @@ class AuthService
 
             return [
                 'requires_2fa' => true,
-                'two_factor_token' => $this->tokens->issueTwoFactorToken($user),
+                'user' => $user,
             ];
         }
 
-        return $this->createSession($user, $request);
-    }
-
-    public function logout(Request $request): void
-    {
-        $claims = $request->attributes->get('auth.jwt_claims');
-        if (is_array($claims) && isset($claims['jti'], $claims['exp'])) {
-            $this->tokens->revokeAccessToken((string) $claims['jti'], (int) $claims['exp']);
-        }
-
-        $refreshToken = $request->cookie('refresh_token');
-        if (is_string($refreshToken) && $refreshToken !== '') {
-            $this->tokens->revoke($refreshToken);
-        }
-    }
-
-    /**
-     * @return array{user: User, access_token: string, expires_in: int, refresh_token: string}
-     */
-    public function refresh(Request $request): array
-    {
-        $refreshToken = $request->cookie('refresh_token');
-        if (!is_string($refreshToken) || $refreshToken === '') {
-            throw new AuthException(AuthErrorCode::TOKEN_INVALID, 'Refresh token không hợp lệ.', 401);
-        }
-
-        $issued = $this->tokens->refresh($refreshToken, $request);
-
-        return [
-            'user' => $issued['user'],
-            'access_token' => $issued['access_token'],
-            'expires_in' => $issued['expires_in'],
-            'refresh_token' => $issued['refresh_token_plain'],
-        ];
-    }
-
-    /**
-     * @return array{user: User, access_token: string, expires_in: int, refresh_token: string}
-     */
-    private function createSession(User $user, Request $request): array
-    {
-        $issued = $this->tokens->issueTokens($user, $request);
-
-        return [
-            'user' => $user->load('creditWallet'),
-            'access_token' => $issued['access_token'],
-            'expires_in' => $issued['expires_in'],
-            'refresh_token' => $issued['refresh_token_plain'],
-        ];
+        return ['user' => $user];
     }
 }

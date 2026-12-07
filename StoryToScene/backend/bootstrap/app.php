@@ -1,7 +1,6 @@
 <?php
 
-use App\Http\Middleware\AuthenticateTwoFactorJwt;
-use App\Http\Middleware\JwtAuthenticate;
+use App\Http\Middleware\EnsureSessionVersion;
 use App\Services\Auth\AuthErrorCode;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -20,9 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
         $middleware->alias([
-            'jwt' => JwtAuthenticate::class,
-            'jwt.auth' => JwtAuthenticate::class,
-            'jwt.two_factor' => AuthenticateTwoFactorJwt::class,
+            'session.valid' => EnsureSessionVersion::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
