@@ -1,5 +1,6 @@
 import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import type { ApiError, ApiFieldErrors } from '@/types/auth'
+import { clearToken, getToken } from './auth-token'
 
 const configuredBaseUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '')
 const apiRootUrl = configuredBaseUrl
@@ -12,25 +13,13 @@ const apiBaseUrl = configuredBaseUrl
 export const api = axios.create({
   baseURL: apiBaseUrl,
   timeout: 15_000,
-  withCredentials: true,
-  withXSRFToken: true,
+  withCredentials: false,
+  withXSRFToken: false,
   headers: {
     Accept: 'application/json',
   },
 })
 
-let csrfCookiePromise: Promise<void> | null = null
-
-export function initializeCsrfCookie(): Promise<void> {
-  if (!csrfCookiePromise) {
-    csrfCookiePromise = api.get('/auth/csrf').then(() => undefined).catch((error: unknown) => {
-      csrfCookiePromise = null
-      throw error
-    })
-  }
-
-  return csrfCookiePromise
-}
 
 function normalizeApiError(error: unknown): ApiError {
   if (error instanceof AxiosError) {
@@ -77,25 +66,31 @@ export function isApiError(error: unknown): error is ApiError {
     && typeof record.status === 'number'
 }
 
-api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
-  if (['post', 'put', 'patch', 'delete'].includes(config.method?.toLowerCase() ?? '')) {
-    await initializeCsrfCookie()
+// src/lib/api.ts — ĐOẠN MỚI
+api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  // Chỉ set nếu chưa có Authorization được set thủ công từ call site
+  if (!config.headers.has('Authorization')) {
+    const token = getToken()
+    if (token) {
+      config.headers.set('Authorization', `Bearer ${token}`)
+    }
   }
-
   return config
 })
+
 
 api.interceptors.response.use(
   (response: AxiosResponse) => response,
   (error: unknown) => {
-    if (
-      error instanceof AxiosError
-      && error.response?.status === 401
-      && !error.config?.url?.includes('/auth/')
-    ) {
-      window.dispatchEvent(new Event('auth:session-expired'))
+    if (error instanceof AxiosError && error.response?.status === 401) {
+      const url = error.config?.url ?? ''
+      // Không clear token nếu 401 là trong luồng auth (login sai, challenge invalid, ...)
+      const isAuthFlow = /\/(auth\/(login|google|2fa|register|verify-email|resend-otp))$/.test(url)
+      if (!isAuthFlow) {
+        clearToken()
+        window.dispatchEvent(new Event('auth:session-expired'))
+      }
     }
-
     return Promise.reject(normalizeApiError(error))
   },
 )

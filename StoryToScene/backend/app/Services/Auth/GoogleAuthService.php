@@ -12,7 +12,9 @@ class GoogleAuthService
     public function __construct(
         private readonly GoogleIdentityService $googleIdentity,
         private readonly OtpService $otpService,
-    ) {}
+        private readonly TokenService $tokens,
+    ) {
+    }
 
     /**
      * @param  array<string, mixed>  $payload
@@ -21,8 +23,8 @@ class GoogleAuthService
     {
         if (
             ($payload['email_verified'] ?? null) !== true
-            || ! is_string($payload['google_id'] ?? null)
-            || ! is_string($payload['email'] ?? null)
+            || !is_string($payload['google_id'] ?? null)
+            || !is_string($payload['email'] ?? null)
             || filter_var($payload['email'], FILTER_VALIDATE_EMAIL) === false
         ) {
             throw $this->invalidCredential();
@@ -59,21 +61,18 @@ class GoogleAuthService
                 ->first();
 
             if ($user !== null) {
-                if ($user->google_id !== null && ! hash_equals((string) $user->google_id, $googleId)) {
+                if ($user->google_id !== null && !hash_equals((string) $user->google_id, $googleId)) {
                     throw $this->invalidCredential();
                 }
 
                 if ($user->email_verified_at === null) {
                     $user->forceFill([
                         'password' => null,
-                        'session_version' => (int) $user->session_version + 1,
-                        'remember_token' => Str::random(60),
-                    ])->save();
-                    $user->forceFill([
                         'google_id' => $googleId,
                         'email_verified_at' => now(),
                         'avatar_url' => $user->avatar_url ?: $avatarUrl,
                     ])->save();
+                    $this->tokens->revokeAll($user); // huỷ token cũ nếu có
                 } else {
                     $user->forceFill([
                         'google_id' => $googleId,
@@ -107,26 +106,25 @@ class GoogleAuthService
     }
 
     /**
-     * @return array{requires_2fa: true, user: User}|array{user: User}
+     * @return array{requires_2fa:true, challenge_token:string, expires_at:string}
+     *       | array{requires_2fa:false, user:User, token:string, expires_at:string}
      */
-    public function login(string $credential): array
+    public function login(string $credential, bool $remember): array
     {
         $user = $this->findOrCreateUser($this->googleIdentity->verify($credential));
 
         if ($user->hasTwoFactorEnabled()) {
-            $this->otpService->send(
-                $user->email,
-                OtpService::PURPOSE_LOGIN_2FA,
-                (int) $user->getKey(),
-            );
-
-            return [
-                'requires_2fa' => true,
-                'user' => $user,
-            ];
+            $this->otpService->send($user->email, OtpService::PURPOSE_LOGIN_2FA, (int) $user->getKey());
+            return ['requires_2fa' => true] + $this->tokens->issueChallenge($user, $remember);
         }
 
-        return ['user' => $user];
+        $issued = $this->tokens->issueAccess($user, $remember);
+        $user->forceFill([
+            'last_login_at' => now(),
+            'last_login_ip' => request()->ip(),
+        ])->save();
+
+        return ['requires_2fa' => false, 'user' => $user] + $issued;
     }
 
     private function deletedUserExists(string $column, string $value): bool
@@ -144,7 +142,7 @@ class GoogleAuthService
 
     private function avatarUrl(mixed $picture): ?string
     {
-        if (! is_string($picture) || filter_var($picture, FILTER_VALIDATE_URL) === false) {
+        if (!is_string($picture) || filter_var($picture, FILTER_VALIDATE_URL) === false) {
             return null;
         }
 

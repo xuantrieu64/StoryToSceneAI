@@ -13,30 +13,28 @@ class Storyboard extends Model
 
     protected $table = 'storyboards';
 
-    public const UPDATED_AT = null;
-
     protected $fillable = [
         'script_version_id',
-        'chapter_id',
-        'event_id',
-        'title',
+        'episode_id',
         'total_scenes',
         'total_shots',
         'total_duration_seconds',
-        'is_outdated',
+        'director_plan_json',
+        'generated_at',
     ];
 
     protected function casts(): array
     {
         return [
             'script_version_id' => 'integer',
-            'chapter_id' => 'integer',
-            'event_id' => 'integer',
+            'episode_id' => 'integer',
             'total_scenes' => 'integer',
             'total_shots' => 'integer',
             'total_duration_seconds' => 'decimal:2',
-            'is_outdated' => 'boolean',
+            'director_plan_json' => 'array',
+            'generated_at' => 'datetime',
             'created_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 
@@ -45,14 +43,9 @@ class Storyboard extends Model
         return $this->belongsTo(ScriptVersion::class, 'script_version_id');
     }
 
-    public function chapter(): BelongsTo
+    public function episode(): BelongsTo
     {
-        return $this->belongsTo(Chapter::class, 'chapter_id');
-    }
-
-    public function event(): BelongsTo
-    {
-        return $this->belongsTo(Event::class, 'event_id');
+        return $this->belongsTo(Episode::class, 'episode_id');
     }
 
     public function shots(): HasMany

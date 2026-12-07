@@ -9,12 +9,15 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('prompt_templates', function (Blueprint $table) {
-            $table->id();
-            $table->string('template_code', 100)->unique();
+            $table->increments('id');
+            $table->string('template_code', 100);
             $table->longText('system_prompt');
             $table->longText('user_prompt_template');
             $table->integer('version')->default(1);
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
 
+            $table->unique(['template_code', 'version']);
         });
     }
 

@@ -13,24 +13,25 @@ class Shot extends Model
 
     protected $table = 'shots';
 
-    public const UPDATED_AT = null;
-
     protected $fillable = [
         'storyboard_id',
         'scene_id',
         'shot_number',
         'order_index',
-        'action_description',
+        'description',
         'visual_prompt',
         'shot_size',
         'camera_movement',
-        'dialogue',
+        'dialogue_kind',
+        'speaker_asset_id',
         'speaker_name',
+        'dialogue_text',
+        'delivery',
         'sound_fx_description',
         'duration_seconds',
         'active_image_variant_id',
         'active_video_variant_id',
-        'active_audio_line_id',
+        'active_audio_id',
     ];
 
     protected function casts(): array
@@ -43,8 +44,9 @@ class Shot extends Model
             'duration_seconds' => 'decimal:2',
             'active_image_variant_id' => 'integer',
             'active_video_variant_id' => 'integer',
-            'active_audio_line_id' => 'integer',
+            'active_audio_id' => 'integer',
             'created_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 
@@ -68,9 +70,9 @@ class Shot extends Model
         return $this->belongsTo(ShotVideoVariant::class, 'active_video_variant_id');
     }
 
-    public function activeAudioLine(): BelongsTo
+    public function activeAudio(): BelongsTo
     {
-        return $this->belongsTo(ShotAudioLine::class, 'active_audio_line_id');
+        return $this->belongsTo(ShotAudio::class, 'active_audio_id');
     }
 
     public function imageVariants(): HasMany
@@ -78,9 +80,9 @@ class Shot extends Model
         return $this->hasMany(ShotImageVariant::class, 'shot_id');
     }
 
-    public function audioLines(): HasMany
+    public function audios(): HasMany
     {
-        return $this->hasMany(ShotAudioLine::class, 'shot_id');
+        return $this->hasMany(ShotAudio::class, 'shot_id');
     }
 
     public function videoVariants(): HasMany

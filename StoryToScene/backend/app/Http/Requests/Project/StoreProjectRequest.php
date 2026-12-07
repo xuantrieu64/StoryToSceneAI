@@ -22,6 +22,11 @@ class StoreProjectRequest extends FormRequest
         if (! $this->has('project_type') && $this->has('type')) {
             $input['project_type'] = $this->input('type');
         }
+        if (isset($input['project_type'])) {
+            $input['project_type'] = ucfirst(strtolower((string) $input['project_type']));
+        } elseif ($this->has('project_type')) {
+            $input['project_type'] = ucfirst(strtolower((string) $this->input('project_type')));
+        }
         if (! $this->has('genre') && ($this->has('genreNote') || $this->has('storyGenreId'))) {
             $input['genre'] = $this->filled('genreNote')
                 ? $this->input('genreNote')
@@ -51,10 +56,10 @@ class StoreProjectRequest extends FormRequest
     {
         return [
             'title' => ['required', 'string', 'max:120'],
-            'project_type' => ['required', Rule::in(['novel', 'script'])],
-            'genre' => ['required', 'string', 'max:100'],
-            'visual_style_id' => ['required', 'integer', 'max:100', Rule::exists('visual_styles', 'id'),],
-            'storytelling_style_id' => ['required', 'integer', 'max:100', Rule::exists('storytelling_styles', 'id'),],
+            'project_type' => ['required', Rule::in(['Novel', 'Script'])],
+            'genre' => ['required', 'string', 'max:255'],
+            'visual_style_id' => ['required', 'integer', Rule::exists('visual_styles', 'id')],
+            'storytelling_style_id' => ['required', 'integer', Rule::exists('storytelling_styles', 'id')],
             'aspect_ratio' => ['required', Rule::in(['16:9', '9:16'])],
             'original_story_text' => ['nullable', 'string'],
             'target_language' => ['required', Rule::in(['vi', 'en'])],

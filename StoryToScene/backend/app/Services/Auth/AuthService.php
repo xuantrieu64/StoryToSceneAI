@@ -12,6 +12,7 @@ class AuthService
 {
     public function __construct(
         private readonly OtpService $otpService,
+        private readonly TokenService $tokens,
     ) {
     }
 
@@ -77,7 +78,7 @@ class AuthService
         }
     }
 
-    
+
     public function verifyEmail(string $email, string $otp): void
     {
         $email = mb_strtolower(trim($email));
@@ -109,7 +110,7 @@ class AuthService
     /**
      * @return array{requires_2fa: true, user: User}|array{user: User}
      */
-    public function login(string $email, string $password, Request $request): array
+    public function login(string $email, string $password, Request $request, bool $remember): array
     {
         $email = mb_strtolower(trim($email));
         $loginKey = 'auth-login-fail:' . hash('sha256', $email . '|' . (string) $request->ip());
@@ -137,13 +138,15 @@ class AuthService
 
         if ($user->hasTwoFactorEnabled()) {
             $this->otpService->send($user->email, OtpService::PURPOSE_LOGIN_2FA, (int) $user->getKey());
-
-            return [
-                'requires_2fa' => true,
-                'user' => $user,
-            ];
+            return ['requires_2fa' => true] + $this->tokens->issueChallenge($user, $remember);
         }
 
-        return ['user' => $user];
+        $issued = $this->tokens->issueAccess($user, $remember);
+        $user->forceFill([
+            'last_login_at' => now(),
+            'last_login_ip' => $request->ip(),
+        ])->save();
+
+        return ['requires_2fa' => false, 'user' => $user] + $issued;
     }
 }

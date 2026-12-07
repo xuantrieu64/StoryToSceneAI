@@ -17,13 +17,19 @@ class AiModel extends Model
     protected $fillable = [
         'provider_id',
         'model_code',
+        'display_name',
         'model_type',
+        'tier',
+        'credits_per_unit',
+        'is_active',
     ];
 
     protected function casts(): array
     {
         return [
             'provider_id' => 'integer',
+            'credits_per_unit' => 'integer',
+            'is_active' => 'boolean',
         ];
     }
 

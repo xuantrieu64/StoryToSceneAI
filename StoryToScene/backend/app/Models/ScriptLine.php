@@ -3,34 +3,31 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class ScriptAction extends Model
+class ScriptLine extends Model
 {
     use HasFactory;
-
-    protected $table = 'script_actions';
 
     public $timestamps = false;
 
     protected $fillable = [
         'scene_id',
-        'action_order',
-        'action_text',
+        'line_order',
+        'line_type',
+        'speaker_name',
+        'delivery',
+        'content',
     ];
 
     protected function casts(): array
     {
-        return [
-            'scene_id' => 'integer',
-            'action_order' => 'integer',
-        ];
+        return ['scene_id' => 'integer', 'line_order' => 'integer'];
     }
 
     public function scene(): BelongsTo
     {
-        return $this->belongsTo(Scene::class, 'scene_id');
+        return $this->belongsTo(Scene::class);
     }
-
 }

@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('ai_providers', function (Blueprint $table) {
-            $table->id();
+            $table->increments('id');
             $table->string('provider_name', 50)->unique();
             $table->boolean('is_active')->default(true);
 

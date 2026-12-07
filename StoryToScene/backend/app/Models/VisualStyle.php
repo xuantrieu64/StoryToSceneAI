@@ -18,7 +18,15 @@ class VisualStyle extends Model
         'name',
         'sample_image_url',
         'description',
+        'style_prompt',
+        'sort_order',
+        'is_active',
     ];
+
+    protected function casts(): array
+    {
+        return ['sort_order' => 'integer', 'is_active' => 'boolean'];
+    }
 
     public function projects(): HasMany
     {

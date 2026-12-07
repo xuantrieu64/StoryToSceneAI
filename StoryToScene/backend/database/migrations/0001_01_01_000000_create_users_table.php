@@ -27,7 +27,6 @@ return new class extends Migration
             $table->dateTime('last_login_at', 6)->nullable();
             $table->string('last_login_ip', 45)->nullable();
             $table->dateTime('password_changed_at', 6)->nullable();
-            $table->unsignedInteger('session_version')->default(0);
             $table->softDeletes();
             $table->timestamps();
 

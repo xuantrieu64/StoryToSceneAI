@@ -8,13 +8,15 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('notifications', function (Blueprint $table) {
+        Schema::create('user_notifications', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('user_id');
+            $table->string('type', 50);
             $table->string('title', 255);
             $table->longText('message');
-            $table->boolean('is_read')->default(false);
-            $table->dateTime('created_at', 6)->useCurrent();
+            $table->json('data_json')->nullable();
+            $table->dateTime('read_at')->nullable();
+            $table->dateTime('created_at')->useCurrent();
 
             $table->foreign('user_id')->references('id')->on('users');
         });
@@ -22,6 +24,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::dropIfExists('notifications');
+        Schema::dropIfExists('user_notifications');
     }
 };

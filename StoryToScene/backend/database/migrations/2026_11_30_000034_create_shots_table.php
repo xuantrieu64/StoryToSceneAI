@@ -11,24 +11,28 @@ return new class extends Migration
         Schema::create('shots', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('storyboard_id');
-            $table->unsignedBigInteger('scene_id')->nullable();
+            $table->unsignedBigInteger('scene_id');
             $table->integer('shot_number');
             $table->float('order_index');
-            $table->longText('action_description');
+            $table->longText('description');
             $table->longText('visual_prompt')->nullable();
-            $table->string('shot_size', 50)->nullable();
+            $table->string('shot_size', 30)->nullable();
             $table->string('camera_movement', 100)->nullable();
-            $table->longText('dialogue')->nullable();
+            $table->string('dialogue_kind', 20)->nullable();
+            $table->unsignedBigInteger('speaker_asset_id')->nullable();
             $table->string('speaker_name', 100)->nullable();
+            $table->longText('dialogue_text')->nullable();
+            $table->string('delivery', 100)->nullable();
             $table->string('sound_fx_description', 500)->nullable();
-            $table->decimal('duration_seconds', 10, 2)->default(3);
+            $table->decimal('duration_seconds', 5, 2)->default(4);
             $table->unsignedBigInteger('active_image_variant_id')->nullable();
             $table->unsignedBigInteger('active_video_variant_id')->nullable();
-            $table->unsignedBigInteger('active_audio_line_id')->nullable();
-            $table->dateTime('created_at', 6)->useCurrent();
+            $table->unsignedBigInteger('active_audio_id')->nullable();
+            $table->timestamps();
 
             $table->foreign('storyboard_id')->references('id')->on('storyboards');
             $table->foreign('scene_id')->references('id')->on('scenes');
+            $table->index(['storyboard_id', 'order_index']);
         });
     }
 

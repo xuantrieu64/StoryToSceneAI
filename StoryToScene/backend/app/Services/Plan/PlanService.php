@@ -24,9 +24,11 @@ class PlanService
                 'max_ai_chats_per_cycle',
                 'daily_std_images_limit',
                 'daily_prem_images_limit',
-                'monthly_voice_chars_limit',
+                'max_script_chars',
+                'voice_chars_per_cycle',
                 'is_active',
                 'created_at',
+                'updated_at',
             ])
             ->where('is_active', true)
             ->orderBy('price_vnd')

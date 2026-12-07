@@ -1,3 +1,11 @@
+export type CreditWallet = {
+  id: number
+  usable_credits: number
+  held_credits: number
+  total_balance: number
+  updated_at: string | null
+}
+
 export type User = {
   id: number
   name: string
@@ -6,10 +14,7 @@ export type User = {
   role: string
   two_factor_enabled: boolean
   two_factor_recovery_codes_remaining: number
-  wallet?: {
-    usable_credits: number
-    held_credits: number
-  } | null
+  wallet?: CreditWallet | null
   last_login_at: string | null
   created_at: string | null
 }
@@ -40,13 +45,23 @@ export type LoginPayload = {
 
 export type SessionResponse = {
   user: User
+  token: string
+  token_type: 'Bearer'
+  expires_at: string
 }
 
 export type TwoFactorChallenge = {
   requires_2fa: true
+  challenge_token: string
+  expires_at: string
 }
 
 export type LoginResponse = SessionResponse | TwoFactorChallenge
+
+export type DisableTwoFactorResponse = {
+  message: string
+  user: User
+}
 
 export type TwoFactorVerification =
   | { otp: string }

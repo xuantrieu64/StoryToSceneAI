@@ -15,6 +15,8 @@ class CreditWallet extends Model
 
     protected $fillable = [
         'user_id',
+        'usable_credits',
+        'held_credits',
     ];
 
     protected function casts(): array

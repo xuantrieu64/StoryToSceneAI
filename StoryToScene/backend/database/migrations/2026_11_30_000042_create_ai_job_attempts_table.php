@@ -12,7 +12,7 @@ return new class extends Migration
             $table->id();
             $table->uuid('job_id');
             $table->integer('attempt_number');
-            $table->unsignedBigInteger('provider_id');
+            $table->unsignedInteger('provider_id');
             $table->string('response_code', 50)->nullable();
             $table->longText('error_message')->nullable();
             $table->integer('execution_time_ms')->nullable();

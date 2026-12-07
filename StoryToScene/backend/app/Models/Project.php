@@ -7,14 +7,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Project extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $table = 'projects';
 
     protected $fillable = [
+        'user_id',
         'project_type',
         'title',
         'genre',
@@ -22,9 +24,12 @@ class Project extends Model
         'storytelling_style_id',
         'target_language',
         'aspect_ratio',
-        'original_story_text',
         'summary',
+        'logline',
         'word_count',
+        'narrator_tts_voice_id',
+        'narrator_voice_speed',
+        'cover_image_url',
         'status',
     ];
 
@@ -34,9 +39,11 @@ class Project extends Model
             'user_id' => 'integer',
             'visual_style_id' => 'integer',
             'storytelling_style_id' => 'integer',
+            'narrator_tts_voice_id' => 'integer',
             'word_count' => 'integer',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
+            'deleted_at' => 'datetime',
         ];
     }
 
@@ -55,14 +62,24 @@ class Project extends Model
         return $this->belongsTo(StorytellingStyle::class, 'storytelling_style_id');
     }
 
+    public function narratorVoice(): BelongsTo
+    {
+        return $this->belongsTo(TtsVoice::class, 'narrator_tts_voice_id');
+    }
+
     public function projectContext(): HasOne
     {
         return $this->hasOne(ProjectContext::class, 'project_id');
     }
 
-    public function storySources(): HasMany
+    public function storySource(): HasOne
     {
-        return $this->hasMany(StorySource::class, 'project_id');
+        return $this->hasOne(StorySource::class, 'project_id');
+    }
+
+    public function episodes(): HasMany
+    {
+        return $this->hasMany(Episode::class, 'project_id');
     }
 
     public function chapters(): HasMany
@@ -75,34 +92,14 @@ class Project extends Model
         return $this->hasMany(AiConversation::class, 'project_id');
     }
 
-    public function storyOutlines(): HasMany
-    {
-        return $this->hasMany(StoryOutline::class, 'project_id');
-    }
-
     public function adaptationStrategy(): HasOne
     {
         return $this->hasOne(AdaptationStrategy::class, 'project_id');
     }
 
-    public function scripts(): HasMany
+    public function assets(): HasMany
     {
-        return $this->hasMany(Script::class, 'project_id');
-    }
-
-    public function characters(): HasMany
-    {
-        return $this->hasMany(Character::class, 'project_id');
-    }
-
-    public function locations(): HasMany
-    {
-        return $this->hasMany(Location::class, 'project_id');
-    }
-
-    public function props(): HasMany
-    {
-        return $this->hasMany(Prop::class, 'project_id');
+        return $this->hasMany(ProjectAsset::class, 'project_id');
     }
 
     public function aiJobs(): HasMany

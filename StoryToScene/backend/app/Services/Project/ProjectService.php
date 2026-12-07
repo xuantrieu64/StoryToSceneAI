@@ -49,8 +49,7 @@ class ProjectService
             ->latest('updated_at')
             ->paginate($perPage);
 
-        // Tổng count dùng cho quota — KHÔNG dùng paginator->total() vì đã filter
-        $totalCount = $user->projects()->count();
+        $totalCount = $user->projects()->where('status', '!=', 'archived')->count();
 
         return [
             'projects' => $projects,
@@ -82,7 +81,7 @@ class ProjectService
             $quota = $this->ensureQuota($lockedUser, lock: true);
             $plan  = $quota->currentPlan()->firstOrFail();
 
-            $projectCount = $lockedUser->projects()->count();
+            $projectCount = $lockedUser->projects()->where('status', '!=', 'archived')->count();
             if ($plan->max_active_projects !== null
                 && $projectCount >= $plan->max_active_projects) {
                 throw ValidationException::withMessages([
@@ -94,18 +93,28 @@ class ProjectService
                 ]);
             }
 
-            // 3. Tạo project — style nullable, KHÔNG force default
+            // 3. Create the project with the required catalog styles from the request.
             $project = $lockedUser->projects()->create([
                 'project_type'          => $data['project_type'],
                 'title'                 => trim($data['title']),
-                'genre'                 => $this->nullableTrim($data['genre'] ?? null),
-                'visual_style_id'       => $data['visual_style_id'] ?? null,
-                'storytelling_style_id' => $data['storytelling_style_id'] ?? null,
+                'genre'                 => trim($data['genre']),
+                'visual_style_id'       => $data['visual_style_id'],
+                'storytelling_style_id' => $data['storytelling_style_id'],
                 'target_language'       => $data['target_language'],
                 'aspect_ratio'          => $data['aspect_ratio'],
-                'original_story_text'   => $data['original_story_text'] ?? null,
                 'status'                => 'draft',
             ]);
+
+            $storyText = $data['original_story_text'] ?? null;
+            if (is_string($storyText) && trim($storyText) !== '') {
+                $wordCount = $this->wordCount($storyText);
+                $project->storySource()->create([
+                    'source_type' => 'paste',
+                    'raw_content' => $storyText,
+                    'word_count' => $wordCount,
+                ]);
+                $project->update(['word_count' => $wordCount]);
+            }
 
             // 4. Tạo context qua relationship nếu có dữ liệu
             $settingData = $data['setting'] ?? $data['context'] ?? null;
@@ -138,7 +147,7 @@ class ProjectService
 
             foreach ([
                 'project_type', 'aspect_ratio', 'target_language',
-                'original_story_text', 'summary', 'word_count', 'status',
+                'summary', 'logline', 'word_count', 'status',
             ] as $attr) {
                 if (array_key_exists($attr, $data)) {
                     $projectAttrs[$attr] = $data[$attr];
@@ -153,7 +162,7 @@ class ProjectService
                 $projectAttrs['genre'] = $this->nullableTrim($data['genre']);
             }
 
-            // FK — cho phép clear về null
+            // Update catalog foreign keys when values are provided.
             if (array_key_exists('visual_style_id', $data)) {
                 $projectAttrs['visual_style_id'] = $data['visual_style_id'];
             }
@@ -163,6 +172,32 @@ class ProjectService
 
             if ($projectAttrs !== []) {
                 $project->update($projectAttrs);
+            }
+
+            if (array_key_exists('original_story_text', $data)) {
+                $storySource = $project->storySource;
+                $storyText = is_string($data['original_story_text'])
+                    ? trim($data['original_story_text'])
+                    : '';
+                if ($storyText === '') {
+                    $storySource?->delete();
+                    $project->update(['word_count' => 0]);
+                } elseif ($storySource === null) {
+                    $wordCount = $this->wordCount($storyText);
+                    $project->storySource()->create([
+                        'source_type' => 'paste',
+                        'raw_content' => $storyText,
+                        'word_count' => $wordCount,
+                    ]);
+                    $project->update(['word_count' => $wordCount]);
+                } else {
+                    $wordCount = $this->wordCount($storyText);
+                    $storySource->update([
+                        'raw_content' => $storyText,
+                        'word_count' => $wordCount,
+                    ]);
+                    $project->update(['word_count' => $wordCount]);
+                }
             }
 
             // === 2. Update context (PUT semantics — full replace) ===
@@ -226,7 +261,8 @@ class ProjectService
         return $user->quota()->create([
             'current_plan_id'    => $this->freePlan()->getKey(),
             'last_daily_reset'   => $today,
-            'last_monthly_reset' => $today,
+            'cycle_start_date'  => $today,
+            'cycle_end_date'    => now()->addDays(30)->toDateString(),
         ]);
     }
 
@@ -234,7 +270,7 @@ class ProjectService
     {
         // ⚠️ Cần unique index trên plans.code để tránh race condition
         return Plan::query()->firstOrCreate(
-            ['code' => 'free'],
+            ['code' => 'FREE'],
             [
                 'name'                     => 'Miễn phí',
                 'price_vnd'                => 0,
@@ -244,7 +280,8 @@ class ProjectService
                 'max_ai_chats_per_cycle'   => 10,
                 'daily_std_images_limit'   => 0,
                 'daily_prem_images_limit'  => 0,
-                'monthly_voice_chars_limit'=> 0,
+                'max_script_chars'         => 50_000,
+                'voice_chars_per_cycle'    => 0,
                 'is_active'                => true,
             ],
         );
@@ -290,5 +327,15 @@ class ProjectService
         }
         $trimmed = trim((string) $value);
         return $trimmed === '' ? null : $trimmed;
+    }
+
+    private function wordCount(string $text): int
+    {
+        $count = preg_match_all('/[\p{L}\p{N}]+/u', $text);
+        if ($count === false) {
+            throw new \InvalidArgumentException('Story source must be valid UTF-8.');
+        }
+
+        return $count;
     }
 }

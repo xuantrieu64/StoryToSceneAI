@@ -23,9 +23,11 @@ class PlanResource extends JsonResource
             'max_ai_chats_per_cycle' => $this->max_ai_chats_per_cycle,
             'daily_std_images_limit' => $this->daily_std_images_limit,
             'daily_prem_images_limit' => $this->daily_prem_images_limit,
-            'monthly_voice_chars_limit' => $this->monthly_voice_chars_limit,
+            'max_script_chars' => $this->max_script_chars,
+            'voice_chars_per_cycle' => $this->voice_chars_per_cycle,
             'is_active' => $this->is_active,
             'created_at' => $this->created_at?->toIso8601String(),
+            'updated_at' => $this->updated_at?->toIso8601String(),
         ];
     }
 }

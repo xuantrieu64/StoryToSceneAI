@@ -11,10 +11,13 @@ return new class extends Migration
         Schema::create('ai_conversations', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('project_id');
-            $table->string('assistant_type', 50);
-            $table->dateTime('created_at', 6)->useCurrent();
+            $table->unsignedBigInteger('episode_id')->nullable();
+            $table->unsignedBigInteger('user_id');
+            $table->string('assistant_type', 30);
+            $table->timestamps();
 
             $table->foreign('project_id')->references('id')->on('projects');
+            $table->foreign('user_id')->references('id')->on('users');
         });
     }
 

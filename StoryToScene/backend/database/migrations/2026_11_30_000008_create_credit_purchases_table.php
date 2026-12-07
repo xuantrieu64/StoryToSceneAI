@@ -11,13 +11,14 @@ return new class extends Migration
         Schema::create('credit_purchases', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('user_id');
-            $table->unsignedBigInteger('credit_package_id');
+            $table->unsignedInteger('credit_package_id');
             $table->decimal('amount_paid', 12, 2);
             $table->string('payment_status', 20)->default('pending');
             $table->string('payment_method', 50);
             $table->string('transaction_code', 100)->nullable();
-            $table->dateTime('paid_at', 6)->nullable();
-            $table->dateTime('created_at')->useCurrent();
+            $table->json('gateway_payload_json')->nullable();
+            $table->dateTime('paid_at')->nullable();
+            $table->timestamps();
 
             $table->foreign('user_id')->references('id')->on('users');
             $table->foreign('credit_package_id')->references('id')->on('credit_packages');

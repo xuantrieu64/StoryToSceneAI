@@ -13,10 +13,10 @@ class AiConversation extends Model
 
     protected $table = 'ai_conversations';
 
-    public const UPDATED_AT = null;
-
     protected $fillable = [
         'project_id',
+        'episode_id',
+        'user_id',
         'assistant_type',
     ];
 
@@ -24,7 +24,10 @@ class AiConversation extends Model
     {
         return [
             'project_id' => 'integer',
+            'episode_id' => 'integer',
+            'user_id' => 'integer',
             'created_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 
@@ -36,6 +39,16 @@ class AiConversation extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(AiMessage::class, 'conversation_id');
+    }
+
+    public function episode(): BelongsTo
+    {
+        return $this->belongsTo(Episode::class, 'episode_id');
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
     }
 
 }

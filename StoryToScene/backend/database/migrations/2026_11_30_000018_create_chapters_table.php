@@ -11,13 +11,17 @@ return new class extends Migration
         Schema::create('chapters', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('project_id');
-            $table->integer('episode_number')->default(1);
+            $table->unsignedBigInteger('episode_id')->nullable();
             $table->integer('chapter_number');
+            $table->string('section_type', 30)->default('main');
             $table->string('title', 255)->nullable();
             $table->longText('content');
             $table->longText('summary')->nullable();
-            $table->dateTime('created_at', 6)->useCurrent();
+            $table->integer('word_count')->default(0);
+            $table->dateTime('events_analyzed_at')->nullable();
+            $table->timestamps();
 
+            $table->unique(['project_id', 'chapter_number']);
             $table->foreign('project_id')->references('id')->on('projects');
         });
     }

@@ -16,16 +16,20 @@ class ActivityLog extends Model
 
     protected $fillable = [
         'user_id',
+        'project_id',
         'action',
         'entity_name',
         'entity_id',
         'ip_address',
+        'meta_json',
     ];
 
     protected function casts(): array
     {
         return [
             'user_id' => 'integer',
+            'project_id' => 'integer',
+            'meta_json' => 'array',
             'created_at' => 'datetime',
         ];
     }
@@ -33,6 +37,11 @@ class ActivityLog extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class, 'project_id');
     }
 
 }

@@ -16,9 +16,12 @@ class ProjectResource extends JsonResource
             'genre'               => $this->genre,
             'target_language'     => $this->target_language,
             'aspect_ratio'        => $this->aspect_ratio,
-            'original_story_text' => $this->original_story_text,
             'summary'             => $this->summary,
+            'logline'             => $this->logline,
             'word_count'          => $this->word_count,
+            'narrator_tts_voice_id' => $this->narrator_tts_voice_id,
+            'narrator_voice_speed'  => $this->narrator_voice_speed,
+            'cover_image_url'       => $this->cover_image_url,
             'status'              => $this->status,
 
             'visual_style_id'       => $this->visual_style_id,
