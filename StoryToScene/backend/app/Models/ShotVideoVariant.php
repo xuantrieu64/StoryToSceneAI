@@ -16,18 +16,22 @@ class ShotVideoVariant extends Model
 
     protected $fillable = [
         'shot_id',
+        'source_image_variant_id',
         'video_url',
+        'cloudinary_public_id',
         'motion_prompt_used',
+        'duration_seconds',
         'credits_consumed',
-        'is_active',
+        'ai_job_id',
     ];
 
     protected function casts(): array
     {
         return [
             'shot_id' => 'integer',
+            'source_image_variant_id' => 'integer',
+            'duration_seconds' => 'decimal:2',
             'credits_consumed' => 'integer',
-            'is_active' => 'boolean',
             'created_at' => 'datetime',
         ];
     }
@@ -35,6 +39,11 @@ class ShotVideoVariant extends Model
     public function shot(): BelongsTo
     {
         return $this->belongsTo(Shot::class, 'shot_id');
+    }
+
+    public function sourceImageVariant(): BelongsTo
+    {
+        return $this->belongsTo(ShotImageVariant::class, 'source_image_variant_id');
     }
 
 }

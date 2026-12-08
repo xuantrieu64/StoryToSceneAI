@@ -13,57 +13,83 @@ class StoreProjectRequest extends FormRequest
         return true;
     }
 
-    /**
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
-    public function rules(): array
+    protected function prepareForValidation(): void
     {
-        return [
-            'title' => ['required', 'string', 'max:120'],
-            'project_type' => ['required', Rule::in(['novel', 'script'])],
-            'genre_note' => ['nullable', 'string'],
-            'genre_id' => [
-                'nullable',
-                'integer',
-                Rule::exists('genres', 'id')->where('is_active', true),
-            ],
-            'visual_style_id' => [
-                'nullable',
-                'integer',
-                Rule::exists('visual_styles', 'id')->where('is_active', true),
-            ],
-            'aspect_ratio' => ['required', Rule::in(['16:9', '9:16'])],
-            'ai_language' => ['required', Rule::in(['vi', 'en'])],
-            'setting' => [
-                'nullable',
-                'array:era,location,people_description,costume_description,architecture_description,sign_language_text,life_details,negative_prompt',
-            ],
-            'setting.era' => ['nullable', 'string', 'max:255'],
-            'setting.location' => ['nullable', 'string', 'max:255'],
-            'setting.people_description' => ['nullable', 'string'],
-            'setting.costume_description' => ['nullable', 'string'],
-            'setting.architecture_description' => ['nullable', 'string'],
-            'setting.sign_language_text' => ['nullable', 'string', 'max:255'],
-            'setting.life_details' => ['nullable', 'string'],
-            'setting.negative_prompt' => ['nullable', 'string'],
-        ];
+        $input = [];
+        if (! $this->has('title') && $this->has('name')) {
+            $input['title'] = $this->input('name');
+        }
+        if (! $this->has('project_type') && $this->has('type')) {
+            $input['project_type'] = $this->input('type');
+        }
+        if (isset($input['project_type'])) {
+            $input['project_type'] = ucfirst(strtolower((string) $input['project_type']));
+        } elseif ($this->has('project_type')) {
+            $input['project_type'] = ucfirst(strtolower((string) $this->input('project_type')));
+        }
+        if (! $this->has('genre') && ($this->has('genreNote') || $this->has('storyGenreId'))) {
+            $input['genre'] = $this->filled('genreNote')
+                ? $this->input('genreNote')
+                : $this->input('storyGenreId');
+        }
+        if (! $this->has('target_language') && $this->has('aiLanguage')) {
+            $input['target_language'] = $this->input('aiLanguage');
+        }
+        if (! $this->has('aspect_ratio') && $this->has('aspectRatio')) {
+            $input['aspect_ratio'] = $this->input('aspectRatio');
+        }
+        if (! $this->has('visual_style_id') && $this->has('visualStyleId')) {
+            $input['visual_style_id'] = $this->input('visualStyleId');
+        }
+        if (! $this->has('storytelling_style_id') && $this->has('storytellingStyleId')) {
+            $input['storytelling_style_id'] = $this->input('storytellingStyleId');
+        }
+        if ($input !== []) {
+            $this->merge($input);
+        }
     }
 
     /**
-     * @return array<string, string>
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
-    public function messages(): array
-    {
+    public function rules(): array {
         return [
-            'title.required' => 'Vui lòng nhập tên dự án.',
-            'title.max' => 'Tên dự án không được vượt quá 120 ký tự.',
-            'project_type.required' => 'Vui lòng chọn loại dự án.',
-            'project_type.in' => 'Loại dự án không hợp lệ.',
-            'genre_id.exists' => 'Thể loại không tồn tại hoặc không còn hoạt động.',
-            'visual_style_id.exists' => 'Phong cách hình ảnh không tồn tại hoặc không còn hoạt động.',
-            'aspect_ratio.in' => 'Tỷ lệ video không hợp lệ.',
-            'ai_language.in' => 'Ngôn ngữ AI không hợp lệ.',
-            'setting.array' => 'Dữ liệu bối cảnh không hợp lệ.',
+            'project_type' => ['required', 'string', Rule::in(['Novel', 'Script'])],
+            'title' => ['required', 'string', 'max:255'],
+            'genre' => ['required', 'string', 'max:255'],
+            'visual_style_id' => ['required', 'integer', 'exists:visual_styles,id'],
+            'storytelling_style_id' => ['required', 'integer', 'exists:storytelling_styles,id'],
+            'target_language' => ['required', 'string', Rule::in(['vi', 'en'])],
+            'aspect_ratio' => ['required', 'string', Rule::in(['16:9', '9:16'])],
+            'summary' => ['nullable', 'string'],
+            
+            // Bối cảnh (Context) - Có thể null nếu để AI tự quyết
+            'context' => ['nullable', 'array'],
+            'context.era' => ['nullable', 'string', 'max:255'],
+            'context.people' => ['nullable', 'string', 'max:500'],
+            'context.place' => ['nullable', 'string', 'max:500'],
+            'context.costume' => ['nullable', 'string', 'max:500'],
+            'context.architecture' => ['nullable', 'string', 'max:500'],
+            'context.signage_text' => ['nullable', 'string', 'max:255'],
+            'context.life_details' => ['nullable', 'string', 'max:500'],
+            'context.negative_prompt' => ['nullable', 'string'],
         ];
     }
+
+
+    // public function messages(): array
+    // {
+    //     return [
+    //         'title.required' => 'Vui lòng nhập tên dự án.',
+    //         'title.max' => 'Tên dự án không được vượt quá 120 ký tự.',
+    //         'project_type.required' => 'Vui lòng chọn loại dự án.',
+    //         'project_type.in' => 'Loại dự án không hợp lệ.',
+    //         'aspect_ratio.in' => 'Tỷ lệ video không hợp lệ.',
+    //         'target_language.in' => 'Ngôn ngữ AI không hợp lệ.',
+    //         'visual_style_id.exists'       => 'Phong cách hình ảnh không tồn tại.',
+    //         'storytelling_style_id.exists' => 'Phong cách kể chuyện không tồn tại.',
+    //         'original_story_text.required' => 'Nội dung câu chuyện gốc không hợp lệ.',
+    //         'context.array' => 'Dữ liệu bối cảnh không hợp lệ.',
+    //     ];
+    // }
 }

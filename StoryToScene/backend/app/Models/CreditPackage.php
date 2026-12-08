@@ -12,14 +12,11 @@ class CreditPackage extends Model
 
     protected $table = 'credit_packages';
 
-    public const UPDATED_AT = null;
-
     protected $fillable = [
         'code',
         'name',
         'price_vnd',
         'credit_amount',
-        'validity_days',
         'is_featured',
         'is_active',
     ];
@@ -29,10 +26,10 @@ class CreditPackage extends Model
         return [
             'price_vnd' => 'decimal:2',
             'credit_amount' => 'integer',
-            'validity_days' => 'integer',
             'is_featured' => 'boolean',
             'is_active' => 'boolean',
             'created_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 

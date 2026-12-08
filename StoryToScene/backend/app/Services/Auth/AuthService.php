@@ -13,7 +13,8 @@ class AuthService
     public function __construct(
         private readonly OtpService $otpService,
         private readonly TokenService $tokens,
-    ) {}
+    ) {
+    }
 
     /**
      * @param  array{name: string, email: string, password: string}  $data
@@ -77,18 +78,16 @@ class AuthService
         }
     }
 
-    /**
-     * @return array{user: User, access_token: string, expires_in: int, refresh_token: string}
-     */
-    public function verifyEmail(string $email, string $otp, Request $request): array
+
+    public function verifyEmail(string $email, string $otp): void
     {
         $email = mb_strtolower(trim($email));
 
-        if (! $this->otpService->verify($email, OtpService::PURPOSE_REGISTER, $otp)) {
+        if (!$this->otpService->verify($email, OtpService::PURPOSE_REGISTER, $otp)) {
             throw new AuthException(AuthErrorCode::OTP_INVALID, 'Mã xác minh không hợp lệ hoặc đã hết hạn.', 422);
         }
 
-        return DB::transaction(function () use ($email, $request): array {
+        DB::transaction(function () use ($email): void {
             $user = User::query()->where('email', $email)->lockForUpdate()->first();
 
             if ($user === null) {
@@ -105,17 +104,16 @@ class AuthService
 
             $user->creditWallet()->firstOrCreate();
 
-            return $this->createSession($user, $request);
         });
     }
 
     /**
-     * @return array{requires_2fa: true, two_factor_token: string}|array{user: User, access_token: string, expires_in: int, refresh_token: string}
+     * @return array{requires_2fa: true, user: User}|array{user: User}
      */
-    public function login(string $email, string $password, Request $request): array
+    public function login(string $email, string $password, Request $request, bool $remember): array
     {
         $email = mb_strtolower(trim($email));
-        $loginKey = 'auth-login-fail:'.hash('sha256', $email.'|'.(string) $request->ip());
+        $loginKey = 'auth-login-fail:' . hash('sha256', $email . '|' . (string) $request->ip());
 
         if (RateLimiter::tooManyAttempts($loginKey, 5)) {
             throw new AuthException(
@@ -127,7 +125,7 @@ class AuthService
 
         $user = User::query()->where('email', $email)->first();
 
-        if ($user === null || $user->password === null || ! Hash::check($password, $user->password)) {
+        if ($user === null || $user->password === null || !Hash::check($password, $user->password)) {
             RateLimiter::hit($loginKey, 60);
             throw new AuthException(AuthErrorCode::INVALID_CREDENTIALS, 'Email hoặc mật khẩu không chính xác.', 401);
         }
@@ -140,61 +138,15 @@ class AuthService
 
         if ($user->hasTwoFactorEnabled()) {
             $this->otpService->send($user->email, OtpService::PURPOSE_LOGIN_2FA, (int) $user->getKey());
-
-            return [
-                'requires_2fa' => true,
-                'two_factor_token' => $this->tokens->issueTwoFactorToken($user),
-            ];
+            return ['requires_2fa' => true] + $this->tokens->issueChallenge($user, $remember);
         }
 
-        return $this->createSession($user, $request);
-    }
+        $issued = $this->tokens->issueAccess($user, $remember);
+        $user->forceFill([
+            'last_login_at' => now(),
+            'last_login_ip' => $request->ip(),
+        ])->save();
 
-    public function logout(Request $request): void
-    {
-        $claims = $request->attributes->get('auth.jwt_claims');
-        if (is_array($claims) && isset($claims['jti'], $claims['exp'])) {
-            $this->tokens->revokeAccessToken((string) $claims['jti'], (int) $claims['exp']);
-        }
-
-        $refreshToken = $request->cookie('refresh_token');
-        if (is_string($refreshToken) && $refreshToken !== '') {
-            $this->tokens->revoke($refreshToken);
-        }
-    }
-
-    /**
-     * @return array{user: User, access_token: string, expires_in: int, refresh_token: string}
-     */
-    public function refresh(Request $request): array
-    {
-        $refreshToken = $request->cookie('refresh_token');
-        if (! is_string($refreshToken) || $refreshToken === '') {
-            throw new AuthException(AuthErrorCode::TOKEN_INVALID, 'Refresh token không hợp lệ.', 401);
-        }
-
-        $issued = $this->tokens->refresh($refreshToken, $request);
-
-        return [
-            'user' => $issued['user'],
-            'access_token' => $issued['access_token'],
-            'expires_in' => $issued['expires_in'],
-            'refresh_token' => $issued['refresh_token_plain'],
-        ];
-    }
-
-    /**
-     * @return array{user: User, access_token: string, expires_in: int, refresh_token: string}
-     */
-    private function createSession(User $user, Request $request): array
-    {
-        $issued = $this->tokens->issueTokens($user, $request);
-
-        return [
-            'user' => $user->load('creditWallet'),
-            'access_token' => $issued['access_token'],
-            'expires_in' => $issued['expires_in'],
-            'refresh_token' => $issued['refresh_token_plain'],
-        ];
+        return ['requires_2fa' => false, 'user' => $user] + $issued;
     }
 }

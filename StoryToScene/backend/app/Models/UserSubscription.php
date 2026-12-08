@@ -12,8 +12,6 @@ class UserSubscription extends Model
 
     protected $table = 'user_subscriptions';
 
-    public const UPDATED_AT = null;
-
     protected $fillable = [
         'user_id',
         'plan_id',
@@ -21,6 +19,7 @@ class UserSubscription extends Model
         'payment_method',
         'payment_status',
         'transaction_code',
+        'gateway_payload_json',
         'start_date',
         'end_date',
     ];
@@ -34,6 +33,7 @@ class UserSubscription extends Model
             'start_date' => 'datetime',
             'end_date' => 'datetime',
             'created_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 

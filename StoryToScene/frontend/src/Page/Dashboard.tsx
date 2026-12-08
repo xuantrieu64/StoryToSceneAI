@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { siteLinks } from '@/config/site-links'
+import { isApiError } from '@/lib/api'
+import { projectService } from '@/services/projectService'
 import { FormCreateStory } from '../features/Dashboard/FormCreateStory/FormCreateStory'
 import { createProject, loadProjects, saveProjects, toProjectInput, updateProject } from '../features/Dashboard/lib/project-storage'
+import { toCreateProjectPayload, toDashboardProject, toUpdateProjectPayload } from '../features/Dashboard/lib/project-api'
 import { ProjectCard } from '../features/Dashboard/ProjectCard/ProjectCard'
 import { Sidebar } from '../features/Dashboard/Sidebar/Sidebar'
 import { TutorialPanel } from '../features/Dashboard/TutorialPanel/TutorialPanel'
@@ -18,7 +21,7 @@ function Dashboard() {
   const [createFormOpen, setCreateFormOpen] = useState(false)
   /** Dự án đang chỉnh sửa; null = form ở chế độ tạo mới. */
   const [editingProject, setEditingProject] = useState<Project | null>(null)
-  // Tạm lưu bằng localStorage (giải pháp frontend) – xem lib/project-storage.ts
+  // Keep the API-backed project list cached for existing project detail pages.
   const [projects, setProjects] = useState<Project[]>(loadProjects)
   const [guideOpen, setGuideOpen] = useState(false)
   const limitReached = projects.length >= PROJECT_LIMIT
@@ -26,6 +29,33 @@ function Dashboard() {
   useEffect(() => {
     saveProjects(projects)
   }, [projects])
+
+  useEffect(() => {
+    let active = true
+
+    void projectService.list()
+      .then(({ projects: serverProjects }) => {
+        if (!active) return
+
+        const cachedProjects = loadProjects()
+        setProjects(serverProjects.map((project) => (
+          toDashboardProject(
+            project,
+            cachedProjects.find((cached) => cached.id === String(project.id)),
+          )
+        )))
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        toast.error('Không thể tải danh sách dự án', {
+          description: projectErrorMessage(error),
+        })
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   function showLimitToast() {
     toast.error('Đã đạt giới hạn dự án', {
@@ -54,39 +84,70 @@ function Dashboard() {
     setEditingProject(null)
   }
 
-  function handleSubmit(input: CreateProjectInput) {
-    if (editingProject) handleEdit(editingProject, input)
-    else handleCreate(input)
+  async function handleSubmit(input: CreateProjectInput) {
+    if (editingProject) {
+      await handleEdit(editingProject, input)
+    } else {
+      await handleCreate(input)
+    }
   }
 
-  function handleEdit(target: Project, input: CreateProjectInput) {
+  async function handleEdit(target: Project, input: CreateProjectInput): Promise<void> {
     const exists = projects.some((item) => item.id === target.id)
     if (!exists) {
       toast.error('Dự án không còn tồn tại.')
       closeForm()
       return
     }
-    setProjects((current) => current.map((item) => (item.id === target.id ? updateProject(item, input) : item)))
-    closeForm()
-    toast.success(`Đã lưu thay đổi cho “${input.name}”`)
+
+    try {
+      const saved = await projectService.update(target.id, toUpdateProjectPayload(input))
+      const updatedProject = toDashboardProject(saved, updateProject(target, input))
+      setProjects((current) => current.map((item) => (
+        item.id === target.id ? updatedProject : item
+      )))
+      closeForm()
+      toast.success(`Đã lưu thay đổi cho “${updatedProject.name}”`)
+    } catch (error) {
+      toast.error('Không thể cập nhật dự án', {
+        description: projectErrorMessage(error),
+      })
+    }
   }
 
-  function handleCreate(input: CreateProjectInput) {
+  async function handleCreate(input: CreateProjectInput): Promise<void> {
     if (limitReached) {
       showLimitToast()
       closeForm()
       return
     }
-    const project = createProject(input)
-    setProjects((current) => [project, ...current])
-    closeForm()
-    toast.success(`Đã tạo dự án “${project.name}”`)
+
+    try {
+      const saved = await projectService.create(toCreateProjectPayload(input))
+      const project = toDashboardProject(saved, createProject(input))
+      setProjects((current) => [project, ...current.filter((item) => item.id !== project.id)])
+      closeForm()
+      toast.success(`Đã tạo dự án “${project.name}”`)
+    } catch (error) {
+      toast.error('Không thể tạo dự án', {
+        description: projectErrorMessage(error),
+      })
+    }
   }
 
-  function handleDelete(project: Project) {
-    setProjects((current) => current.filter((item) => item.id !== project.id))
-    removeStory(project.id) // xóa luôn truyện đã nhập của dự án này
-    toast.success(`Đã xóa dự án “${project.name}”`)
+  async function handleDelete(project: Project): Promise<boolean> {
+    try {
+      await projectService.delete(project.id)
+      setProjects((current) => current.filter((item) => item.id !== project.id))
+      removeStory(project.id)
+      toast.success(`Đã xóa dự án “${project.name}”`)
+      return true
+    } catch (error) {
+      toast.error('Không thể xóa dự án', {
+        description: projectErrorMessage(error),
+      })
+      return false
+    }
   }
 
   return (
@@ -177,6 +238,17 @@ function Dashboard() {
       <TutorialPanel open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   )
+}
+
+function projectErrorMessage(error: unknown): string {
+  if (isApiError(error)) {
+    const fieldMessage = Object.values(error.fieldErrors ?? {})
+      .flat()
+      .find((message) => message.length > 0)
+    return fieldMessage ?? error.message
+  }
+
+  return error instanceof Error ? error.message : 'Vui lòng thử lại sau.'
 }
 
 function CalendarIcon() {

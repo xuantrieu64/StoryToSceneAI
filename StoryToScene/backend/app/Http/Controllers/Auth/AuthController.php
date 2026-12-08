@@ -9,7 +9,6 @@ use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\PasswordConfirmRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Requests\Auth\ResendOtpRequest;
-use App\Http\Requests\Auth\ResendTwoFactorRequest;
 use App\Http\Requests\Auth\VerifyEmailRequest;
 use App\Http\Requests\Auth\VerifyTwoFactorRequest;
 use App\Http\Resources\UserResource;
@@ -22,15 +21,19 @@ use App\Services\Auth\TokenService;
 use App\Services\Auth\TwoFactorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
     public function __construct(
         private readonly AuthService $auth,
         private readonly GoogleAuthService $googleAuth,
-        private readonly TokenService $tokens,
         private readonly TwoFactorService $twoFactor,
-    ) {}
+        private readonly TokenService $tokens,
+    ) {
+    }
 
     public function register(RegisterRequest $request): JsonResponse
     {
@@ -44,11 +47,12 @@ class AuthController extends Controller
 
     public function verifyEmail(VerifyEmailRequest $request): JsonResponse
     {
-        return $this->tokenResponse($this->auth->verifyEmail(
+        $this->auth->verifyEmail(
             $request->validated('email'),
             $request->validated('otp'),
-            $request,
-        ));
+        );
+
+        return response()->json(['message' => 'Email đã được xác minh.']);
     }
 
     public function resendOtp(ResendOtpRequest $request): JsonResponse
@@ -64,19 +68,46 @@ class AuthController extends Controller
 
     public function verifyTwoFactor(VerifyTwoFactorRequest $request): JsonResponse
     {
-        return $this->tokenResponse($this->twoFactor->verifyLogin(
-            $request->validated('two_factor_token'),
+        $challenge = $this->requireChallenge($request);
+
+        $user = $this->twoFactor->verifyLogin(
+            (int) $request->user()->getKey(),
             $request->validated('otp'),
             $request->validated('recovery_code'),
-            $request,
-        ));
+        );
+
+        $challenge->delete(); // revoke challenge token
+
+        $issued = $this->tokens->issueAccess($user, $challenge->can('remember'));
+        $user->forceFill([
+            'last_login_at' => now(),
+            'last_login_ip' => $request->ip(),
+        ])->save();
+
+        return response()->json([
+            'user' => new UserResource($user->load('creditWallet')),
+            'token' => $issued['token'],
+            'token_type' => 'Bearer',
+            'expires_at' => $issued['expires_at'],
+        ]);
     }
 
-    public function resendTwoFactor(ResendTwoFactorRequest $request): JsonResponse
+    public function resendTwoFactor(Request $request): JsonResponse
     {
-        $this->twoFactor->resendLoginOtp($request->validated('two_factor_token'));
+        $this->requireChallenge($request);
+        $this->twoFactor->resendLoginOtp((int) $request->user()->getKey());
 
         return response()->json(['message' => 'Mã xác minh đã được gửi lại.'], 202);
+    }
+
+    public function cancelTwoFactor(Request $request): JsonResponse
+    {
+        $challenge = $request->user()?->currentAccessToken();
+        if ($challenge !== null) {
+            $challenge->delete();
+        }
+
+        return response()->json(['message' => 'Đã hủy xác minh hai lớp.']);
     }
 
     public function requestEnableTwoFactor(PasswordConfirmRequest $request): JsonResponse
@@ -108,19 +139,16 @@ class AuthController extends Controller
 
     public function confirmDisableTwoFactor(ConfirmOtpRequest $request): JsonResponse
     {
-        $refreshToken = $request->cookie('refresh_token');
-        if (! is_string($refreshToken) || $refreshToken === '') {
-            throw new AuthException(AuthErrorCode::TOKEN_INVALID, 'Refresh token không hợp lệ.', 401);
-        }
-
-        $tokens = $this->twoFactor->confirmDisable(
+        $user = $this->twoFactor->confirmDisable(
             $this->authenticatedUser($request),
             $request->validated('otp'),
-            $refreshToken,
-            $request,
+            $request->user()->currentAccessToken()?->id,
         );
 
-        return $this->tokenResponse($tokens);
+        return response()->json([
+            'message' => 'Đã tắt xác thực hai lớp.',
+            'user' => new UserResource($user->load('creditWallet')),
+        ]);
     }
 
     public function regenerateRecoveryCodes(PasswordConfirmRequest $request): JsonResponse
@@ -129,7 +157,7 @@ class AuthController extends Controller
         $password = $this->password($request);
         $otp = $request->validated('otp');
 
-        if (! is_string($otp)) {
+        if (!is_string($otp)) {
             $this->twoFactor->requestRecoveryCodeRegeneration($user, $password);
 
             return response()->json(['message' => 'Mã xác minh đã được gửi đến email của bạn.'], 202);
@@ -147,82 +175,83 @@ class AuthController extends Controller
             $request->validated('email'),
             $request->validated('password'),
             $request,
+            $request->boolean('remember'),
         );
 
-        if ($result['requires_2fa'] ?? false) {
-            return response()->json([
-                'requires_2fa' => true,
-                'two_factor_token' => $result['two_factor_token'],
-            ], 202);
-        }
-
-        return $this->tokenResponse($result);
+        return $this->respondWithLogin($result);
     }
 
     public function googleLogin(GoogleLoginRequest $request): JsonResponse
     {
-        $result = $this->googleAuth->login($request->validated('credential'), $request);
+        $result = $this->googleAuth->login(
+            $request->validated('credential'),
+            $request->boolean('remember'),
+        );
 
-        if ($result['requires_2fa'] ?? false) {
-            return response()->json([
-                'requires_2fa' => true,
-                'two_factor_token' => $result['two_factor_token'],
-            ], 202);
-        }
-
-        return $this->tokenResponse($result);
-    }
-
-    public function refresh(Request $request): JsonResponse
-    {
-        return $this->tokenResponse($this->auth->refresh($request));
+        return $this->respondWithLogin($result);
     }
 
     public function logout(Request $request): JsonResponse
     {
-        $this->auth->logout($request);
+        $request->user()->currentAccessToken()?->delete();
 
-        return response()->json([
-            'message' => 'Đăng xuất thành công.',
-        ])->withCookie($this->tokens->forgetRefreshCookie());
+        return response()->json(['message' => 'Đăng xuất thành công.']);
     }
 
     public function me(Request $request): JsonResponse
     {
-        $user = $request->user();
-        if (! $user instanceof User) {
-            throw new AuthException(AuthErrorCode::TOKEN_INVALID, 'Access token không hợp lệ.', 401);
+        return response()->json([
+            'user' => new UserResource($this->authenticatedUser($request)->load('creditWallet')),
+        ]);
+    }
+
+    private function respondWithLogin(array $result): JsonResponse
+    {
+        if ($result['requires_2fa'] ?? false) {
+            return response()->json([
+                'requires_2fa' => true,
+                'challenge_token' => $result['challenge_token'],
+                'expires_at' => $result['expires_at'],
+            ], 202);
         }
 
-        return response()->json(['user' => new UserResource($user->load('creditWallet'))]);
+        return response()->json([
+            'user' => new UserResource($result['user']->load('creditWallet')),
+            'token' => $result['token'],
+            'token_type' => 'Bearer',
+            'expires_at' => $result['expires_at'],
+        ]);
     }
 
-    /**
-     * @param  array{user: User, access_token: string, expires_in: int, refresh_token: string}  $tokens
-     */
-    private function tokenResponse(array $tokens): JsonResponse
+
+    private function requireChallenge(Request $request): PersonalAccessToken
     {
-        return response()->json([
-            'access_token' => $tokens['access_token'],
-            'expires_in' => $tokens['expires_in'],
-            'user' => new UserResource($tokens['user']->load('creditWallet')),
-        ])->withCookie($this->tokens->makeRefreshCookie($tokens['refresh_token']));
+        $token = $request->user()?->currentAccessToken();
+
+        if (!$token instanceof PersonalAccessToken || !$token->can('2fa-challenge')) {
+            throw new AuthException(
+                AuthErrorCode::TWO_FACTOR_CHALLENGE_INVALID,
+                'Phiên xác minh hai lớp không hợp lệ hoặc đã hết hạn.',
+                401,
+            );
+        }
+
+        return $token;
     }
+
 
     private function authenticatedUser(Request $request): User
     {
         $user = $request->user();
-        if (! $user instanceof User) {
-            throw new AuthException(AuthErrorCode::TOKEN_INVALID, 'Access token không hợp lệ.', 401);
+        if (!$user instanceof User) {
+            throw new AuthException(AuthErrorCode::SESSION_UNAUTHENTICATED, 'Bạn chưa đăng nhập.', 401);
         }
-
         return $user;
     }
 
     private function password(PasswordConfirmRequest $request): ?string
     {
         $password = $request->validated('password');
-
         return is_string($password) ? $password : null;
     }
 }

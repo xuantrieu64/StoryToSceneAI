@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import { Menu } from '@base-ui/react/menu'
 import { Link } from 'react-router-dom'
-import { findOptionName, storyGenres, visualStyles } from '../data/project-catalog'
 import { formatProjectDate, projectCover, projectPaths, projectTypeLabel } from '../lib/project-display'
 import { BrandIcon } from '../Sidebar/Sidebar'
 import type { Project } from '../types/project'
@@ -10,15 +9,16 @@ import type { Project } from '../types/project'
 type ProjectCardProps = {
   project: Project
   onEdit: (project: Project) => void
-  onDelete: (project: Project) => void
+  onDelete: (project: Project) => Promise<boolean>
 }
 
 export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const cover = projectCover(project)
-  const genreName = findOptionName(storyGenres, project.storyGenreId)
-  const styleName = findOptionName(visualStyles, project.visualStyleId)
-  const subtitle = [genreName, styleName].filter(Boolean).join(' · ') || 'AI tự quyết thể loại & phong cách'
+  const styleName = project.visualStyle?.name
+  const storytellingStyleName = project.storytellingStyle?.name
+  const subtitle = [project.genre, styleName, storytellingStyleName].filter(Boolean).join(' · ')
 
   return (
     <article
@@ -82,9 +82,6 @@ export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
           </Link>
         </h2>
         <p className="mb-0 mt-0.5 truncate text-xs leading-[18px] text-[#9ca3af]">{subtitle}</p>
-        {project.genreNote && (
-          <p className="mb-0 mt-2.5 line-clamp-2 text-[13px] leading-5 text-[#4b5563]">{project.genreNote}</p>
-        )}
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-[#f3f4f6] pt-3 text-[11.5px] leading-4 text-[#9ca3af]">
@@ -104,18 +101,26 @@ export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
               Dự án “{project.name}” sẽ bị xóa khỏi danh sách. Không thể hoàn tác.
             </AlertDialog.Description>
             <div className="mt-5 flex justify-end gap-2.5">
-              <AlertDialog.Close className="min-h-9 rounded-lg border border-[#e2e8f0] bg-white px-4 text-xs text-[#334155] hover:bg-slate-50">
+              <AlertDialog.Close
+                className="min-h-9 rounded-lg border border-[#e2e8f0] bg-white px-4 text-xs text-[#334155] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={deleting}
+              >
                 Hủy
               </AlertDialog.Close>
               <button
-                className="min-h-9 rounded-lg bg-[#dc2626] px-4 text-xs font-bold text-white hover:bg-[#b91c1c]"
-                onClick={() => {
-                  setConfirmOpen(false)
-                  onDelete(project)
+                className="min-h-9 rounded-lg bg-[#dc2626] px-4 text-xs font-bold text-white hover:bg-[#b91c1c] disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={deleting}
+                onClick={async () => {
+                  setDeleting(true)
+                  try {
+                    if (await onDelete(project)) setConfirmOpen(false)
+                  } finally {
+                    setDeleting(false)
+                  }
                 }}
                 type="button"
               >
-                Xóa dự án
+                {deleting ? 'Đang xóa…' : 'Xóa dự án'}
               </button>
             </div>
           </AlertDialog.Popup>

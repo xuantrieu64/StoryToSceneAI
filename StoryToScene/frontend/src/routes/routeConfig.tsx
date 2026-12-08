@@ -17,6 +17,8 @@ import AccountSecurity from '@/Page/AccountSecurity'
 import { Smoke } from '@/dev/Smoke'
 import StatusPage from '@/Page/StatusPage'
 import { paths } from './paths'
+import CreateVisualStylePage from '@/Page/CreateVisualStylePage'
+import CreateStorytellingStylePage from '@/Page/CreateStorytellingStyle'
 
 // Blog & Quản trị: tải theo nhu cầu (không làm nặng bundle của các trang khác)
 const BlogList = lazy(() => import('@/Page/BlogList'))
@@ -74,6 +76,8 @@ const routes: RouteConfig[] = [
   { path: '/admin/blog/taxonomies', element: adminOnly(AdminTaxonomies), access: 'public' },
   { path: paths.forbidden, element: () => <StatusPage code={403} />, access: 'public' },
   { path: '*', element: () => <StatusPage code={404} />, access: 'public' },
+  { path: paths.createVisualStyle, element: CreateVisualStylePage, access: 'public' },
+  { path: paths.createStorytellingStyle, element: CreateStorytellingStylePage, access: 'public' },
 ]
 
 if (import.meta.env.DEV) {

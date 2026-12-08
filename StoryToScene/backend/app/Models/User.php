@@ -15,10 +15,6 @@ class User extends Authenticatable
 {
     use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
 
-    public const ROLE_USER = 'user';
-
-    public const ROLE_ADMIN = 'admin';
-
     protected $table = 'users';
 
     /**
@@ -72,11 +68,6 @@ class User extends Authenticatable
         return $this->hasMany(EmailOtp::class, 'user_id');
     }
 
-    public function refreshTokens(): HasMany
-    {
-        return $this->hasMany(RefreshToken::class, 'user_id');
-    }
-
     public function userSubscriptions(): HasMany
     {
         return $this->hasMany(UserSubscription::class, 'user_id');
@@ -114,7 +105,12 @@ class User extends Authenticatable
 
     public function userNotifications(): HasMany
     {
-        return $this->hasMany(Notification::class, 'user_id');
+        return $this->hasMany(UserNotification::class, 'user_id');
+    }
+
+    public function usageLogs(): HasMany
+    {
+        return $this->hasMany(UsageLog::class, 'user_id');
     }
 
     public function activityLogs(): HasMany
@@ -129,20 +125,19 @@ class User extends Authenticatable
 
     public function hasTwoFactorEnabled(): bool
     {
-        return ! is_null($this->two_factor_enabled_at);
+        return !is_null($this->two_factor_enabled_at);
     }
 
-    public function isAdmin(): bool
+        public function currentPlan(): ?Plan
     {
-        return $this->role === self::ROLE_ADMIN;
-    }
+        // Ưu tiên lấy từ quota (nguồn chính thức theo thiết kế CSDL)
+        $plan = $this->quota?->plan;
 
-    /** Bí danh `name` ↔ cột `full_name` (code Blog/Admin dùng `name`). */
-    protected function name(): Attribute
-    {
-        return Attribute::make(
-            get: fn () => $this->full_name,
-            set: fn (?string $value) => ['full_name' => $value],
-        );
+        if ($plan) {
+            return $plan;
+        }
+
+        // Fallback: user chưa có quota → trả về gói FREE mặc định
+        return Plan::where('code', 'FREE')->first();
     }
 }

@@ -1,3 +1,11 @@
+export type CreditWallet = {
+  id: number
+  usable_credits: number
+  held_credits: number
+  total_balance: number
+  updated_at: string | null
+}
+
 export type User = {
   id: number
   name: string
@@ -6,10 +14,7 @@ export type User = {
   role: string
   two_factor_enabled: boolean
   two_factor_recovery_codes_remaining: number
-  wallet?: {
-    usable_credits: number
-    held_credits: number
-  } | null
+  wallet?: CreditWallet | null
   last_login_at: string | null
   created_at: string | null
 }
@@ -35,20 +40,28 @@ export type VerifyEmailPayload = {
 export type LoginPayload = {
   email: string
   password: string
+  remember: boolean
 }
 
 export type SessionResponse = {
-  access_token: string
-  expires_in: number
   user: User
+  token: string
+  token_type: 'Bearer'
+  expires_at: string
 }
 
 export type TwoFactorChallenge = {
   requires_2fa: true
-  two_factor_token: string
+  challenge_token: string
+  expires_at: string
 }
 
 export type LoginResponse = SessionResponse | TwoFactorChallenge
+
+export type DisableTwoFactorResponse = {
+  message: string
+  user: User
+}
 
 export type TwoFactorVerification =
   | { otp: string }
@@ -72,6 +85,7 @@ export type CurrentUserResponse = {
 
 export type GoogleLoginPayload = {
   credential: string
+  remember?: boolean
 }
 
 export type ApiFieldErrors = Record<string, string[]>
@@ -81,4 +95,8 @@ export type ApiError = {
   message: string
   status: number
   fieldErrors?: ApiFieldErrors
+}
+
+export type VerifyEmailResponse = {
+  message: string
 }

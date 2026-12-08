@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -11,12 +10,14 @@ return new class extends Migration
     {
         Schema::create('scenes', function (Blueprint $table) {
             $table->id();
-            $table->bigInteger('version_id');
+            $table->unsignedBigInteger('script_version_id');
             $table->integer('scene_order');
-            $table->string('scene_title', 255);
+            $table->string('title', 255);
             $table->longText('description')->nullable();
+            $table->unsignedBigInteger('location_asset_id')->nullable();
 
-            $table->foreign('version_id')->references('id')->on('script_versions');
+            $table->unique(['script_version_id', 'scene_order']);
+            $table->foreign('script_version_id')->references('id')->on('script_versions');
         });
     }
 
