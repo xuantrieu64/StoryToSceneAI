@@ -18,6 +18,7 @@ import { Smoke } from '@/dev/Smoke'
 import StatusPage from '@/Page/StatusPage'
 import { paths } from './paths'
 import CreateVisualStylePage from '@/Page/CreateVisualStylePage'
+import CreateStorytellingStylePage from '@/Page/CreateStorytellingStyle'
 
 export type RouteAccess = 'public' | 'guestOnly' | 'protected'
 
@@ -50,6 +51,7 @@ const routes: RouteConfig[] = [
   { path: paths.forbidden, element: () => <StatusPage code={403} />, access: 'public' },
   { path: '*', element: () => <StatusPage code={404} />, access: 'public' },
   { path: paths.createVisualStyle, element: CreateVisualStylePage, access: 'public' },
+  { path: paths.createStorytellingStyle, element: CreateStorytellingStylePage, access: 'public' },
 ]
 
 if (import.meta.env.DEV) {

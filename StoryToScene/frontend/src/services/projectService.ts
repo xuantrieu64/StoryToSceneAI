@@ -2,13 +2,18 @@ import { api } from "@/lib/api";
 import { getToken } from "@/lib/auth-token";
 import type {
     CreateProjectPayload,
+    CreateStorytellingStylePayload,
     CreateVisualStylePayload,
     DeleteProjectResponse,
     Project,
     ProjectEnvelope,
     ProjectListEnvelope,
     ProjectListResponse,
+    StorytellingStyle,
+    StorytellingStyleResponse,
     UpdateProjectPayload,
+    VisualStyle,
+    VisualStyleResponse,
 } from "@/types/project";
 
 function requireAccessToken(): void {
@@ -18,6 +23,29 @@ function requireAccessToken(): void {
 }
 
 export const projectService = {
+    async getVisualStyles(): Promise<VisualStyle[]> {
+        requireAccessToken();
+        const { data } = await api.get<VisualStyleResponse>('/visual-styles');
+        const styles = data.visual_styles ?? data.visual_style;
+
+        if (!styles) {
+            throw new Error('Máy chủ không trả về danh sách phong cách hình ảnh.');
+        }
+
+        return styles;
+    },
+
+    async getStorytellingStyles(): Promise<StorytellingStyle[]> {
+        requireAccessToken();
+        const { data } = await api.get<StorytellingStyleResponse>('/storytelling-styles');
+
+        if (!Array.isArray(data.storytelling_styles)) {
+            throw new Error('Máy chủ không trả về danh sách phong cách kể chuyện.');
+        }
+
+        return data.storytelling_styles;
+    },
+
     async list(): Promise<ProjectListResponse> {
         requireAccessToken();
         const { data } = await api.get<ProjectListEnvelope>('/projects', {
@@ -64,3 +92,15 @@ export async function createVisualStyle(
     return response.data
 }
 
+export async function createStorytellingStyle(payload: CreateStorytellingStylePayload) {
+    const formData = new FormData()
+
+    formData.append('name', payload.name)
+    formData.append('description', payload.description ?? '')
+    formData.append('narration_prompt', payload.narration_prompt)
+    formData.append('image', payload.image)
+
+    const response = await api.post('/storytelling-styles', formData)
+
+    return response.data
+}

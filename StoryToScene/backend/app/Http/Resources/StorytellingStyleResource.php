@@ -13,8 +13,10 @@ class StorytellingStyleResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'image_url' => $this->image_url,
-            'image_public_id' => $this->image_public_id,
             'description' => $this->description,
+            'narration_prompt' => $this->narration_prompt,
+            'sort_order' => $this->sort_order,
+            'is_active' => $this->is_active,
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

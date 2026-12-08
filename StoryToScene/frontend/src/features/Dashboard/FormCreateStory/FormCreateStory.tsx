@@ -1,24 +1,30 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import {
-  findOptionName,
-  settingFields,
-  storyGenres,
-  visualStyles,
-  type CatalogOption,
-} from '../data/project-catalog'
-import {
-  PROJECT_NAME_MAX_LENGTH,
-  type AiLanguage,
-  type AspectRatio,
-  type CreateProjectInput,
-  type ProjectSetting,
-  type ProjectSettingKey,
-  type ProjectType,
-  type StoryGenreId,
-  type VisualStyleId,
+import { isApiError } from '@/lib/api'
+import { projectService } from '@/services/projectService'
+import type { StorytellingStyle, VisualStyle } from '@/types/project'
+import { settingFields } from '../data/project-setting-fields'
+import type {
+  AiLanguage,
+  AspectRatio,
+  CreateProjectInput,
+  ProjectSetting,
+  ProjectSettingKey,
+  ProjectType,
 } from '../types/project'
 
 export type ProjectFormMode = 'create' | 'edit'
+
+const PROJECT_NAME_MAX_LENGTH = 120
+type CatalogOption<Id extends string | number> = {
+  id: Id
+  name: string
+  description: string
+  image: string | null
+}
+
+/* =========================================================================
+ * Component
+ * ========================================================================= */
 
 type FormCreateStoryProps = {
   isOpen: boolean
@@ -30,13 +36,7 @@ type FormCreateStoryProps = {
   onSubmit: (input: CreateProjectInput) => void | Promise<void>
 }
 
-type TabName = 'style' | 'story' | 'context'
-
-const tabs: { id: TabName; label: string }[] = [
-  { id: 'style', label: 'Phong cách hình ảnh' },
-  { id: 'story', label: 'Thể loại truyện' },
-  { id: 'context', label: 'Bối cảnh' },
-]
+type TabName = 'style' | 'storytelling' | 'context'
 
 /**
  * Modal tạo mới / chỉnh sửa dự án. Phần nội dung chỉ được mount khi mở,
@@ -72,6 +72,20 @@ function toSettingValues(setting: ProjectSetting | null | undefined): Record<Pro
   return { ...emptySetting, ...setting }
 }
 
+function toCatalogOptions(styles: (VisualStyle | StorytellingStyle)[]): CatalogOption<number>[] {
+  return styles.map((style) => ({
+    id: style.id,
+    name: style.name,
+    description: style.description ?? '',
+    image: style.image_url,
+  }))
+}
+
+function catalogErrorMessage(error: unknown): string {
+  if (isApiError(error)) return error.message
+  return error instanceof Error ? error.message : 'Không thể tải danh sách phong cách.'
+}
+
 function CreateStoryDialog({
   initialValues,
   mode,
@@ -80,16 +94,50 @@ function CreateStoryDialog({
 }: Omit<FormCreateStoryProps, 'isOpen' | 'mode'> & { mode: ProjectFormMode }) {
   const isEdit = mode === 'edit'
   const [projectName, setProjectName] = useState(initialValues?.name ?? '')
-  const [genreNote, setGenreNote] = useState(initialValues?.genreNote ?? '')
+  const [genre, setGenre] = useState(initialValues?.genre ?? '')
   const [projectType, setProjectType] = useState<ProjectType>(initialValues?.type ?? 'novel')
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>(initialValues?.aspectRatio ?? '16:9')
   const [aiLanguage, setAiLanguage] = useState<AiLanguage>(initialValues?.aiLanguage ?? 'vi')
   const [activeTab, setActiveTab] = useState<TabName>('style')
-  const [visualStyleId, setVisualStyleId] = useState<VisualStyleId | null>(initialValues?.visualStyleId ?? null)
-  const [storyGenreId, setStoryGenreId] = useState<StoryGenreId | null>(initialValues?.storyGenreId ?? null)
+  const [visualStyles, setVisualStyles] = useState<VisualStyle[]>([])
+  const [storytellingStyles, setStorytellingStyles] = useState<StorytellingStyle[]>([])
+  const [visualStyleId, setVisualStyleId] = useState<number | null>(initialValues?.visualStyleId ?? null)
+  const [storytellingStyleId, setStorytellingStyleId] = useState<number | null>(
+    initialValues?.storytellingStyleId ?? null,
+  )
   const [setting, setSetting] = useState<Record<ProjectSettingKey, string>>(() => toSettingValues(initialValues?.setting))
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isCatalogLoading, setIsCatalogLoading] = useState(true)
+  const [catalogError, setCatalogError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const [summary, setSummary] = useState(initialValues?.summary ?? '')
+
+  useEffect(() => {
+    let active = true
+
+    Promise.all([
+      projectService.getVisualStyles(),
+      projectService.getStorytellingStyles(),
+    ])
+      .then(([allVisualStyles, allStorytellingStyles]) => {
+        if (!active) return
+
+        const availableVisualStyles = allVisualStyles.filter((style) => style.is_active)
+        const availableStorytellingStyles = allStorytellingStyles.filter((style) => style.is_active)
+        setVisualStyles(availableVisualStyles)
+        setStorytellingStyles(availableStorytellingStyles)
+      })
+      .catch((error: unknown) => {
+        if (active) setCatalogError(catalogErrorMessage(error))
+      })
+      .finally(() => {
+        if (active) setIsCatalogLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -105,9 +153,14 @@ function CreateStoryDialog({
     const name = cleanText(projectName)
     if (!name) return
 
-    if (!cleanText(genreNote) && !storyGenreId) {
-      setActiveTab('story')
-      setFormError('Vui lòng nhập ghi chú thể loại hoặc chọn thể loại truyện.')
+    if (!cleanText(genre)) {
+      setFormError('Vui lòng nhập thể loại tiểu thuyết.')
+      return
+    }
+
+    if (visualStyleId === null || storytellingStyleId === null) {
+      setActiveTab(visualStyleId === null ? 'style' : 'storytelling')
+      setFormError('Vui lòng chọn phong cách hình ảnh và phong cách kể chuyện.')
       return
     }
 
@@ -117,11 +170,12 @@ function CreateStoryDialog({
       await onSubmit({
         name: name.slice(0, PROJECT_NAME_MAX_LENGTH),
         type: projectType,
-        genreNote: cleanText(genreNote),
-        storyGenreId,
+        genre: cleanText(genre) ?? '',
         visualStyleId,
+        storytellingStyleId,
         aspectRatio,
         aiLanguage,
+        summary,
         setting: buildSetting(setting),
       })
     } finally {
@@ -130,8 +184,13 @@ function CreateStoryDialog({
   }
 
   const settingConfigured = buildSetting(setting) !== null
-  const styleName = findOptionName(visualStyles, visualStyleId)
-  const genreName = findOptionName(storyGenres, storyGenreId)
+  const styleName = visualStyles.find((style) => style.id === visualStyleId)?.name ?? null
+  const storytellingStyleName = storytellingStyles.find((style) => style.id === storytellingStyleId)?.name ?? null
+  const visualStyleOptions = toCatalogOptions(visualStyles)
+  const storytellingStyleOptions = toCatalogOptions(storytellingStyles)
+  const catalogUnavailable = !isCatalogLoading
+    && !catalogError
+    && (visualStyles.length === 0 || storytellingStyles.length === 0)
 
   return (
     <div
@@ -147,7 +206,7 @@ function CreateStoryDialog({
         data-node-id="58:155"
         role="dialog"
       >
-        <form aria-busy={isSubmitting} className="flex min-h-0 flex-1 flex-col" onSubmit={submitProject}>
+        <form aria-busy={isSubmitting || isCatalogLoading} className="flex min-h-0 flex-1 flex-col" onSubmit={submitProject}>
           <header className="flex min-h-[85px] shrink-0 items-start justify-between gap-5 border-b border-[#f1f5f9] px-6 pb-[17px] pt-6 max-[760px]:px-[18px] max-[760px]:py-4">
             <div>
               <h2
@@ -157,7 +216,7 @@ function CreateStoryDialog({
                 {isEdit ? 'Chỉnh sửa dự án' : 'Dự án mới'}
               </h2>
               <p className="mb-0 mt-1 text-xs leading-4 text-[#64748b] max-[760px]:max-w-[520px] max-[760px]:leading-[18px]">
-                Điền thông tin truyện, rồi chọn phong cách hình ảnh và thể loại truyện để AI bám theo.
+                Điền thông tin truyện, chọn các phong cách và nhập bối cảnh để AI bám theo.
               </p>
             </div>
             <button
@@ -197,13 +256,15 @@ function CreateStoryDialog({
                 value={projectName}
               />
               <TextField
-                label="Ghi chú thể loại"
+                label="Thể loại tiểu thuyết"
+                maxLength={255}
                 onChange={(value) => {
-                  setGenreNote(value)
+                  setGenre(value)
                   setFormError(null)
                 }}
                 placeholder="Ví dụ: Huyền huyễn, Khoa học viễn tưởng..."
-                value={genreNote}
+                required
+                value={genre}
               />
 
               <div className="flex flex-col gap-2">
@@ -238,6 +299,16 @@ function CreateStoryDialog({
                   Đổi ngôn ngữ không dịch lại phần đã viết; lượt AI đang chạy giữ ngôn ngữ cũ.
                 </p>
               </div>
+
+              <div className="flex flex-col gap-2">
+                <FieldLabel>Tóm tắt câu chuyện</FieldLabel>
+                <textarea
+                  className="min-h-[100px] min-w-0 flex-1 rounded-md border px-2 py-1.5 text-xs leading-4 border-[#e2e8f0] p-px hover:border-[#cbd5e1] cursor-pointer resize-none"
+                  placeholder="Nhập tóm tắt câu chuyện..."
+                  value={summary}
+                  onChange={(e) => setSummary(e.target.value)}
+                />
+              </div>
             </section>
 
             <section
@@ -245,36 +316,58 @@ function CreateStoryDialog({
               className="flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-[#f1f5f9] px-6 py-6 max-[1000px]:px-[18px] max-[760px]:min-h-[550px] max-[760px]:shrink-0 max-[760px]:overflow-visible max-[760px]:border-l-0 max-[760px]:border-t max-[760px]:p-[18px]"
             >
               <div aria-label="Tùy chọn dự án" className="flex min-h-[31px] shrink-0 items-stretch" role="tablist">
-                {tabs.map((tab) => (
-                  <TabButton active={activeTab === tab.id} id={tab.id} key={tab.id} onClick={() => setActiveTab(tab.id)}>
-                    {tab.label}
-                  </TabButton>
-                ))}
+                <TabButton active={activeTab === 'style'} id="style" onClick={() => setActiveTab('style')}>
+                  Phong cách hình ảnh
+                </TabButton>
+                <TabButton active={activeTab === 'storytelling'} id="storytelling" onClick={() => setActiveTab('storytelling')}>
+                  Phong cách kể chuyện
+                </TabButton>
+                <TabButton active={activeTab === 'context'} id="context" onClick={() => setActiveTab('context')}>
+                  Bối cảnh
+                </TabButton>
               </div>
+
+              {catalogError && (
+                <p className="mb-0 mt-3 text-xs leading-5 text-[#dc2626]" role="alert">
+                  {catalogError}
+                </p>
+              )}
+              {catalogUnavailable && (
+                <p className="mb-0 mt-3 text-xs leading-5 text-[#64748b]" role="alert">
+                  Chưa có phong cách đang hoạt động. Vui lòng thử lại sau.
+                </p>
+              )}
 
               {activeTab === 'context' ? (
                 <ContextPanel
                   values={setting}
                   onChange={(key, value) => setSetting((current) => ({ ...current, [key]: value }))}
                 />
-              ) : activeTab === 'style' ? (
+              ) : isCatalogLoading ? (
+                <p className="m-0 flex-1 py-6 text-center text-xs text-[#64748b]" role="status">
+                  Đang tải danh sách phong cách…
+                </p>
+              ) : catalogError || catalogUnavailable ? null : activeTab === 'style' ? (
                 <OptionPanel
-                  onSelect={setVisualStyleId}
-                  options={visualStyles}
+                  onSelect={(id) => {
+                    setVisualStyleId(id)
+                    setFormError(null)
+                  }}
+                  options={visualStyleOptions}
                   selectedId={visualStyleId}
                   tab="style"
                 />
-              ) : (
+              ) : activeTab === 'storytelling' ? (
                 <OptionPanel
                   onSelect={(id) => {
-                    setStoryGenreId(id)
+                    setStorytellingStyleId(id)
                     setFormError(null)
                   }}
-                  options={storyGenres}
-                  selectedId={storyGenreId}
-                  tab="story"
+                  options={storytellingStyleOptions}
+                  selectedId={storytellingStyleId}
+                  tab="storytelling"
                 />
-              )}
+              ) : null}
               {formError && (
                 <p aria-live="polite" className="mb-0 mt-3 text-xs leading-5 text-[#dc2626]" role="alert">
                   {formError}
@@ -285,8 +378,8 @@ function CreateStoryDialog({
 
           <footer className="flex min-h-[58px] shrink-0 items-center justify-between gap-5 border-t border-[#f1f5f9] bg-white px-7 py-3 max-[1000px]:gap-3 max-[760px]:items-end max-[760px]:px-4 max-[760px]:py-2.5 max-[520px]:items-center max-[520px]:gap-2">
             <div aria-live="polite" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs leading-4 max-[1000px]:gap-x-2.5 max-[1000px]:text-[11px] max-[760px]:max-w-[55%] max-[760px]:flex-col max-[760px]:items-start max-[760px]:gap-y-0">
-              <SummaryItem label="Phong cách" value={styleName ?? 'AI tự quyết'} />
-              <SummaryItem label="Thể loại" value={genreName ?? 'AI tự quyết'} />
+              <SummaryItem label="Hình ảnh" value={styleName ?? 'Chưa chọn'} />
+              <SummaryItem label="Kể chuyện" value={storytellingStyleName ?? 'Chưa chọn'} />
               <SummaryItem label="Bối cảnh" value={settingConfigured ? 'Đã tùy chỉnh' : 'AI theo truyện'} />
             </div>
             <div className="flex shrink-0 items-center gap-3 max-[520px]:gap-1.5">
@@ -300,7 +393,7 @@ function CreateStoryDialog({
               </button>
               <button
                 className="min-h-[34px] rounded-lg bg-[#39b536] px-6 py-2 text-xs font-bold leading-4 text-white shadow-sm hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] disabled:cursor-not-allowed disabled:opacity-60 max-[520px]:px-2.5"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isCatalogLoading || Boolean(catalogError) || catalogUnavailable}
                 type="submit"
               >
                 {isSubmitting ? 'Đang lưu…' : isEdit ? 'Lưu thay đổi' : 'Tạo dự án'}
@@ -334,11 +427,10 @@ function SegmentedControl<Value extends string>({ onChange, options, selected }:
       {options.map((option) => (
         <button
           aria-pressed={selected === option.value}
-          className={`min-h-[30px] min-w-0 flex-1 rounded-md border px-2 py-1.5 text-xs leading-4 ${
-            selected === option.value
-              ? 'border-[#39b536] bg-white font-bold text-[#006c0c] shadow-sm'
-              : 'border-transparent bg-transparent text-[#475569] hover:bg-white/60'
-          }`}
+          className={`min-h-[30px] min-w-0 flex-1 rounded-md border px-2 py-1.5 text-xs leading-4 ${selected === option.value
+            ? 'border-[#39b536] bg-white font-bold text-[#006c0c] shadow-sm'
+            : 'border-transparent bg-transparent text-[#475569] hover:bg-white/60'
+            }`}
           key={option.value}
           onClick={() => onChange(option.value)}
           type="button"
@@ -386,19 +478,17 @@ function RatioOption({ active, label, onClick, orientation }: RatioOptionProps) 
   return (
     <button
       aria-pressed={active}
-      className={`flex min-h-[38px] min-w-0 items-center justify-center gap-2 rounded-lg border px-2 py-2 text-xs ${
-        active
-          ? 'border-[#39b536] bg-[#eff6e7] font-bold text-[#1e293b] shadow-sm'
-          : 'border-[#e2e8f0] bg-white text-[#475569] hover:bg-slate-50'
-      }`}
+      className={`flex min-h-[38px] min-w-0 items-center justify-center gap-2 rounded-lg border px-2 py-2 text-xs ${active
+        ? 'border-[#39b536] bg-[#eff6e7] font-bold text-[#1e293b] shadow-sm'
+        : 'border-[#e2e8f0] bg-white text-[#475569] hover:bg-slate-50'
+        }`}
       onClick={onClick}
       type="button"
     >
       <span
         aria-hidden="true"
-        className={`rounded-[2px] border-2 ${orientation === 'landscape' ? 'h-[10px] w-4' : 'h-4 w-[10px]'} ${
-          active ? 'border-[#39b536]' : 'border-[#64748b]'
-        }`}
+        className={`rounded-[2px] border-2 ${orientation === 'landscape' ? 'h-[10px] w-4' : 'h-4 w-[10px]'} ${active ? 'border-[#39b536]' : 'border-[#64748b]'
+          }`}
       />
       {label}
     </button>
@@ -417,9 +507,8 @@ function TabButton({ active, children, id, onClick }: TabButtonProps) {
     <button
       aria-controls="create-story-options"
       aria-selected={active}
-      className={`relative inline-flex min-h-[31px] shrink-0 items-center justify-center px-[14px] pb-2 text-xs ${
-        active ? 'text-black' : 'text-[#949494] hover:text-[#4b5563]'
-      }`}
+      className={`relative inline-flex min-h-[31px] shrink-0 items-center justify-center px-[14px] pb-2 text-xs ${active ? 'text-black' : 'text-[#949494] hover:text-[#4b5563]'
+        }`}
       id={`create-story-tab-${id}`}
       onClick={onClick}
       role="tab"
@@ -431,7 +520,7 @@ function TabButton({ active, children, id, onClick }: TabButtonProps) {
   )
 }
 
-type OptionPanelProps<Id extends string> = {
+type OptionPanelProps<Id extends string | number> = {
   onSelect: (id: Id | null) => void
   options: CatalogOption<Id>[]
   selectedId: Id | null
@@ -439,7 +528,12 @@ type OptionPanelProps<Id extends string> = {
 }
 
 /** Lưới thẻ lựa chọn; bấm lại thẻ đang chọn để bỏ chọn (về null = AI tự quyết). */
-function OptionPanel<Id extends string>({ onSelect, options, selectedId, tab }: OptionPanelProps<Id>) {
+function OptionPanel<Id extends string | number>({
+  onSelect,
+  options,
+  selectedId,
+  tab,
+}: OptionPanelProps<Id>) {
   return (
     <div
       aria-labelledby={`create-story-tab-${tab}`}
@@ -448,12 +542,8 @@ function OptionPanel<Id extends string>({ onSelect, options, selectedId, tab }: 
       role="tabpanel"
     >
       <p className="mb-0 shrink-0 pb-[14px] pt-[2px] text-[11px] leading-[16.5px] text-[#64748b]">
-        Không chọn thì AI tự quyết. Bấm lại thẻ đang chọn để bỏ chọn.
+        Chọn một phong cách để liên kết với dự án. Bấm lại để bỏ chọn; cần có lựa chọn khi lưu.
       </p>
-      {/*
-        Lớp ngoài lo cuộn; lưới bên trong có chiều cao tự do nên `auto-rows-fr`
-        cho mọi hàng cao bằng thẻ có nội dung dài nhất → thẻ đồng đều, không cắt chữ.
-      */}
       <div className="min-h-0 flex-1 overflow-y-auto pr-1 max-[760px]:flex-none">
         <div className="grid auto-rows-fr grid-cols-3 gap-[14px] max-[1000px]:gap-2.5 max-[760px]:grid-cols-2">
           {options.map((option) => (
@@ -472,7 +562,7 @@ function OptionPanel<Id extends string>({ onSelect, options, selectedId, tab }: 
 
 type OptionCardProps = {
   onClick: () => void
-  option: CatalogOption<string>
+  option: CatalogOption<string | number>
   selected: boolean
 }
 
@@ -480,13 +570,16 @@ function OptionCard({ onClick, option, selected }: OptionCardProps) {
   return (
     <button
       aria-pressed={selected}
-      className={`flex min-w-0 flex-col overflow-hidden rounded-xl bg-white text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] ${
-        selected ? 'border-2 border-[#39b536] p-0.5' : 'border border-[#e2e8f0] p-px hover:border-[#9bd998] cursor-pointer'
-      }`}
+      className={`flex min-w-0 flex-col overflow-hidden rounded-xl bg-white text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] ${selected ? 'border-2 border-[#39b536] p-0.5' : 'border border-[#e2e8f0] p-px hover:border-[#cbd5e1] cursor-pointer'
+        }`}
       onClick={onClick}
       type="button"
     >
-      <img alt="" className="h-[102px] w-full shrink-0 object-cover" src={option.image} />
+      {option.image ? (
+        <img alt="" className="h-[102px] w-full shrink-0 object-cover" loading="lazy" src={option.image} />
+      ) : (
+        <span aria-hidden="true" className="h-[102px] w-full shrink-0 bg-slate-100" />
+      )}
       <span className="flex flex-1 flex-col gap-1 p-2.5">
         <strong className="text-xs font-bold leading-[16.5px] text-[#1e293b]">
           {option.name}

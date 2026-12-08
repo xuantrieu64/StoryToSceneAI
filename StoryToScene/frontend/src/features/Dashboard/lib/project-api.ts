@@ -1,4 +1,3 @@
-import { findOptionName, storyGenres, visualStyles } from '../data/project-catalog'
 import type { CreateProjectInput, Project as DashboardProject, ProjectSetting } from '../types/project'
 import type {
   CreateProjectPayload,
@@ -7,15 +6,12 @@ import type {
   UpdateProjectPayload,
 } from '@/types/project'
 
-const VISUAL_STYLE_ID = 1
-const STORYTELLING_STYLE_ID = 1
+function requiredStyleId(id: number | null, label: string): number {
+  if (id === null || !Number.isInteger(id) || id <= 0) {
+    throw new Error(`Vui lòng chọn ${label}.`)
+  }
 
-function normalized(value: string | null | undefined): string {
-  return value?.trim().toLocaleLowerCase('vi') ?? ''
-}
-
-function genreValue(input: Pick<CreateProjectInput, 'genreNote' | 'storyGenreId'>): string {
-  return input.genreNote?.trim() || findOptionName(storyGenres, input.storyGenreId) || ''
+  return id
 }
 
 function contextPayload(setting: ProjectSetting | null, includeEmpty: boolean): ProjectContextPayload | undefined {
@@ -37,9 +33,10 @@ export function toCreateProjectPayload(input: CreateProjectInput): CreateProject
   return {
     project_type: input.type === 'novel' ? 'Novel' : 'Script',
     title: input.name.trim(),
-    genre: genreValue(input),
-    visual_style_id: VISUAL_STYLE_ID,
-    storytelling_style_id: STORYTELLING_STYLE_ID,
+    genre: input.genre.trim(),
+    summary: input.summary.trim() || null,
+    visual_style_id: requiredStyleId(input.visualStyleId, 'phong cách hình ảnh'),
+    storytelling_style_id: requiredStyleId(input.storytellingStyleId, 'phong cách kể chuyện'),
     target_language: input.aiLanguage,
     aspect_ratio: input.aspectRatio,
     context: contextPayload(input.setting, false),
@@ -82,22 +79,18 @@ export function toDashboardProject(
   project: ApiProject,
   cached?: DashboardProject,
 ): DashboardProject {
-  const matchedGenre = storyGenres.find((option) => normalized(option.name) === normalized(project.genre))
-  const cachedGenre = cached ? genreValue(cached) : ''
-  const keepCachedGenre = cached !== undefined && normalized(cachedGenre) === normalized(project.genre)
-  const matchedVisualStyle = visualStyles.find(
-    (option) => normalized(option.name) === normalized(project.visual_style?.name),
-  )
-  const keepCachedVisualStyle = cached !== undefined && project.visual_style?.id === VISUAL_STYLE_ID
   const createdAt = project.created_at ?? cached?.createdAt ?? new Date().toISOString()
 
   return {
     id: String(project.id),
     name: project.title,
     type: project.project_type === 'Script' ? 'script' : 'novel',
-    genreNote: keepCachedGenre ? cached.genreNote : matchedGenre ? null : project.genre,
-    storyGenreId: keepCachedGenre ? cached.storyGenreId : matchedGenre?.id ?? null,
-    visualStyleId: keepCachedVisualStyle ? cached.visualStyleId : matchedVisualStyle?.id ?? null,
+    genre: project.genre,
+    summary: project.summary ?? cached?.summary ?? '',
+    visualStyleId: project.visual_style?.id ?? cached?.visualStyleId ?? null,
+    storytellingStyleId: project.storytelling_style?.id ?? cached?.storytellingStyleId ?? null,
+    visualStyle: project.visual_style ?? cached?.visualStyle ?? null,
+    storytellingStyle: project.storytelling_style ?? cached?.storytellingStyle ?? null,
     aspectRatio: project.aspect_ratio,
     aiLanguage: project.target_language,
     setting: dashboardSetting(project.context),

@@ -1,4 +1,4 @@
-export type ProjectType = 'novel' | 'script'
+export type ProjectType = 'Novel' | 'Script'
 export type AspectRatio = '16:9' | '9:16'
 export type ProjectLanguage = 'vi' | 'en'
 
@@ -6,7 +6,6 @@ export type ProjectCatalogItem = {
   id: number
   name: string
   image_url: string | null
-  image_public_id: string | null
   description: string | null
 }
 
@@ -124,6 +123,32 @@ export type CreateVisualStylePayload = {
 }
 
 export interface VisualStyleResponse {
-  visual_styles: VisualStyle[]
-  message: string
+  visual_styles?: VisualStyle[]
+  visual_style?: VisualStyle[]
+  message?: string
+}
+
+// Story telling style
+export interface StorytellingStyle {
+  id: number
+  name: string
+  image_url: string | null
+  description: string | null
+  narration_prompt: string
+  sort_order: number
+  is_active: boolean
+  created_at: string | null
+  updated_at: string | null
+}
+
+export type CreateStorytellingStylePayload = {
+  name: string
+  description?: string
+  narration_prompt: string
+  image: File
+}
+
+export interface StorytellingStyleResponse {
+  storytelling_styles: StorytellingStyle[]
+  message?: string
 }
