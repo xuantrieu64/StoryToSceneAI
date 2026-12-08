@@ -6,7 +6,7 @@ function App() {
   return (
     <BrowserRouter>
       <AppRouter />
-    
+        
       <Toaster position="top-right" />
     </BrowserRouter>
   )

@@ -12,12 +12,14 @@ class VisualStyleController extends Controller
 {
     public function __construct(
         private readonly VisualStyleService $visualStyleService
-    ) {}
+    ) {
+    }
 
     public function store(VisualStyleRequest $request)
     {
         $visualStyle = $this->visualStyleService->create(
-            $request->validated()
+            $request->validated(),
+            $request->file('image')
         );
 
         return response()->json([
@@ -25,10 +27,9 @@ class VisualStyleController extends Controller
             'message' => 'Visual style created successfully',
         ], 201);
     }
-
     public function index()
     {
-        $visualStyles = $this->visualStyleService->getAllVisualStyle();
+        $visualStyles = $this->visualStyleService->getAll();
 
         return response()->json([
             'visual_style' => VisualStyleResource::collection($visualStyles),

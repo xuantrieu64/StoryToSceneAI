@@ -20,7 +20,7 @@ class PlanResource extends JsonResource
             'duration_days' => $this->duration_days,
             'max_active_projects' => $this->max_active_projects,
             'max_story_words' => $this->max_story_words,
-            'max_ai_chats_per_cycle' => $this->max_ai_chats_per_cycle,
+            'daily_ai_chats_limit' => $this->daily_ai_chats_limit,
             'daily_std_images_limit' => $this->daily_std_images_limit,
             'daily_prem_images_limit' => $this->daily_prem_images_limit,
             'max_script_chars' => $this->max_script_chars,

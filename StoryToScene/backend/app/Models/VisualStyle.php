@@ -16,7 +16,8 @@ class VisualStyle extends Model
 
     protected $fillable = [
         'name',
-        'sample_image_url',
+        'image_url',
+        'image_public_id',
         'description',
         'style_prompt',
         'sort_order',

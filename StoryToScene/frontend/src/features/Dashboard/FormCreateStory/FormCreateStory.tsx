@@ -27,7 +27,7 @@ type FormCreateStoryProps = {
   /** Dữ liệu đã lưu để điền sẵn vào form (chế độ chỉnh sửa). */
   initialValues?: CreateProjectInput
   onClose: () => void
-  onSubmit: (input: CreateProjectInput) => void
+  onSubmit: (input: CreateProjectInput) => void | Promise<void>
 }
 
 type TabName = 'style' | 'story' | 'context'
@@ -88,31 +88,45 @@ function CreateStoryDialog({
   const [visualStyleId, setVisualStyleId] = useState<VisualStyleId | null>(initialValues?.visualStyleId ?? null)
   const [storyGenreId, setStoryGenreId] = useState<StoryGenreId | null>(initialValues?.storyGenreId ?? null)
   const [setting, setSetting] = useState<Record<ProjectSettingKey, string>>(() => toSettingValues(initialValues?.setting))
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape' && !isSubmitting) onClose()
     }
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
+  }, [isSubmitting, onClose])
 
-  function submitProject(event: FormEvent<HTMLFormElement>) {
+  async function submitProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const name = cleanText(projectName)
     if (!name) return
 
-    onSubmit({
-      name: name.slice(0, PROJECT_NAME_MAX_LENGTH),
-      type: projectType,
-      genreNote: cleanText(genreNote),
-      storyGenreId,
-      visualStyleId,
-      aspectRatio,
-      aiLanguage,
-      setting: buildSetting(setting),
-    })
+    if (!cleanText(genreNote) && !storyGenreId) {
+      setActiveTab('story')
+      setFormError('Vui lòng nhập ghi chú thể loại hoặc chọn thể loại truyện.')
+      return
+    }
+
+    setFormError(null)
+    setIsSubmitting(true)
+    try {
+      await onSubmit({
+        name: name.slice(0, PROJECT_NAME_MAX_LENGTH),
+        type: projectType,
+        genreNote: cleanText(genreNote),
+        storyGenreId,
+        visualStyleId,
+        aspectRatio,
+        aiLanguage,
+        setting: buildSetting(setting),
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   const settingConfigured = buildSetting(setting) !== null
@@ -123,7 +137,7 @@ function CreateStoryDialog({
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-slate-900/20 p-3 sm:p-6 max-[760px]:p-0"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
+        if (!isSubmitting && event.target === event.currentTarget) onClose()
       }}
     >
       <section
@@ -133,7 +147,7 @@ function CreateStoryDialog({
         data-node-id="58:155"
         role="dialog"
       >
-        <form className="flex min-h-0 flex-1 flex-col" onSubmit={submitProject}>
+        <form aria-busy={isSubmitting} className="flex min-h-0 flex-1 flex-col" onSubmit={submitProject}>
           <header className="flex min-h-[85px] shrink-0 items-start justify-between gap-5 border-b border-[#f1f5f9] px-6 pb-[17px] pt-6 max-[760px]:px-[18px] max-[760px]:py-4">
             <div>
               <h2
@@ -148,7 +162,8 @@ function CreateStoryDialog({
             </div>
             <button
               aria-label="Đóng"
-              className="grid size-8 shrink-0 place-items-center rounded-lg p-1.5 text-[#94a3b8] hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
+              className="grid size-8 shrink-0 place-items-center rounded-lg p-1.5 text-[#94a3b8] hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={isSubmitting}
               onClick={onClose}
               type="button"
             >
@@ -183,7 +198,10 @@ function CreateStoryDialog({
               />
               <TextField
                 label="Ghi chú thể loại"
-                onChange={setGenreNote}
+                onChange={(value) => {
+                  setGenreNote(value)
+                  setFormError(null)
+                }}
                 placeholder="Ví dụ: Huyền huyễn, Khoa học viễn tưởng..."
                 value={genreNote}
               />
@@ -248,11 +266,19 @@ function CreateStoryDialog({
                 />
               ) : (
                 <OptionPanel
-                  onSelect={setStoryGenreId}
+                  onSelect={(id) => {
+                    setStoryGenreId(id)
+                    setFormError(null)
+                  }}
                   options={storyGenres}
                   selectedId={storyGenreId}
                   tab="story"
                 />
+              )}
+              {formError && (
+                <p aria-live="polite" className="mb-0 mt-3 text-xs leading-5 text-[#dc2626]" role="alert">
+                  {formError}
+                </p>
               )}
             </section>
           </div>
@@ -265,17 +291,19 @@ function CreateStoryDialog({
             </div>
             <div className="flex shrink-0 items-center gap-3 max-[520px]:gap-1.5">
               <button
-                className="min-h-[34px] rounded-lg border border-[#e2e8f0] bg-white px-[21px] py-2 text-xs leading-4 text-[#334155] hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] max-[520px]:px-2.5"
+                className="min-h-[34px] rounded-lg border border-[#e2e8f0] bg-white px-[21px] py-2 text-xs leading-4 text-[#334155] hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] disabled:cursor-not-allowed disabled:opacity-50 max-[520px]:px-2.5"
+                disabled={isSubmitting}
                 onClick={onClose}
                 type="button"
               >
                 Hủy
               </button>
               <button
-                className="min-h-[34px] rounded-lg bg-[#39b536] px-6 py-2 text-xs font-bold leading-4 text-white shadow-sm hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] max-[520px]:px-2.5"
+                className="min-h-[34px] rounded-lg bg-[#39b536] px-6 py-2 text-xs font-bold leading-4 text-white shadow-sm hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] disabled:cursor-not-allowed disabled:opacity-60 max-[520px]:px-2.5"
+                disabled={isSubmitting}
                 type="submit"
               >
-                {isEdit ? 'Lưu thay đổi' : 'Tạo dự án'}
+                {isSubmitting ? 'Đang lưu…' : isEdit ? 'Lưu thay đổi' : 'Tạo dự án'}
               </button>
             </div>
           </footer>
@@ -453,7 +481,7 @@ function OptionCard({ onClick, option, selected }: OptionCardProps) {
     <button
       aria-pressed={selected}
       className={`flex min-w-0 flex-col overflow-hidden rounded-xl bg-white text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] ${
-        selected ? 'border-2 border-[#39b536] p-0.5' : 'border border-[#e2e8f0] p-px hover:border-[#9bd998]'
+        selected ? 'border-2 border-[#39b536] p-0.5' : 'border border-[#e2e8f0] p-px hover:border-[#9bd998] cursor-pointer'
       }`}
       onClick={onClick}
       type="button"

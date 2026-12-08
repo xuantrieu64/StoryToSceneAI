@@ -1,16 +1,6 @@
 /*
- * ============================================================================
- *  LƯU DỰ ÁN TẠM THỜI BẰNG localStorage (GIẢI PHÁP FRONTEND)
- * ============================================================================
- *  Backend chưa có API dự án, nên danh sách dự án được lưu trong localStorage
- *  của trình duyệt để không mất khi tải lại trang.
- *
- *  Hạn chế: chỉ nằm trên trình duyệt/thiết bị hiện tại, không gắn với tài khoản,
- *  xóa dữ liệu trình duyệt là mất.
- *
- *  TODO(api): khi có API (vd. GET/POST/DELETE /api/projects), thay các hàm
- *  load/save/create bên dưới bằng lời gọi API và bỏ localStorage.
- * ============================================================================
+ * Local cache for project display metadata used by existing project detail
+ * pages. The authenticated API is the source of truth for project CRUD.
  */
 import { settingFields, storyGenres, visualStyles } from '../data/project-catalog'
 import type {

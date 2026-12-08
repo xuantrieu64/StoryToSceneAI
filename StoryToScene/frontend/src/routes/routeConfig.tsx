@@ -17,6 +17,7 @@ import AccountSecurity from '@/Page/AccountSecurity'
 import { Smoke } from '@/dev/Smoke'
 import StatusPage from '@/Page/StatusPage'
 import { paths } from './paths'
+import CreateVisualStylePage from '@/Page/CreateVisualStylePage'
 
 export type RouteAccess = 'public' | 'guestOnly' | 'protected'
 
@@ -48,6 +49,7 @@ const routes: RouteConfig[] = [
   { path: '/projects/:projectId/video', element: () => <ProjectStoryboard mode="video" />, access: 'protected' },
   { path: paths.forbidden, element: () => <StatusPage code={403} />, access: 'public' },
   { path: '*', element: () => <StatusPage code={404} />, access: 'public' },
+  { path: paths.createVisualStyle, element: CreateVisualStylePage, access: 'public' },
 ]
 
 if (import.meta.env.DEV) {

@@ -17,7 +17,7 @@ return new class extends Migration
             $table->integer('max_active_projects')->default(1);
             $table->integer('max_story_words')->default(10000);
             $table->integer('max_script_chars')->default(50000);
-            $table->integer('max_ai_chats_per_cycle')->default(10);
+            $table->integer('daily_ai_chats_limit')->default(10);
             $table->integer('daily_std_images_limit')->default(0);
             $table->integer('daily_prem_images_limit')->default(0);
             $table->integer('voice_chars_per_cycle')->default(0);

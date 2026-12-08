@@ -24,7 +24,7 @@ class UpdateVisualStyleRequest extends FormRequest
     {
         return [
             'name' => 'sometimes|required|string|max:255',
-            'sample_image_url' => 'sometimes|nullable|url',
+            'image_url' => 'sometimes|nullable|url',
             'description' => 'sometimes|nullable|string|max:255',
         ];
     }

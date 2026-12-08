@@ -17,6 +17,7 @@ class UpdateProjectRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'project_type'          => ['sometimes', 'required', 'string', Rule::in(['Novel', 'Script'])],
             'title'                  => ['sometimes', 'required', 'string', 'max:255'],
             'genre'                  => ['sometimes', 'required', 'string', 'max:255'],
             'visual_style_id'        => ['sometimes', 'required', 'integer', 'exists:visual_styles,id'],

@@ -21,7 +21,7 @@ class PlanService
                 'duration_days',
                 'max_active_projects',
                 'max_story_words',
-                'max_ai_chats_per_cycle',
+                'daily_ai_chats_limit',
                 'daily_std_images_limit',
                 'daily_prem_images_limit',
                 'max_script_chars',

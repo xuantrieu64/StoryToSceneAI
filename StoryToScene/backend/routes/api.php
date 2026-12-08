@@ -54,8 +54,8 @@ Route::prefix('v1')->group(function () {
         Route::delete('/{project}', [ProjectController::class, 'destroy']);
     });
 
+    Route::post('/visual-styles', [VisualStyleController::class, 'store']);
     Route::middleware('auth:sanctum')->group(function () {
-        Route::post('/visual-styles', [VisualStyleController::class, 'store']);
         Route::get('/visual-styles', [VisualStyleController::class, 'index']);
         Route::patch('/visual-styles/{visualStyle}', [VisualStyleController::class, 'update']);
         Route::delete('/visual-styles/{visualStyle}', [VisualStyleController::class, 'destroy']);

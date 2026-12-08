@@ -104,7 +104,7 @@ class ProjectService
 
         return DB::transaction(function () use ($user, $project, $data) {
             $projectFields = array_intersect_key($data, array_flip([
-                'title', 'genre', 'visual_style_id', 'storytelling_style_id',
+                'project_type', 'title', 'genre', 'visual_style_id', 'storytelling_style_id',
                 'target_language', 'aspect_ratio', 'summary',
             ]));
 

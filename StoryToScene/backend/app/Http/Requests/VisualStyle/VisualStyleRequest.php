@@ -13,9 +13,12 @@ class VisualStyleRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => 'required|string|max:255',
-            'sample_image_url' => 'nullable|url',
-            'description' => 'nullable|string|max:255',
+            'name' => ['required', 'string', 'max:100'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'description' => ['nullable', 'string'],
+            'style_prompt' => ['required', 'string'],
+            'sort_order' => ['sometimes', 'integer', 'min:0'],
+            'is_active' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -23,7 +26,7 @@ class VisualStyleRequest extends FormRequest
     {
         return [
             'name.required' => 'Vui long nhap ten phong cach hinh anh',
-            'sample_image_url.url' => 'Vui long nhap duong dan hinh anh hop le',
+            'image_url.url' => 'Vui long nhap duong dan hinh anh hop le',
             'description.max' => 'Vui long nhap mo ta khong qua 255 ky tu'
         ];
     }
