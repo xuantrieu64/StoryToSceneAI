@@ -1,0 +1,294 @@
+import type { GenerationTierId } from '@/features/characters/types/generation-tier'
+import type { ImageQuotaSummary } from '@/services/characterService'
+import { api } from '@/lib/api'
+import {
+  CAMERA_MOVES,
+  SHOT_SIZES,
+  type CameraMove,
+  type Shot,
+  type ShotPatch,
+  type ShotSize,
+  type Storyboard,
+  type StoryboardScene,
+} from '@/features/storyboard/lib/storyboard-storage'
+
+export type ApiShotAsset = {
+  id: string
+  name: string
+  asset_type: string
+}
+
+export type ApiShotScene = {
+  id: string
+  scene_order: number
+  title: string
+  description: string | null
+}
+
+export type ApiShotImageVariant = {
+  id: string
+  shot_id: string
+  image_url: string
+  cloudinary_public_id: string
+  prompt_used: string
+  tier: string
+  reference_image_ids_json: number[]
+  ai_job_id: string | null
+  created_at: string | null
+}
+
+export type ApiShot = {
+  id: string
+  storyboard_id: string
+  scene_id: string
+  shot_number: number
+  order_index: number
+  description: string
+  visual_prompt: string | null
+  shot_size: string | null
+  camera_movement: string | null
+  dialogue_kind: 'dialogue' | 'narration' | null
+  speaker_asset_id: string | null
+  speaker_name: string | null
+  dialogue_text: string | null
+  delivery: string | null
+  sound_fx_description: string | null
+  duration_seconds: number
+  active_image_variant_id: string | null
+  active_video_variant_id: string | null
+  active_audio_id: string | null
+  active_image_variant?: ApiShotImageVariant | null
+  scene?: ApiShotScene
+  assets?: ApiShotAsset[]
+}
+
+export type ApiStoryboard = {
+  id: string
+  episode_id: string
+  script_version_id: string
+  total_scenes: number
+  total_shots: number
+  total_duration_seconds: number
+  director_plan_json: Record<string, unknown>
+  generated_at: string | null
+  shots?: ApiShot[]
+  created_at: string | null
+  updated_at: string | null
+}
+
+export type ApiStoryboardEpisode = {
+  id: string
+  episode_number: number
+  title: string
+  has_script_content: boolean
+  storyboard: ApiStoryboard | null
+}
+
+export type ApiDirectorMessage = {
+  id: string
+  sender: 'user' | 'assistant'
+  message_text: string
+  structured_data_json: Record<string, unknown> | null
+  created_at: string | null
+}
+
+export type StoryboardWorkspaceResponse = {
+  episodes: ApiStoryboardEpisode[]
+  messages: ApiDirectorMessage[]
+  quota: {
+    plan_code: string
+    plan_name: string
+    daily_ai_chats_limit: number
+    used_ai_chats: number
+    remaining_ai_chats: number
+  }
+  gemini_configured?: boolean
+}
+
+export function mapApiStoryboardToFrontend(
+  apiBoard: ApiStoryboard,
+  aspectRatio: '16:9' | '9:16' | '1:1' = '16:9',
+  existingBoard?: Storyboard,
+): Storyboard {
+  const existingShotsByNumber = new Map<number, Shot>()
+  if (existingBoard) {
+    for (const scene of existingBoard.scenes) {
+      for (const shot of scene.shots) {
+        existingShotsByNumber.set(shot.number, shot)
+      }
+    }
+  }
+
+  const sceneGroups = new Map<string, StoryboardScene>()
+
+  for (const apiShot of apiBoard.shots ?? []) {
+    const sceneId = apiShot.scene_id
+    if (!sceneGroups.has(sceneId)) {
+      sceneGroups.set(sceneId, {
+        id: sceneId,
+        number: apiShot.scene?.scene_order ?? sceneGroups.size + 1,
+        heading: apiShot.scene?.title ?? `Cảnh ${sceneGroups.size + 1}`,
+        shots: [],
+      })
+    }
+
+    const prev = existingShotsByNumber.get(apiShot.shot_number)
+    const size = SHOT_SIZES.includes(apiShot.shot_size as ShotSize)
+      ? (apiShot.shot_size as ShotSize)
+      : 'Trung cảnh'
+    const movement = CAMERA_MOVES.includes(apiShot.camera_movement as CameraMove)
+      ? (apiShot.camera_movement as CameraMove)
+      : 'Đứng yên'
+
+    const characters = (apiShot.assets ?? []).map((a) => a.name)
+    if (apiShot.speaker_name && !characters.includes(apiShot.speaker_name)) {
+      characters.push(apiShot.speaker_name)
+    }
+
+    const mappedShot: Shot = {
+      id: apiShot.id,
+      number: apiShot.shot_number,
+      size,
+      movement,
+      description: apiShot.description,
+      characters,
+      ...(apiShot.speaker_name ? { character: apiShot.speaker_name } : {}),
+      ...(apiShot.dialogue_kind === 'narration' && apiShot.dialogue_text
+        ? { narration: apiShot.dialogue_text }
+        : apiShot.dialogue_text
+          ? { dialogue: apiShot.dialogue_text }
+          : {}),
+      ...(apiShot.delivery ? { delivery: apiShot.delivery } : {}),
+      sound: apiShot.sound_fx_description ?? '',
+      duration: Math.max(1, Math.round(apiShot.duration_seconds)),
+      ...(apiShot.active_image_variant?.image_url
+        ? { image: apiShot.active_image_variant.image_url }
+        : prev?.image
+          ? { image: prev.image }
+          : {}),
+      ...(prev?.frame ? { frame: prev.frame } : {}),
+      ...(prev?.voice ? { voice: prev.voice } : {}),
+      ...(prev?.clip ? { clip: prev.clip } : {}),
+      ...(prev?.transition ? { transition: prev.transition } : {}),
+    }
+
+    sceneGroups.get(sceneId)!.shots.push(mappedShot)
+  }
+
+  const scenes = [...sceneGroups.values()].sort((a, b) => a.number - b.number)
+
+  return {
+    scriptId: apiBoard.episode_id,
+    aspectRatio,
+    scenes,
+    ...(existingBoard?.exportSettings ? { exportSettings: existingBoard.exportSettings } : {}),
+    ...(existingBoard?.videoSettings ? { videoSettings: existingBoard.videoSettings } : {}),
+    ...(existingBoard?.exportJob ? { exportJob: existingBoard.exportJob } : {}),
+    createdAt: apiBoard.created_at ?? new Date().toISOString(),
+    updatedAt: apiBoard.updated_at ?? new Date().toISOString(),
+  }
+}
+
+export function mapShotPatchToApiPayload(patch: ShotPatch): Record<string, unknown> {
+  const payload: Record<string, unknown> = {}
+
+  if (patch.description !== undefined) payload.description = patch.description
+  if (patch.size !== undefined) payload.shot_size = patch.size
+  if (patch.movement !== undefined) payload.camera_movement = patch.movement
+  if (patch.duration !== undefined) payload.duration_seconds = patch.duration
+  if (patch.sound !== undefined) payload.sound_fx_description = patch.sound
+  if (patch.delivery !== undefined) payload.delivery = patch.delivery || null
+  if (patch.characters !== undefined) payload.character_names = patch.characters
+
+  if (patch.narration !== undefined && patch.narration.trim() !== '') {
+    payload.dialogue_kind = 'narration'
+    payload.dialogue_text = patch.narration.trim()
+    payload.speaker_name = null
+  } else if (patch.dialogue !== undefined) {
+    const trimmed = patch.dialogue.trim()
+    payload.dialogue_kind = trimmed ? 'dialogue' : null
+    payload.dialogue_text = trimmed || null
+    payload.speaker_name = trimmed ? (patch.character?.trim() || 'Nhân vật') : null
+  } else if (patch.character !== undefined) {
+    payload.speaker_name = patch.character.trim() || null
+  }
+
+  return payload
+}
+
+export const storyboardService = {
+  async getWorkspace(projectId: string | number): Promise<StoryboardWorkspaceResponse> {
+    const { data } = await api.get<{ data: StoryboardWorkspaceResponse }>(
+      `/projects/${encodeURIComponent(String(projectId))}/storyboards`,
+    )
+    return data.data
+  },
+
+  async generate(projectId: string | number, episodeId: string | number) {
+    const { data } = await api.post<{
+      message: string
+      data: {
+        storyboard: ApiStoryboard
+        quota: StoryboardWorkspaceResponse['quota']
+      }
+    }>(
+      `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/storyboard/generate`,
+      {},
+      { timeout: 65_000 },
+    )
+    return data.data
+  },
+
+  async updateShot(
+    projectId: string | number,
+    episodeId: string | number,
+    shotNumber: number,
+    patch: ShotPatch,
+  ): Promise<ApiStoryboard> {
+    const { data } = await api.patch<{ message: string; data: ApiStoryboard }>(
+      `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/storyboard/shots/${shotNumber}`,
+      mapShotPatchToApiPayload(patch),
+    )
+    return data.data
+  },
+
+  async chat(
+    projectId: string | number,
+    episodeId: string | number,
+    message: string,
+  ): Promise<StoryboardWorkspaceResponse> {
+    const { data } = await api.post<{ message: string; data: StoryboardWorkspaceResponse }>(
+      `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/storyboard/chat`,
+      { message },
+      { timeout: 65_000 },
+    )
+    return data.data
+  },
+
+  async generateFrames(
+    projectId: string | number,
+    episodeId: string | number,
+    shotNumbers: number[],
+    tier: GenerationTierId,
+  ): Promise<{
+    storyboard: ApiStoryboard
+    variants: ApiShotImageVariant[]
+    quota: ImageQuotaSummary
+    skipped_due_to_quota: number
+  }> {
+    const { data } = await api.post<{
+      message: string
+      data: {
+        storyboard: ApiStoryboard
+        variants: ApiShotImageVariant[]
+        quota: ImageQuotaSummary
+        skipped_due_to_quota: number
+      }
+    }>(
+      `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/frames/generate`,
+      { shot_numbers: shotNumbers, tier },
+      { timeout: 180_000 },
+    )
+    return data.data
+  },
+}

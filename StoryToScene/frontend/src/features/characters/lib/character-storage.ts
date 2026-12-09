@@ -196,7 +196,7 @@ export const sampleVersions = (character: Character) => character.versions.filte
 /** Ảnh mẫu dùng làm tham chiếu: bản đang dùng nếu là ảnh mẫu, không thì ảnh mẫu đã xong mới nhất. */
 export function referenceSample(character: Character, now = Date.now()) {
   const active = activeVersion(character)
-  if (active.generated && versionStatus(active, now) === 'ready') return active
+  if (active && active.generated && versionStatus(active, now) === 'ready') return active
   return sampleVersions(character).find((version) => versionStatus(version, now) === 'ready') ?? null
 }
 
@@ -210,9 +210,13 @@ export function sampleStatus(character: Character, now = Date.now()): SampleStat
 export const generationDeadline = (characters: Character[]) =>
   Math.max(0, ...characters.flatMap((character) => character.versions.map((version) => Date.parse(version.createdAt) + GENERATION_MS)))
 
-export const activeVersion =(character: Character) => character.versions.find((version) => version.id === character.activeVersionId) ?? character.versions[0]
+export const activeVersion = (character: Character): CharacterVersion | undefined =>
+  character.versions.find((version) => version.id === character.activeVersionId) ?? character.versions[0]
 
 /** Đã duyệt = đã khóa ngoại hình và bản đang dùng đã tạo xong. */
-export const isApproved = (character: Character, now = Date.now()) => character.lockAppearance && versionStatus(activeVersion(character), now) === 'ready'
+export const isApproved = (character: Character, now = Date.now()) => {
+  const active = activeVersion(character)
+  return active !== undefined && character.lockAppearance && versionStatus(active, now) === 'ready'
+}
 
 export const KIND_LABELS: Record<EntityKind, string> = { character: 'Nhân vật', location: 'Địa điểm', prop: 'Đạo cụ' }

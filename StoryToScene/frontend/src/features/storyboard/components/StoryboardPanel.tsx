@@ -20,6 +20,7 @@ import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { scriptHeading, type Script } from '@/features/script/lib/script-storage'
 import { cn } from '@/lib/utils'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
+import type { ImageQuotaSummary } from '@/services/characterService'
 import { defaultExportSettings } from '../lib/clips'
 import { downloadStoryboardExcel } from '../lib/export-storyboard'
 import type { VoiceLine } from '../lib/voice'
@@ -60,6 +61,8 @@ type StoryboardPanelProps = {
   frames: {
     now: number
     tier: GenerationTierId
+    quota?: ImageQuotaSummary | null
+    generating?: boolean
     onTierChange: (tier: GenerationTierId) => void
     onGenerateFrames: (shotNumbers: number[]) => void
     onCharactersChanged: () => void
@@ -263,6 +266,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
             )}
             {tab === 'frames' && (
               <FramesWorkspace
+                generating={frames.generating}
                 now={frames.now}
                 onCharactersChanged={frames.onCharactersChanged}
                 onEditShot={openShot}
@@ -270,6 +274,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
                 onShotCharactersChange={frames.onShotCharactersChange}
                 onTierChange={frames.onTierChange}
                 projectId={props.projectId}
+                quota={frames.quota}
                 storyboard={storyboard}
                 tier={frames.tier}
               />

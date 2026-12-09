@@ -79,9 +79,16 @@ class ProjectService
             throw new AuthorizationException('Bạn không có quyền truy cập dự án này.');
         }
 
-        return $project
+        $project
             ->load(['visualStyle', 'storytellingStyle', 'context'])
-            ->loadCount(['chapters', 'episodes']);
+            ->loadCount([
+                'chapters',
+                'episodes',
+                'assets' => fn ($q) => $q->where('asset_type', 'character'),
+            ]);
+        $project->storyboards_count = $project->episodes()->whereHas('storyboard')->count();
+
+        return $project;
     }
 
     public function listProjects(User $user, array $filters = []): LengthAwarePaginator
@@ -89,7 +96,12 @@ class ProjectService
         $query = Project::query()
             ->where('user_id', $user->id)
             ->with(['visualStyle', 'storytellingStyle', 'context'])
-            ->withCount(['chapters', 'episodes'])
+            ->withCount([
+                'chapters',
+                'episodes',
+                'assets' => fn ($q) => $q->where('asset_type', 'character'),
+                'episodes as storyboards_count' => fn ($q) => $q->whereHas('storyboard'),
+            ])
             ->orderByDesc('created_at');
 
         if (!empty($filters['status'])) {

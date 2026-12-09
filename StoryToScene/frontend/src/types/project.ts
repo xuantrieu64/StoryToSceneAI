@@ -35,6 +35,8 @@ export type Project = {
   word_count?: number
   chapter_count?: number
   script_count?: number
+  character_count?: number
+  storyboard_count?: number
   status: string
   context?: ProjectContext | null
   created_at: string | null

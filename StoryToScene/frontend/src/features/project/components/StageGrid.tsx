@@ -4,8 +4,10 @@ import type { Project } from '@/features/Dashboard/types/project'
 
 /** Các công đoạn của dự án; trạng thái truyện và kịch bản lấy từ dữ liệu dự án. */
 export function StageGrid({ project }: { project: Project }) {
-  const completed = Number(project.chapterCount > 0) + Number(project.scriptCount > 0)
-  const next: number = project.chapterCount === 0 ? 1 : project.scriptCount === 0 ? 3 : 4
+  const charCount = project.characterCount ?? 0
+  const boardCount = project.storyboardCount ?? 0
+  const completed = Number(project.chapterCount > 0) + Number(project.scriptCount > 0) + Number(charCount > 0) + Number(boardCount > 0)
+  const next: number = project.chapterCount === 0 ? 1 : project.scriptCount === 0 ? 3 : charCount === 0 ? 4 : boardCount === 0 ? 5 : 6
 
   return (
     <section aria-labelledby="stages-title">
@@ -23,8 +25,8 @@ export function StageGrid({ project }: { project: Project }) {
         <li><StageCard number="1" title="Truyện" description="Dán hoặc tải truyện, tự tách chương." status={project.chapterCount > 0 ? `${project.chapterCount} chương` : 'Chưa nhập'} done={project.chapterCount > 0} isNext={next === 1} href={projectPaths.story(project.id)} /></li>
         <li><StageCard number="2" title="Trợ lý kịch bản" description="Trò chuyện để chuyển chương thành tập kịch bản." status="Chưa bắt đầu" isNext={next === 2} href={projectPaths.scriptAssistant(project.id)} /></li>
         <li><StageCard number="3" title="Kịch bản" description="Xem và sửa từng tập kịch bản." status={project.scriptCount > 0 ? `${project.scriptCount} kịch bản` : 'Chưa có'} done={project.scriptCount > 0} isNext={next === 3} href={projectPaths.scripts(project.id)} /></li>
-        <li><StageCard number="4" title="Nhân vật" description="Tạo ảnh mẫu, duyệt và khóa ngoại hình." status="Chưa có" isNext={next === 4} href={projectPaths.characters(project.id)} /></li>
-        <li><StageCard number="5" title="Phân cảnh" description="Chia cảnh và cú máy cho từng tập." status="Chưa có" isNext={next === 5} href={projectPaths.storyboard(project.id)} /></li>
+        <li><StageCard number="4" title="Nhân vật" description="Tạo ảnh mẫu, duyệt và khóa ngoại hình." status={charCount > 0 ? `${charCount} nhân vật` : 'Chưa có'} done={charCount > 0} isNext={next === 4} href={projectPaths.characters(project.id)} /></li>
+        <li><StageCard number="5" title="Phân cảnh" description="Chia cảnh và cú máy cho từng tập." status={boardCount > 0 ? `${boardCount} bảng` : 'Chưa có'} done={boardCount > 0} isNext={next === 5} href={projectPaths.storyboard(project.id)} /></li>
         <li><StageCard number="6" title="Khung hình" description="Tạo hình cho từng cú máy." status="Chưa có" isNext={next === 6} href={projectPaths.frames(project.id)} /></li>
         <li><StageCard number="7" title="Lồng tiếng" description="Đọc lời thoại bằng giọng AI." status="Chưa có" isNext={next === 7} href={projectPaths.voice(project.id)} /></li>
         <li><StageCard number="8" title="Video" description="Biến hình thành clip, xem thử cả tập." status="Chưa có" isNext={next === 8} href={projectPaths.video(project.id)} /></li>

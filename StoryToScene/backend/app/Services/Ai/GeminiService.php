@@ -76,4 +76,82 @@ class GeminiService
 
         return json_last_error() === JSON_ERROR_NONE && is_array($decoded) ? $decoded : null;
     }
+
+    /**
+     * Gọi Gemini API để tạo ảnh nhân vật (trả về base64 + mime_type).
+     *
+     * @return array{base64: string, mime_type: string}
+     */
+    public function generateImage(string $prompt, string $tier = 'standard'): array
+    {
+        $apiKey = (string) config('services.gemini.api_key');
+        if (trim($apiKey) === '') {
+            throw new RuntimeException('Chưa cấu hình GEMINI_API_KEY trong file .env của backend.');
+        }
+
+        $model = (string) config('services.gemini.image_model', 'gemini-3.1-flash-image');
+        $baseUrl = rtrim((string) config('services.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta'), '/');
+
+        if (str_starts_with(strtolower($model), 'imagen-')) {
+            $url = "{$baseUrl}/models/{$model}:predict?key={$apiKey}";
+            $response = Http::timeout(90)
+                ->acceptJson()
+                ->post($url, [
+                    'instances' => [['prompt' => $prompt]],
+                    'parameters' => [
+                        'sampleCount' => 1,
+                        'aspectRatio' => '3:4',
+                    ],
+                ]);
+
+            if ($response->failed()) {
+                $apiMessage = $response->json('error.message') ?? $response->body();
+                throw new RuntimeException("Lỗi gọi Gemini Imagen API ({$response->status()}): {$apiMessage}");
+            }
+
+            $base64 = $response->json('predictions.0.bytesBase64Encoded');
+            $mimeType = $response->json('predictions.0.mimeType') ?? 'image/png';
+            if (!is_string($base64) || $base64 === '') {
+                throw new RuntimeException('Gemini Imagen API không trả về dữ liệu ảnh.');
+            }
+
+            return ['base64' => $base64, 'mime_type' => $mimeType];
+        }
+
+        $url = "{$baseUrl}/models/{$model}:generateContent?key={$apiKey}";
+        $qualityHint = $tier === 'premium'
+            ? 'High-detail cinematic character portrait, 8k, studio lighting, crisp facial features.'
+            : 'Clean character concept art portrait, clear facial features, balanced lighting.';
+
+        $response = Http::timeout(90)
+            ->acceptJson()
+            ->post($url, [
+                'contents' => [
+                    [
+                        'role' => 'user',
+                        'parts' => [['text' => "{$prompt}\n\nStyle note: {$qualityHint} Aspect ratio 3:4 portrait."]],
+                    ],
+                ],
+                'generationConfig' => [
+                    'responseModalities' => ['IMAGE', 'TEXT'],
+                ],
+            ]);
+
+        if ($response->failed()) {
+            $apiMessage = $response->json('error.message') ?? $response->body();
+            throw new RuntimeException("Lỗi gọi Gemini Image API ({$response->status()}): {$apiMessage}");
+        }
+
+        $parts = $response->json('candidates.0.content.parts', []);
+        foreach ($parts as $part) {
+            if (isset($part['inlineData']['data']) && is_string($part['inlineData']['data'])) {
+                return [
+                    'base64' => $part['inlineData']['data'],
+                    'mime_type' => $part['inlineData']['mimeType'] ?? 'image/png',
+                ];
+            }
+        }
+
+        throw new RuntimeException('Gemini không trả về ảnh hợp lệ trong phản hồi.');
+    }
 }

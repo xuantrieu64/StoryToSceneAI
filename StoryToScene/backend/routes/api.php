@@ -7,9 +7,13 @@ use App\Http\Controllers\Api\AuthController as AdminAuthController;
 use App\Http\Controllers\Api\Blog\PublicBlogController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Plan\PlanController;
+use App\Http\Controllers\Project\CharacterController;
+use App\Http\Controllers\Project\FrameController;
 use App\Http\Controllers\Project\ProjectController;
 use App\Http\Controllers\Project\ScriptAssistantController;
+use App\Http\Controllers\Project\ScriptController;
 use App\Http\Controllers\Project\StoryController;
+use App\Http\Controllers\Project\StoryboardController;
 use App\Http\Controllers\StorytellingStyleController;
 use App\Http\Controllers\VisualStyleController;
 use Illuminate\Support\Facades\Cache;
@@ -77,6 +81,29 @@ Route::prefix('v1')->group(function () {
         Route::put('/{project}/script-assistant/episodes/{episode}', [ScriptAssistantController::class, 'updateEpisodeScript']);
         Route::delete('/{project}/script-assistant/episodes/{episode}', [ScriptAssistantController::class, 'destroyEpisode']);
         Route::post('/{project}/script-assistant/memory', [ScriptAssistantController::class, 'memoryAction']);
+
+        Route::get('/{project}/scripts', [ScriptController::class, 'index']);
+        Route::post('/{project}/scripts', [ScriptController::class, 'store']);
+        Route::post('/{project}/scripts/bulk', [ScriptController::class, 'bulkStore']);
+        Route::post('/{project}/scripts/bulk-delete', [ScriptController::class, 'bulkDestroy']);
+        Route::delete('/{project}/scripts/{episode}', [ScriptController::class, 'destroy']);
+
+        Route::get('/{project}/characters', [CharacterController::class, 'index']);
+        Route::post('/{project}/characters', [CharacterController::class, 'store']);
+        Route::get('/{project}/characters/{asset}', [CharacterController::class, 'show']);
+        Route::patch('/{project}/characters/{asset}', [CharacterController::class, 'update']);
+        Route::delete('/{project}/characters/{asset}', [CharacterController::class, 'destroy']);
+        Route::post('/{project}/characters/{asset}/generate-image', [CharacterController::class, 'generateImage']);
+        Route::post('/{project}/characters/{asset}/approve', [CharacterController::class, 'approveImage']);
+
+        Route::get('/{project}/storyboards', [StoryboardController::class, 'workspace']);
+        Route::get('/{project}/episodes/{episode}/storyboard', [StoryboardController::class, 'show']);
+        Route::post('/{project}/episodes/{episode}/storyboard/generate', [StoryboardController::class, 'generate']);
+        Route::patch('/{project}/episodes/{episode}/storyboard/shots/{shotNumber}', [StoryboardController::class, 'updateShot']);
+        Route::post('/{project}/episodes/{episode}/storyboard/chat', [StoryboardController::class, 'chat']);
+
+        Route::post('/{project}/episodes/{episode}/frames/generate', [FrameController::class, 'generate']);
+        Route::post('/{project}/episodes/{episode}/shots/{shotNumber}/frames/select', [FrameController::class, 'selectVariant']);
     });
 
     Route::post('/visual-styles', [VisualStyleController::class, 'store']);

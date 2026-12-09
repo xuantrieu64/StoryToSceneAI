@@ -3,6 +3,7 @@ import { Image as ImageIcon, ImagePlus, LoaderCircle, PencilLine, RefreshCw, Tri
 import { TierToggle } from '@/features/characters/components/TierToggle'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import { generationTierLabel, generationTierLimit, remainingToday } from '@/features/characters/lib/generation-usage'
+import type { ImageQuotaSummary } from '@/services/characterService'
 import { cn } from '@/lib/utils'
 import { frameProgress, frameStats, frameStatus, shotsMissingFrames, TIER_DESCRIPTIONS, type FrameStatus } from '../lib/frames'
 import { allShots, sceneCharacters, sceneTitle, type Shot, type Storyboard } from '../lib/storyboard-storage'
@@ -14,6 +15,8 @@ type FramesWorkspaceProps = {
   storyboard: Storyboard
   now: number
   tier: GenerationTierId
+  quota?: ImageQuotaSummary | null
+  generating?: boolean
   onTierChange: (tier: GenerationTierId) => void
   /** Tạo (hoặc tạo lại) ảnh cho các cú máy. */
   onGenerate: (shotNumbers: number[]) => void
@@ -29,10 +32,11 @@ type FramesWorkspaceProps = {
  * Bước 6 – Khung hình (dùng chung cho tab "Khung hình" ở mục 5 và mục 6 trên Sidebar):
  * chọn chất lượng · nhân vật & ảnh mẫu · tiến độ · thẻ khung hình theo cảnh / cú máy của bảng phân cảnh.
  */
-export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange, onGenerate, onEditShot, onCharactersChanged, onShotCharactersChange }: FramesWorkspaceProps) {
+export function FramesWorkspace({ projectId, storyboard, now, tier, quota, generating = false, onTierChange, onGenerate, onEditShot, onCharactersChanged, onShotCharactersChange }: FramesWorkspaceProps) {
   const stats = frameStats(storyboard, now)
   const tierLabel = generationTierLabel(tier).toLocaleLowerCase('vi')
-  const remaining = remainingToday(tier)
+  const remaining = quota ? quota[tier].remaining : remainingToday(tier)
+  const limit = quota ? quota[tier].limit : generationTierLimit(tier)
   const missing = shotsMissingFrames(storyboard, now)
   /** Thứ tự trong hàng chờ (nhãn "Chờ tạo · thứ k"). */
   const queue = allShots(storyboard)
@@ -44,7 +48,7 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange
     <div className="space-y-4">
       {/* Chất lượng + lượt còn lại */}
       <section aria-label="Chất lượng tạo ảnh" className="rounded-xl border border-[#eceef1] bg-white p-4">
-        <TierToggle onChange={onTierChange} tier={tier} />
+        <TierToggle onChange={onTierChange} quota={quota} tier={tier} />
         <p className="mb-0 mt-2.5 text-xs leading-5 text-[#6b7280]">
           {TIER_DESCRIPTIONS[tier]} Mỗi ảnh dùng 1 lượt {tierLabel}; ảnh giữ tới khi tạo lại.
         </p>
@@ -77,7 +81,7 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange
               <p className="mb-0 mt-0.5 text-xs leading-5 text-[#6b7280]">
                 Mỗi ảnh dùng 1 lượt {tierLabel} · hôm nay còn{' '}
                 <b className={cn('font-semibold', remaining === 0 ? 'text-[#dc2626]' : 'text-[#111827]')}>
-                  {remaining}/{generationTierLimit(tier)}
+                  {remaining}/{limit}
                 </b>{' '}
                 · ảnh giữ tới khi tạo lại hoặc lập lại bảng
                 {stats.failed > 0 && <span className="text-[#dc2626]"> · {stats.failed} ảnh lỗi, thử lại không tính lượt</span>}
@@ -86,12 +90,12 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange
           </div>
           <button
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#39b536] bg-white px-3.5 text-[13px] font-medium text-[#198c22] transition-colors hover:bg-[#ecf8eb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] disabled:cursor-not-allowed disabled:border-[#e5e7eb] disabled:text-[#9ca3af] disabled:hover:bg-white"
-            disabled={missing.length === 0 || (remaining === 0 && stats.failed === 0)}
+            disabled={generating || missing.length === 0 || (remaining === 0 && stats.failed === 0)}
             onClick={() => onGenerate(missing)}
             type="button"
           >
             <ImagePlus aria-hidden="true" className="size-4" />
-            {missing.length > 0 ? `Tạo ảnh cho ${missing.length} cú máy còn thiếu · ${tierLabel}` : stats.pending > 0 ? 'Đang tạo các ảnh còn lại…' : 'Mọi cú máy đã có ảnh'}
+            {generating ? 'Đang tạo khung hình bằng Cloudflare AI…' : missing.length > 0 ? `Tạo ảnh cho ${missing.length} cú máy còn thiếu · ${tierLabel}` : stats.pending > 0 ? 'Đang tạo các ảnh còn lại…' : 'Mọi cú máy đã có ảnh'}
           </button>
         </div>
         <div

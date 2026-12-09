@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { FileText, Plus, Search, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
@@ -6,10 +6,12 @@ import { patchProject } from '@/features/Dashboard/lib/project-storage'
 import type { Project } from '@/features/Dashboard/types/project'
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
 import { loadStory } from '@/features/story/lib/story-storage'
+import { isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { scriptService } from '@/services/scriptService'
 import { downloadScripts } from '../lib/export-scripts'
 import { removeScriptHistory } from '../lib/script-history'
-import { byEpisode, createScript, loadScripts, nextEpisode, saveScripts, scriptHeading, type Script } from '../lib/script-storage'
+import { byEpisode, loadScripts, nextEpisode, saveScripts, scriptHeading, type Script } from '../lib/script-storage'
 import { BulkAddScriptsDialog } from './BulkAddScriptsDialog'
 import { NewScriptDialog } from './NewScriptDialog'
 import { ScriptCard } from './ScriptCard'
@@ -38,6 +40,24 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
   /** Hộp thoại đang mở + số lần mở (làm `key` để form luôn trống). */
   const [dialog, setDialog] = useState<{ kind: 'new' | 'bulk' | null; key: number }>({ kind: null, key: 0 })
   const hasScripts = scripts.length > 0
+
+  useEffect(() => {
+    let cancelled = false
+    scriptService
+      .list(project.id)
+      .then((remoteScripts) => {
+        if (cancelled) return
+        const sorted = [...remoteScripts].sort(byEpisode)
+        setScripts(sorted)
+        saveScripts(project.id, sorted)
+      })
+      .catch(() => {
+        // Giữ dữ liệu cache nếu chưa kết nối được
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [project.id])
 
   const visibleScripts = useMemo(() => {
     const keyword = normalize(query)
@@ -68,23 +88,39 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
   const closeDialog = () => setDialog((current) => ({ ...current, kind: null }))
 
   function createOne(script: Script) {
-    const ok = persist([...scripts, script])
-    if (ok) {
-      closeDialog()
-      toast.success(`Đã tạo ${scriptHeading(script)}`)
-    }
-    return ok
+    void scriptService
+      .create(project.id, {
+        episode_number: script.episode,
+        title: script.title,
+        content: script.content,
+      })
+      .then((created) => {
+        const ok = persist([...scripts, created])
+        if (ok) {
+          closeDialog()
+          toast.success(`Đã tạo ${scriptHeading(created)}`)
+        }
+      })
+      .catch((error) => {
+        toast.error(isApiError(error) ? error.message : 'Không thể tạo tập kịch bản.')
+      })
+    return true
   }
 
   function addMany(titles: string[]) {
-    const start = nextEpisode(scripts)
-    const created = titles.map((title, index) => createScript({ episode: start + index, title }))
-    const ok = persist([...scripts, ...created])
-    if (ok) {
-      closeDialog()
-      toast.success(`Đã thêm ${created.length} kịch bản`)
-    }
-    return ok
+    void scriptService
+      .bulkCreate(project.id, titles)
+      .then((created) => {
+        const ok = persist([...scripts, ...created])
+        if (ok) {
+          closeDialog()
+          toast.success(`Đã thêm ${created.length} kịch bản`)
+        }
+      })
+      .catch((error) => {
+        toast.error(isApiError(error) ? error.message : 'Không thể thêm hàng loạt kịch bản.')
+      })
+    return true
   }
 
   function toggle(ids: string[], checked: boolean) {
@@ -100,6 +136,9 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
     const ok = persist(scripts.filter((script) => !ids.has(script.id)))
     setPendingDelete(null)
     if (!ok) return
+    void scriptService.bulkDelete(project.id, targets.map((s) => s.id)).catch(() => {
+      // Bỏ qua nếu ID cũ chỉ nằm ở localStorage
+    })
     targets.forEach((script) => removeScriptHistory(project.id, script.id))
     setSelectedIds((current) => new Set([...current].filter((id) => !ids.has(id))))
     toast.success(targets.length === 1 ? `Đã xóa ${scriptHeading(targets[0])}` : `Đã xóa ${targets.length} kịch bản`)
