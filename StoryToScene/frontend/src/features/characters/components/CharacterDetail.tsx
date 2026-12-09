@@ -6,7 +6,7 @@ import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
 import type { Script } from '@/features/script/lib/script-storage'
 import { cn } from '@/lib/utils'
-import { tierById, type GenerationTierId } from '../data/generation-tiers'
+import type { GenerationTierId } from '../types/generation-tier'
 import {
   activeVersion,
   CHARACTER_DESCRIPTION_LIMIT,
@@ -21,7 +21,7 @@ import {
   withNewVersion,
   type Character,
 } from '../lib/character-storage'
-import { consumeGeneration, loadSelectedTier, remainingToday, saveSelectedTier } from '../lib/generation-usage'
+import { consumeGeneration, generationTierLabel, loadSelectedTier, remainingToday, saveSelectedTier } from '../lib/generation-usage'
 import { useNow } from '../lib/use-now'
 import { CharacterAvatar } from './CharacterAvatar'
 import { CharacterFormDialog } from './CharacterFormDialog'
@@ -74,7 +74,7 @@ export function CharacterDetail({ projectId, character: initial, scripts }: Char
   function createVersion() {
     if (anyGenerating || remaining === 0) return
     if (!consumeGeneration(tier)) {
-      toast.error(`Đã hết lượt ${tierById(tier).label.toLocaleLowerCase('vi')} hôm nay`)
+      toast.error(`Đã hết lượt ${generationTierLabel(tier).toLocaleLowerCase('vi')} hôm nay`)
       return
     }
     const saved = save((current) => withNewVersion(current, tier))
@@ -335,7 +335,7 @@ export function CharacterDetail({ projectId, character: initial, scripts }: Char
               type="button"
             >
               <RefreshCw aria-hidden="true" className={cn('size-4 text-[#39b536]', anyGenerating && 'animate-spin')} />
-              Tạo phiên bản mới · 1 lượt {tierById(tier).label.toLocaleLowerCase('vi')}
+              Tạo phiên bản mới · 1 lượt {generationTierLabel(tier).toLocaleLowerCase('vi')}
             </button>
           </section>
 

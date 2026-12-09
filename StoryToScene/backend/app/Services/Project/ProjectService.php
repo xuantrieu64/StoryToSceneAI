@@ -73,11 +73,23 @@ class ProjectService
         });
     }
 
+    public function getProject(User $user, Project $project): Project
+    {
+        if ($project->user_id !== $user->id) {
+            throw new AuthorizationException('Bạn không có quyền truy cập dự án này.');
+        }
+
+        return $project
+            ->load(['visualStyle', 'storytellingStyle', 'context'])
+            ->loadCount(['chapters', 'episodes']);
+    }
+
     public function listProjects(User $user, array $filters = []): LengthAwarePaginator
     {
         $query = Project::query()
             ->where('user_id', $user->id)
             ->with(['visualStyle', 'storytellingStyle', 'context'])
+            ->withCount(['chapters', 'episodes'])
             ->orderByDesc('created_at');
 
         if (!empty($filters['status'])) {
@@ -142,7 +154,10 @@ class ProjectService
                 'created_at'  => now(),
             ]);
 
-            return $project->fresh(['visualStyle', 'storytellingStyle', 'context']);
+            $fresh = $project->fresh(['visualStyle', 'storytellingStyle', 'context']);
+            $fresh?->loadCount(['chapters', 'episodes']);
+
+            return $fresh;
         });
     }
 

@@ -33,6 +33,16 @@ class ProjectController extends Controller
         ]);
     }
 
+    public function show(Request $request, Project $project): JsonResponse
+    {
+        $project = $this->projectService->getProject($request->user(), $project);
+
+        return response()->json([
+            'message' => 'Lấy chi tiết dự án thành công.',
+            'project' => new ProjectResource($project),
+        ]);
+    }
+
     public function store(StoreProjectRequest $request): JsonResponse
     {
         $project = $this->projectService->createProject(
@@ -41,7 +51,7 @@ class ProjectController extends Controller
         );
 
         // Load relationships để trả về Resource đầy đủ
-        $project->load(['visualStyle', 'storytellingStyle', 'context']);
+        $project->load(['visualStyle', 'storytellingStyle', 'context'])->loadCount(['chapters', 'episodes']);
 
         return response()->json([
             'message' => 'Tạo dự án thành công.',

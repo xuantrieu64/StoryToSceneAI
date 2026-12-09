@@ -8,7 +8,9 @@ function ScriptAssistant() {
 
   return (
     <ProjectLayout active="scriptAssistant" projectId={projectId} title="Trợ lý kịch bản">
-      {(project) => <ScriptAssistantWorkspace key={project.id} />}
+      {(project, { reloadProject }) => (
+        <ScriptAssistantWorkspace key={project.id} onProjectChange={reloadProject} project={project} />
+      )}
     </ProjectLayout>
   )
 }

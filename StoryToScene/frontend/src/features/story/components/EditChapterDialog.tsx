@@ -11,7 +11,7 @@ type EditChapterDialogProps = {
   otherChapters: StoryChapter[]
   onClose: () => void
   /** Trả về false nếu lưu thất bại. */
-  onSave: (chapter: StoryChapter) => boolean
+  onSave: (chapter: StoryChapter) => Promise<boolean> | boolean
 }
 
 /** Modal "Chỉnh sửa chương": sửa số chương, tập, tên và nội dung. Giữ nguyên ID chương. */
@@ -34,6 +34,7 @@ function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditC
   const [volume, setVolume] = useState(chapterVolume(chapter))
   const [title, setTitle] = useState(chapter.title)
   const [content, setContent] = useState(chapter.content)
+  const [saving, setSaving] = useState(false)
 
   const parsedNumber = Number(number)
   const numberError = !/^\d+$/.test(number.trim()) || parsedNumber < 1
@@ -42,19 +43,24 @@ function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditC
       ? `Đã có chương số ${parsedNumber}.`
       : null
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (numberError) return
-    onSave({
-      ...chapter,
-      id: chapter.id,
-      index: parsedNumber,
-      label: relabelChapter(chapter.label, parsedNumber),
-      volume: volume.trim() || DEFAULT_VOLUME,
-      title: title.trim(),
-      content: content.trim(),
-      wordCount: countWords(content),
-    })
+    if (numberError || saving) return
+    setSaving(true)
+    try {
+      await onSave({
+        ...chapter,
+        id: chapter.id,
+        index: parsedNumber,
+        label: relabelChapter(chapter.label, parsedNumber),
+        volume: volume.trim() || DEFAULT_VOLUME,
+        title: title.trim(),
+        content: content.trim(),
+        wordCount: countWords(content),
+      })
+    } finally {
+      setSaving(false)
+    }
   }
 
   const inputClass =
@@ -124,10 +130,10 @@ function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditC
         </button>
         <button
           className="min-h-10 rounded-lg bg-[#39b536] px-6 text-sm font-semibold text-white shadow-sm hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:opacity-50"
-          disabled={numberError !== null}
+          disabled={numberError !== null || saving}
           type="submit"
         >
-          Lưu thay đổi
+          {saving ? 'Đang lưu…' : 'Lưu thay đổi'}
         </button>
       </footer>
     </form>

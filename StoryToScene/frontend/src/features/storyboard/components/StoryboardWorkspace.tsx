@@ -2,9 +2,9 @@ import { useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
-import { tierById, type GenerationTierId } from '@/features/characters/data/generation-tiers'
+import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import { generationDeadline, loadCharacters } from '@/features/characters/lib/character-storage'
-import { consumeGeneration, loadSelectedTier, remainingToday, saveSelectedTier } from '@/features/characters/lib/generation-usage'
+import { consumeGeneration, generationTierLabel, loadSelectedTier, remainingToday, saveSelectedTier } from '@/features/characters/lib/generation-usage'
 import { useNow } from '@/features/characters/lib/use-now'
 import { scriptHeading, loadScripts, type Script } from '@/features/script/lib/script-storage'
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
@@ -222,7 +222,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       return
     }
 
-    const label = tierById(tier).label
+    const label = generationTierLabel(tier)
     // Ảnh lỗi đã trừ lượt ở lần trước → thử lại không tính lượt
     const retries = targets.filter((number) => frameStatus(shots.find((shot) => shot.number === number)!, startAt) === 'failed')
     const fresh = targets.filter((number) => !retries.includes(number))

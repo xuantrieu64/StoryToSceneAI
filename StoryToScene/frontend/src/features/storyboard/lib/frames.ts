@@ -9,7 +9,7 @@
  * Thất bại được mô phỏng ngẫu nhiên theo FAIL_RATE (đổi bằng localStorage để kiểm tra giao diện).
  * TODO(api): thay bằng job tạo ảnh ở backend.
  */
-import type { GenerationTierId } from '@/features/characters/data/generation-tiers'
+import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import { allShots, loadStoryboards, type Shot, type Storyboard } from './storyboard-storage'
 
 /** Thời gian mô phỏng tạo một ảnh. */

@@ -16,9 +16,9 @@ type ImportStoryDialogProps = {
   existingChapterCount: number
   onClose: () => void
   /** Bước 1 "Lưu & Tiếp tục": lưu bản gốc. Trả về false nếu lưu thất bại. */
-  onSaveSource: (source: string) => boolean
+  onSaveSource: (source: string) => Promise<boolean> | boolean
   /** Bước 2 "Lưu": lưu các chương đã chọn. Trả về false nếu lưu thất bại. */
-  onConfirm: (source: string, chapters: ParsedChapter[]) => boolean
+  onConfirm: (source: string, chapters: ParsedChapter[]) => Promise<boolean> | boolean
 }
 
 /** Giới hạn tổng số chữ của các chương được chọn trong một lần nhập. */
@@ -49,6 +49,7 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
   const [savedText, setSavedText] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const [reading, setReading] = useState(false)
+  const [saving, setSaving] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   /** Chương đã chọn ở Bước 2 (theo thứ tự `index`), gắn với bản gốc đã lưu tương ứng. */
@@ -94,20 +95,26 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
     void loadFile(event.dataTransfer.files[0])
   }
 
-  function saveAndContinue() {
-    if (!hasText) return
-    if (!onSaveSource(text)) {
-      toast.error('Không lưu được bản gốc', { description: 'Bộ nhớ trình duyệt có thể đã đầy. Hãy thử nội dung ngắn hơn.' })
-      return
+  async function saveAndContinue() {
+    if (!hasText || saving) return
+    setSaving(true)
+    try {
+      const ok = await onSaveSource(text)
+      if (!ok) return
+      setSavedText(text)
+      setStep(2)
+    } finally {
+      setSaving(false)
     }
-    setSavedText(text)
-    setStep(2)
   }
 
-  function confirmImport() {
-    if (savedText === null || selectedChapters.length === 0 || overLimit) return
-    if (!onConfirm(savedText, selectedChapters)) {
-      toast.error('Không lưu được các chương', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
+  async function confirmImport() {
+    if (savedText === null || selectedChapters.length === 0 || overLimit || saving) return
+    setSaving(true)
+    try {
+      await onConfirm(savedText, selectedChapters)
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -227,18 +234,19 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
             </button>
             <button
               className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#39b536] px-6 text-sm font-semibold text-white shadow-sm hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={!hasText || reading}
-              onClick={saveAndContinue}
+              disabled={!hasText || reading || saving}
+              onClick={() => void saveAndContinue()}
               type="button"
             >
-              Lưu &amp; Tiếp tục
+              {saving ? 'Đang lưu…' : 'Lưu & Tiếp tục'}
               <ChevronRight aria-hidden="true" className="size-4" />
             </button>
           </>
         ) : (
           <>
             <button
-              className="min-h-10 rounded-lg border border-[#d1d5db] bg-white px-5 text-sm font-semibold text-[#374151] hover:bg-gray-50"
+              className="min-h-10 rounded-lg border border-[#d1d5db] bg-white px-5 text-sm font-semibold text-[#374151] hover:bg-gray-50 disabled:opacity-50"
+              disabled={saving}
               onClick={() => setStep(1)}
               type="button"
             >
@@ -246,12 +254,12 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
             </button>
             <button
               className="min-h-10 rounded-lg bg-[#39b536] px-7 text-sm font-semibold text-white shadow-sm hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={selectedChapters.length === 0 || overLimit}
-              onClick={confirmImport}
+              disabled={selectedChapters.length === 0 || overLimit || saving}
+              onClick={() => void confirmImport()}
               title={selectedChapters.length === 0 ? 'Chọn ít nhất một chương' : overLimit ? 'Vượt quá giới hạn chữ' : undefined}
               type="button"
             >
-              Lưu
+              {saving ? 'Đang lưu…' : 'Lưu'}
             </button>
           </>
         )}

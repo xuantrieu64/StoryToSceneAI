@@ -6,6 +6,7 @@ import type {
     CreateVisualStylePayload,
     DeleteProjectResponse,
     Project,
+    ProjectDetailResponse,
     ProjectEnvelope,
     ProjectListEnvelope,
     ProjectListResponse,
@@ -75,7 +76,13 @@ export const projectService = {
         requireAccessToken();
         const { data } = await api.delete<DeleteProjectResponse>(`/projects/${encodeURIComponent(String(id))}`);
         return data;
-    }
+    },
+
+    async getProjectById(id: number | string): Promise<ProjectDetailResponse> {
+        const { data } = await api.get<ProjectDetailResponse>(`/projects/${encodeURIComponent(String(id))}`);
+        return data;
+    },
+
 }
 
 export async function createVisualStyle(
@@ -91,7 +98,6 @@ export async function createVisualStyle(
 
     return response.data
 }
-
 export async function createStorytellingStyle(payload: CreateStorytellingStylePayload) {
     const formData = new FormData()
 

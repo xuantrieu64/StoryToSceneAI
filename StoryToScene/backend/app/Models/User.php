@@ -38,10 +38,6 @@ class User extends Authenticatable
         'password_changed_at',
     ];
 
-    protected $attributes = [
-        'role' => self::ROLE_USER,
-    ];
-
     protected $hidden = [
         'password',
         'two_factor_recovery_codes',

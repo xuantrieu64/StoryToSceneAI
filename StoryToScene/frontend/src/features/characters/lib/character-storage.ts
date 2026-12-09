@@ -10,7 +10,7 @@
  *  TODO(api): thay bằng API nhân vật + tạo ảnh khi backend sẵn sàng.
  * ============================================================================
  */
-import type { GenerationTierId } from '../data/generation-tiers'
+import type { GenerationTierId } from '../types/generation-tier'
 
 export type EntityKind = 'character' | 'location' | 'prop'
 

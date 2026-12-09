@@ -27,11 +27,14 @@ export type Project = {
   project_type: ProjectType
   title: string
   genre: string
-  visual_style?: ProjectCatalogItem | null
-  storytelling_style?: ProjectCatalogItem | null
+  visual_style?: VisualStyle | null
+  storytelling_style?: StorytellingStyle | null
   target_language: ProjectLanguage
   aspect_ratio: AspectRatio
   summary: string | null
+  word_count?: number
+  chapter_count?: number
+  script_count?: number
   status: string
   context?: ProjectContext | null
   created_at: string | null
@@ -62,6 +65,11 @@ export type ProjectListResponse = {
 
 export type ProjectResponse = {
   project: Project
+}
+
+export interface ProjectDetailResponse {
+  project: Project
+  message: string
 }
 
 export type DeleteProjectResponse = {
