@@ -5,6 +5,7 @@ import { siteLinks } from '@/config/site-links'
 import { useNavigate } from 'react-router-dom'
 import { ShieldCheck } from 'lucide-react'
 import { useAuth } from '@/auth/useAuth'
+import { getLatestAiChatQuota, subscribeAiChatQuota } from '@/lib/ai-quota-store'
 import { paths } from '@/routes/paths'
 import { LogoMark } from '@/features/home/components/shared/Logo'
 import { LanguageToggle } from '@/features/home/components/LanguageToggle'
@@ -154,22 +155,20 @@ function OpenProjectSection({ rail, project }: { rail: boolean; project: OpenPro
       </div>
 
       {project.items.map((item) => {
-        const className = `${rail ? RAIL_ITEM : 'flex min-h-9 w-full items-center gap-2.5 rounded-lg px-[14px] py-2 text-left text-[13.5px]'} transition-colors ${
-          item.active
+        const className = `${rail ? RAIL_ITEM : 'flex min-h-9 w-full items-center gap-2.5 rounded-lg px-[14px] py-2 text-left text-[13.5px]'} transition-colors ${item.active
             ? 'bg-[#eaf7e9] font-semibold text-[#39b536]'
             : item.href
               ? 'text-[#4b5563] hover:bg-gray-50'
               : 'cursor-default text-[#6b7280]'
-        }`
+          }`
         const content = (
           <>
             {item.number === undefined ? (
               <OverviewIcon />
             ) : (
               <span
-                className={`grid size-5 shrink-0 place-items-center rounded-md text-[11px] font-semibold ${
-                  item.active ? 'bg-[#39b536] text-white' : 'bg-[#f3f4f6] text-[#6b7280]'
-                }`}
+                className={`grid size-5 shrink-0 place-items-center rounded-md text-[11px] font-semibold ${item.active ? 'bg-[#39b536] text-white' : 'bg-[#f3f4f6] text-[#6b7280]'
+                  }`}
               >
                 {item.number}
               </span>
@@ -220,6 +219,17 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
   const [resizing, setResizing] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const [logoutError, setLogoutError] = useState(false)
+  const [liveAiQuota, setLiveAiQuota] = useState(getLatestAiChatQuota)
+
+  useEffect(() => {
+    return subscribeAiChatQuota((next) => setLiveAiQuota(next))
+  }, [])
+
+  const aiQuota = liveAiQuota ?? user?.ai_quota ?? null
+  const planName = aiQuota?.plan_name ?? 'Miễn phí'
+  const usedAiChats = aiQuota?.used_ai_chats ?? 0
+  const dailyAiLimit = aiQuota?.daily_ai_chats_limit ?? 10
+  const remainingAiChats = aiQuota?.remaining_ai_chats ?? Math.max(0, dailyAiLimit - usedAiChats)
   const accountMenuRef = useRef<HTMLDivElement>(null)
   const accountButtonRef = useRef<HTMLButtonElement>(null)
   const drag = useRef<{ startX: number; startWidth: number; width: number; collapsed: boolean } | null>(null)
@@ -309,9 +319,8 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
 
   return (
     <aside
-      className={`relative flex min-h-screen shrink-0 flex-col justify-between border-r border-[rgba(229,231,235,0.8)] bg-white max-[760px]:w-[68px] ${
-        resizing ? '' : 'transition-[width] duration-200 ease-out'
-      } ${collapsed ? 'w-[76px]' : 'w-(--sidebar-width) min-[760px]:max-w-[max(200px,30vw)]'}`}
+      className={`relative flex min-h-screen shrink-0 flex-col justify-between border-r border-[rgba(229,231,235,0.8)] bg-white max-[760px]:w-[68px] ${resizing ? '' : 'transition-[width] duration-200 ease-out'
+        } ${collapsed ? 'w-[76px]' : 'w-(--sidebar-width) min-[760px]:max-w-[max(200px,30vw)]'}`}
       style={{ '--sidebar-width': `${width}px` } as CSSProperties}
     >
       {/* Thanh phân chia: kéo trái/phải để đổi chiều rộng, nhấp đúp để về mặc định. Ẩn trên màn hình nhỏ. */}
@@ -334,9 +343,8 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
         title="Kéo để đổi chiều rộng · Nhấp đúp để về mặc định"
       >
         <span
-          className={`absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors duration-150 group-hover:bg-[#39b536]/50 group-focus-visible:bg-[#39b536] ${
-            resizing ? 'bg-[#39b536]' : 'bg-transparent'
-          }`}
+          className={`absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors duration-150 group-hover:bg-[#39b536]/50 group-focus-visible:bg-[#39b536] ${resizing ? 'bg-[#39b536]' : 'bg-transparent'
+            }`}
         />
       </div>
 
@@ -350,9 +358,8 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
         <button
           aria-expanded={!collapsed}
           aria-label={toggleLabel}
-          className={`absolute -right-3 z-30 grid size-6 place-items-center rounded-full border border-[#e5e7eb] bg-white text-[#9ca3af] shadow-[0_1px_3px_rgba(16,24,40,0.08)] transition-[color,border-color,top] duration-200 hover:border-[#b9e3b6] hover:text-[#39b536] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] ${
-            rail ? 'top-7' : 'top-5'
-          }`}
+          className={`absolute -right-3 z-30 grid size-6 place-items-center rounded-full border border-[#e5e7eb] bg-white text-[#9ca3af] shadow-[0_1px_3px_rgba(16,24,40,0.08)] transition-[color,border-color,top] duration-200 hover:border-[#b9e3b6] hover:text-[#39b536] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] ${rail ? 'top-7' : 'top-5'
+            }`}
           onClick={() => setCollapsed((value) => !value)}
           title={toggleLabel}
           type="button"
@@ -386,7 +393,6 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
         <nav aria-label="Điều hướng chính" className={rail ? RAIL_COLUMN : 'grid gap-1'}>
           <NavigationItem active={activeItem === 'projects'} icon="folder" label="Dự án của tôi" rail={rail} to={siteLinks.studio} />
           <NavigationItem active={activeItem === 'tasks'} icon="list" label="Danh sách việc" rail={rail} />
-          <NavigationItem active={activeItem === 'security'} icon="shield" label="Bảo mật tài khoản" rail={rail} to={paths.accountSecurity} />
         </nav>
 
         {openProject && <OpenProjectSection project={openProject} rail={rail} />}
@@ -411,13 +417,17 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
         {!rail && (
           <div className="mt-2 rounded-xl border border-[#b9e3b6] bg-[#f3faf2] p-3">
             <div className="flex items-center justify-between text-xs leading-4 text-[#111827]">
-              <span>Gói Miễn phí</span>
+              <span>Gói {planName}</span>
               <Link className="font-bold text-[#39b536] hover:underline" to={siteLinks.upgrade ?? '/upgrade'}>
                 Nâng gói
               </Link>
             </div>
             <p className="mb-0 mt-0.5 text-[11px] leading-5 text-[#6b7280]">
-              Hôm nay <span className="text-[#39b536]">0/10</span> lượt AI
+              Hôm nay{' '}
+              <span className={remainingAiChats > 0 ? 'font-semibold text-[#39b536]' : 'font-semibold text-[#dc2626]'}>
+                {usedAiChats}/{dailyAiLimit}
+              </span>{' '}
+              lượt AI
             </p>
           </div>
         )}
@@ -453,9 +463,8 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
           {accountMenuOpen && (
             <section
               aria-label="Thông tin tài khoản"
-              className={`absolute bottom-full z-50 mb-2 max-h-[min(70vh,28rem)] overflow-y-auto rounded-xl border border-[#e5e7eb] bg-white p-2 shadow-[0_12px_32px_rgba(16,24,40,0.16)] ${
-                rail ? 'left-0 w-[min(230px,calc(100vw-5rem))]' : 'left-0 w-[min(230px,calc(100vw-1rem))]'
-              }`}
+              className={`absolute bottom-full z-50 mb-2 max-h-[min(70vh,28rem)] overflow-y-auto rounded-xl border border-[#e5e7eb] bg-white p-2 shadow-[0_12px_32px_rgba(16,24,40,0.16)] ${rail ? 'left-0 w-[min(230px,calc(100vw-5rem))]' : 'left-0 w-[min(230px,calc(100vw-1rem))]'
+                }`}
               role="dialog"
             >
               <nav aria-label="Tùy chọn tài khoản" className="grid gap-1 py-2">

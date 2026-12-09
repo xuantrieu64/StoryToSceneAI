@@ -87,4 +87,45 @@ class CloudinaryService
                 'resource_type' => 'image',
             ]);
     }
+
+    /**
+     * Upload audio file (mp3/wav) to Cloudinary.
+     * Cloudinary stores audio under resource_type = 'video'.
+     */
+    public function uploadAudio(
+        string $filePath,
+        string $folder = 'storytoscene/audios'
+    ): array {
+        if ($this->cloudinary === null) {
+            throw new \RuntimeException('Cloudinary chưa được cấu hình.');
+        }
+
+        $result = $this->cloudinary
+            ->uploadApi()
+            ->upload($filePath, [
+                'folder' => $folder,
+                'resource_type' => 'video',
+            ]);
+
+        return [
+            'url' => $result['secure_url'],
+            'public_id' => $result['public_id'],
+        ];
+    }
+
+    /**
+     * Delete audio from Cloudinary.
+     */
+    public function deleteAudio(string $publicId): void
+    {
+        if ($this->cloudinary === null || trim($publicId) === '') {
+            return;
+        }
+
+        $this->cloudinary
+            ->uploadApi()
+            ->destroy($publicId, [
+                'resource_type' => 'video',
+            ]);
+    }
 }

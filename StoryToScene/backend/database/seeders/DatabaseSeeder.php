@@ -16,6 +16,7 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([
             PlanSeeder::class,
+            TtsVoiceSeeder::class,
         ]);
 
         $this->call(BlogSeeder::class);

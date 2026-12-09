@@ -28,6 +28,7 @@ class UserResource extends JsonResource
                     ? null
                     : new CreditWalletResource($this->creditWallet),
             ),
+            'ai_quota' => app(\App\Services\Ai\AiQuotaService::class)->formatQuotaSummary($this->resource),
             'last_login_at' => $this->last_login_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];

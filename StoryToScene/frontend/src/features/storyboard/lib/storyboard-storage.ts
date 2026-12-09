@@ -37,8 +37,15 @@ export type ShotFrameRender = {
   fails?: boolean
 }
 
-/** Giọng đọc (mô phỏng) của một câu – trạng thái suy ra theo thời gian như khung hình. */
+/** Giọng đọc của một câu (từ backend ShotAudio hoặc mô phỏng). */
 export type VoiceRender = {
+  id?: string
+  audioUrl?: string
+  ttsVoiceId?: number
+  speedRate?: 'slow' | 'normal' | 'fast'
+  sourceTextHash?: string
+  charCount?: number
+  durationSeconds?: number
   startedAt: number
   durationMs: number
   /** Băm (lời + giọng + tốc độ) lúc đọc; khác hiện tại = cần đọc lại. */

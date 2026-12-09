@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { isApiError } from '@/lib/api'
+import { publishAiChatQuota } from '@/lib/ai-quota-store'
 import { characterService, type ImageQuotaSummary } from '@/services/characterService'
-import { mapApiStoryboardToFrontend, storyboardService } from '@/services/storyboardService'
+import { mapApiStoryboardToFrontend, storyboardService, type VoiceWorkspaceData } from '@/services/storyboardService'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import { generationDeadline, loadCharacters } from '@/features/characters/lib/character-storage'
 import { generationTierLabel, loadSelectedTier, saveSelectedTier } from '@/features/characters/lib/generation-usage'
@@ -31,8 +32,8 @@ import {
   VIDEO_DAILY_LIMIT,
   videoModelById,
 } from '../lib/clips'
-import { consumeVoiceChars, linesToRead, queueVoices, remainingVoiceChars, VOICE_DAILY_CHAR_LIMIT, voiceDeadline, voiceLines, voiceStats, voiceStatus, type VoiceLine } from '../lib/voice'
-import { loadVoiceSettings } from '../lib/voice-settings'
+import { linesToRead, voiceDeadline, voiceLines, type VoiceLine } from '../lib/voice'
+import { loadVoiceSettings, type VoiceSpeed } from '../lib/voice-settings'
 import { remainingStoryboardRuns } from '../lib/storyboard-usage'
 import { useChatSplit } from '../lib/use-chat-split'
 import { cn } from '@/lib/utils'
@@ -72,6 +73,9 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const [backendRemainingChats, setBackendRemainingChats] = useState<number | null>(null)
   const [imageQuota, setImageQuota] = useState<ImageQuotaSummary | null>(null)
   const [generatingFrames, setGeneratingFrames] = useState(false)
+  const [voiceWorkspace, setVoiceWorkspace] = useState<VoiceWorkspaceData | null>(null)
+  const [generatingVoices, setGeneratingVoices] = useState(false)
+  const [generatingVoiceShots, setGeneratingVoiceShots] = useState<number[]>([])
   const { containerRef: splitRef, width: chatWidth, resizing: chatResizing, handleProps: splitHandleProps } = useChatSplit(RESERVED_WIDTH)
   /** Tăng sau mỗi lần lưu để đọc lại bảng phân cảnh từ bộ nhớ. */
   const [, setVersion] = useState(0)
@@ -83,6 +87,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       .then((data) => {
         if (cancelled) return
         setBackendRemainingChats(data.quota.remaining_ai_chats)
+        publishAiChatQuota(data.quota)
         const existingBoards = loadStoryboards(projectId)
         const existingScripts = loadScripts(projectId)
         const existingScriptsById = new Map(existingScripts.map((s) => [s.id, s]))
@@ -136,6 +141,14 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       .catch(() => {
         // Bỏ qua nếu chưa có quota từ backend
       })
+    storyboardService
+      .getVoiceWorkspace(projectId)
+      .then((data) => {
+        if (!cancelled) setVoiceWorkspace(data)
+      })
+      .catch(() => {
+        // Bỏ qua nếu chưa tải được voice workspace
+      })
     return () => {
       cancelled = true
     }
@@ -176,6 +189,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       const board = mapApiStoryboardToFrontend(res.storyboard, existing?.aspectRatio ?? '16:9', existing)
       saveStoryboard(projectId, board)
       setBackendRemainingChats(res.quota.remaining_ai_chats)
+      publishAiChatQuota(res.quota)
       persistChange()
       say(
         `Xong bảng phân cảnh ${scriptHeading(script)}: ${board.scenes.length} cảnh, ${allShots(board).length} cú máy, khoảng ${formatDuration(totalDuration(board))}. Muốn sửa cú máy nào thì nhắn Trợ lý đạo diễn; muốn có hình thì sang Khung hình.`,
@@ -309,77 +323,88 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
   /* --------------------------------- Lồng tiếng (mục 7) --------------------------------- */
 
-  function readVoices(script: Script | undefined, lines: VoiceLine[]) {
+  async function updateVoiceSetting(payload: {
+    speaker_type: 'narrator' | 'character'
+    asset_id?: string | null
+    speaker_name?: string | null
+    tts_voice_id: number
+    speed_rate: VoiceSpeed
+  }) {
+    try {
+      const updated = await storyboardService.updateVoiceSetting(projectId, payload)
+      setVoiceWorkspace(updated)
+      persistChange()
+      toast.success('Đã lưu thiết lập giọng đọc')
+    } catch (error) {
+      const msg = isApiError(error) ? error.message : 'Không lưu được thiết lập giọng đọc'
+      toast.error(msg)
+    }
+  }
+
+  async function readVoices(script: Script | undefined, lines: VoiceLine[]) {
     if (!script) return
     const board = loadStoryboards(projectId)[script.id]
     if (!board) {
       say(`${scriptHeading(script)} chưa có bảng phân cảnh nên chưa có câu thoại để lồng tiếng. Lập bảng phân cảnh trước nhé.`)
       return
     }
-    const startAt = Date.now()
-    const settings = loadVoiceSettings(projectId)
-    // Đọc theo dữ liệu mới nhất; bỏ các câu đang đọc / đã đổi
-    const current = new Map(voiceLines(board).map((line) => [line.id, line]))
-    const targets = lines.map((line) => current.get(line.id)).filter((line): line is VoiceLine => {
-      if (!line) return false
-      const status = voiceStatus(line, settings, startAt)
-      return status !== 'queued' && status !== 'generating'
-    })
-    if (targets.length === 0) {
-      toast.info('Các câu này đang được đọc')
+    if (generatingVoices) {
+      toast.info('Đang lồng tiếng bằng ElevenLabs…')
       return
     }
-    // Trừ ký tự theo thứ tự câu, dừng khi hết hạn mức hôm nay
-    const batch: VoiceLine[] = []
-    let remaining = remainingVoiceChars()
-    for (const line of targets) {
-      if (line.chars > remaining) break
-      batch.push(line)
-      remaining -= line.chars
-    }
-    const chars = batch.reduce((sum, line) => sum + line.chars, 0)
-    if (batch.length === 0 || !consumeVoiceChars(chars)) {
-      say(`Hôm nay không còn đủ ký tự lồng tiếng (còn ${remainingVoiceChars().toLocaleString('vi-VN')}/${VOICE_DAILY_CHAR_LIMIT.toLocaleString('vi-VN')}). Quay lại vào ngày mai hoặc nâng gói.`, 'error')
-      toast.error('Hết ký tự lồng tiếng hôm nay')
+
+    const shotNumbers = [...new Set(lines.map((line) => line.shot.number))]
+    if (shotNumbers.length === 0) {
+      toast.info('Không có câu thoại nào cần đọc')
       return
     }
-    const queued = queueVoices(board, batch, settings, startAt)
-    if (!saveStoryboard(projectId, queued)) {
-      toast.error('Không lưu được yêu cầu lồng tiếng', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
-      return
-    }
-    persistChange()
-    const seconds = Math.ceil((voiceDeadline(queued) - startAt) / 1000)
-    const shortage = batch.length < targets.length ? ` Chỉ đủ ký tự cho ${batch.length}/${targets.length} câu.` : ''
+
+    setGeneratingVoices(true)
+    setGeneratingVoiceShots(shotNumbers)
+    const totalChars = lines.reduce((sum, line) => sum + line.chars, 0)
     say(
-      batch.length === 1
-        ? `Mình đang đọc câu của ${batch[0].speaker} ở cú máy ${batch[0].shot.number} (${chars} ký tự), khoảng ${seconds} giây.${shortage}`
-        : `Mình đang lồng tiếng ${batch.length} câu cho ${scriptHeading(script)} (${chars.toLocaleString('vi-VN')} ký tự), khoảng ${seconds} giây.${shortage}`,
+      shotNumbers.length === 1
+        ? `Đang tạo giọng đọc ElevenLabs cho cú máy ${shotNumbers[0]} (${totalChars.toLocaleString('vi-VN')} ký tự)…`
+        : `Đang lồng tiếng ${lines.length} câu (${totalChars.toLocaleString('vi-VN')} ký tự) bằng ElevenLabs cho ${scriptHeading(script)}…`,
     )
 
-    // Báo xong khi câu cuối của bảng đọc xong (bỏ qua nếu có lượt mới nối tiếp hoặc bảng đã bị lập lại)
-    const batchShotIds = new Set(batch.map((line) => line.shot.id))
-    later(() => {
-      const latest = loadStoryboards(projectId)[script.id]
-      if (!latest || !allShots(latest).some((shot) => batchShotIds.has(shot.id))) return
-      const stats = voiceStats(latest, loadVoiceSettings(projectId))
-      if (stats.pending > 0) return
+    try {
+      const res = await storyboardService.generateVoices(projectId, script.id, shotNumbers)
+      const updatedBoard = mapApiStoryboardToFrontend(res.storyboard, board.aspectRatio, board)
+      saveStoryboard(projectId, updatedBoard)
+      setVoiceWorkspace((prev) => (prev ? { ...prev, quota: res.quota } : prev))
       persistChange()
-      say(`Xong lồng tiếng ${scriptHeading(script)}: ${stats.ready}/${stats.total} câu đã có giọng. Muốn đổi giọng thì chỉnh ở “Giọng nhân vật”, các câu của nhân vật đó sẽ được đánh dấu cần đọc lại.`)
-      toast.success('Đã lồng tiếng xong')
-    }, voiceDeadline(queued) - startAt + 150)
+      const createdCount = res.audios.length
+      const skippedNote =
+        res.skipped_due_to_quota > 0
+          ? ` (${res.skipped_due_to_quota} câu bỏ qua do không đủ ký tự trong chu kỳ)`
+          : ''
+      say(`Đã tạo xong ${createdCount} đoạn giọng đọc cho ${scriptHeading(script)} và lưu lên Cloudinary.${skippedNote}`)
+      toast.success(`Đã tạo ${createdCount} đoạn giọng đọc`)
+    } catch (error) {
+      const msg = isApiError(error) ? error.message : 'Không thể tạo giọng đọc bằng ElevenLabs.'
+      say(msg, 'error')
+      toast.error(msg)
+    } finally {
+      setGeneratingVoices(false)
+      setGeneratingVoiceShots([])
+    }
   }
 
   /** Sửa lời đọc → ghi vào cú máy (thoại / lời dẫn) của bảng phân cảnh; giọng cũ tự thành "cần đọc lại". */
   function saveLineText(line: VoiceLine, text: string) {
     if (!episode) return false
     const board = loadStoryboards(projectId)[episode.id]
-    const updated = board ? updateShot(board, line.shot.number, line.kind === 'dialogue' ? { dialogue: text } : { narration: text }) : null
+    const patch = line.kind === 'dialogue' ? { dialogue: text } : { narration: text }
+    const updated = board ? updateShot(board, line.shot.number, patch) : null
     if (!updated || !saveStoryboard(projectId, updated)) {
       toast.error('Không lưu được lời đọc')
       return false
     }
     persistChange()
+    void storyboardService.updateShot(projectId, episode.id, line.shot.number, patch).catch((error) => {
+      if (isApiError(error)) toast.error(error.message)
+    })
     toast.success(`Đã sửa lời ở cú máy ${line.shot.number}`, line.shot.voice?.[line.kind] ? { description: 'Giọng cũ cần đọc lại.' } : undefined)
     return true
   }
@@ -663,7 +688,14 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
             onStartExport: (settings) => startExportFor(episode, settings),
             onVideoSettingsChange: saveVideoSettings,
           }}
-          voice={{ onRead: (lines) => readVoices(episode, lines), onSaveLineText: saveLineText, onSettingsChanged: persistChange }}
+          voice={{
+            workspace: voiceWorkspace,
+            generating: generatingVoices,
+            generatingShotNumbers: generatingVoiceShots,
+            onRead: (lines) => void readVoices(episode, lines),
+            onSaveLineText: saveLineText,
+            onUpdateSetting: updateVoiceSetting,
+          }}
           scripts={scripts}
           status={status}
           storyboard={storyboard}

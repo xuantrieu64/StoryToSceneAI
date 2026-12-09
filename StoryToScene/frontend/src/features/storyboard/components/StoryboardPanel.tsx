@@ -21,9 +21,11 @@ import { scriptHeading, type Script } from '@/features/script/lib/script-storage
 import { cn } from '@/lib/utils'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import type { ImageQuotaSummary } from '@/services/characterService'
+import type { VoiceWorkspaceData } from '@/services/storyboardService'
 import { defaultExportSettings } from '../lib/clips'
 import { downloadStoryboardExcel } from '../lib/export-storyboard'
 import type { VoiceLine } from '../lib/voice'
+import type { VoiceSpeed } from '../lib/voice-settings'
 import { allShots, formatDuration, sceneTitle, totalDuration, type ExportSettings, type ShotPatch, type Storyboard, type VideoSettings } from '../lib/storyboard-storage'
 import { STORYBOARD_DAILY_LIMIT } from '../lib/storyboard-usage'
 import { ShotEditorDialog } from './ShotEditorDialog'
@@ -74,9 +76,18 @@ type StoryboardPanelProps = {
     onVideoSettingsChange: (settings: VideoSettings) => void
   }
   voice: {
+    workspace: VoiceWorkspaceData | null
+    generating: boolean
+    generatingShotNumbers: number[]
     onRead: (lines: VoiceLine[]) => void
     onSaveLineText: (line: VoiceLine, text: string) => boolean
-    onSettingsChanged: () => void
+    onUpdateSetting: (payload: {
+      speaker_type: 'narrator' | 'character'
+      asset_id?: string | null
+      speaker_name?: string | null
+      tts_voice_id: number
+      speed_rate: VoiceSpeed
+    }) => Promise<void>
   }
 }
 
@@ -281,12 +292,15 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
             )}
             {tab === 'voice' && (
               <VoiceWorkspace
+                generating={voice.generating}
+                generatingShotNumbers={voice.generatingShotNumbers}
                 now={frames.now}
                 onRead={voice.onRead}
                 onSaveLineText={voice.onSaveLineText}
-                onSettingsChanged={voice.onSettingsChanged}
+                onUpdateSetting={voice.onUpdateSetting}
                 projectId={props.projectId}
                 storyboard={storyboard}
+                voiceWorkspace={voice.workspace}
               />
             )}
             {tab === 'video' && episode && (

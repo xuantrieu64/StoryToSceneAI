@@ -52,4 +52,9 @@ return [
         'image_model' => env('CLOUDFLARE_IMAGE_MODEL'),
     ],
 
+    'elevenlabs' => [
+        'api_key' => env('ELEVENLABS_API_KEY'),
+        'tts_model' => env('ELEVENLABS_TTS_MODEL'),
+        'output_format' => env('ELEVENLABS_OUTPUT_FORMAT'),
+    ],
 ];

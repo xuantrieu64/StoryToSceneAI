@@ -38,6 +38,7 @@ class StoryboardService
                 'storyboard.shots.scene',
                 'storyboard.shots.assets',
                 'storyboard.shots.activeImageVariant',
+                'storyboard.shots.activeAudio.voice',
             ])
             ->orderBy('episode_number')
             ->get();
@@ -73,6 +74,7 @@ class StoryboardService
                 'shots.scene',
                 'shots.assets',
                 'shots.activeImageVariant',
+            'shots.activeAudio.voice',
             ])
             ->first();
     }
@@ -248,6 +250,7 @@ class StoryboardService
             'shots.scene',
             'shots.assets',
             'shots.activeImageVariant',
+            'shots.activeAudio.voice',
         ]);
 
         return [
@@ -320,6 +323,7 @@ class StoryboardService
             'shots.scene',
             'shots.assets',
             'shots.activeImageVariant',
+            'shots.activeAudio.voice',
         ]);
     }
 

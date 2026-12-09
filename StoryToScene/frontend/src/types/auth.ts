@@ -6,6 +6,14 @@ export type CreditWallet = {
   updated_at: string | null
 }
 
+export type AiChatQuota = {
+  plan_code: string
+  plan_name: string
+  daily_ai_chats_limit: number
+  used_ai_chats: number
+  remaining_ai_chats: number
+}
+
 export type User = {
   id: number
   name: string
@@ -15,6 +23,7 @@ export type User = {
   two_factor_enabled: boolean
   two_factor_recovery_codes_remaining: number
   wallet?: CreditWallet | null
+  ai_quota?: AiChatQuota | null
   last_login_at: string | null
   created_at: string | null
 }

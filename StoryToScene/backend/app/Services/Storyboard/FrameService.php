@@ -124,6 +124,7 @@ class FrameService
             'shots.scene',
             'shots.assets',
             'shots.activeImageVariant',
+            'shots.activeAudio.voice',
         ]);
 
         return [
@@ -167,6 +168,7 @@ class FrameService
             'shots.scene',
             'shots.assets',
             'shots.activeImageVariant',
+            'shots.activeAudio.voice',
         ]);
     }
 

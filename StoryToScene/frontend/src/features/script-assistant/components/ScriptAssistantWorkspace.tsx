@@ -5,6 +5,7 @@ import { patchProject } from '@/features/Dashboard/lib/project-storage'
 import type { Project } from '@/features/Dashboard/types/project'
 import { saveScripts, type Script } from '@/features/script/lib/script-storage'
 import { isApiError } from '@/lib/api'
+import { publishAiChatQuota } from '@/lib/ai-quota-store'
 import {
   scriptAssistantService,
   type AdaptationStrategy,
@@ -51,6 +52,10 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
   const [savingOutput, setSavingOutput] = useState(false)
   const [connecting, setConnecting] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    publishAiChatQuota(state?.quota)
+  }, [state?.quota])
 
   useEffect(() => {
     let cancelled = false
@@ -173,8 +178,6 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
     }
   }
 
-  const quota = state?.quota
-
   return (
     <div className="flex h-[calc(100vh-152px)] min-h-[560px] rounded-xl border border-[#eceef1] bg-white max-[900px]:h-auto max-[900px]:flex-col">
       <section
@@ -186,15 +189,6 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
             <Sparkles aria-hidden="true" className="size-3.5 text-[#39b536]" />
             Gemini Trợ lý kịch bản
           </span>
-          {quota && (
-            <span
-              className={`rounded-full px-2.5 py-0.5 font-semibold ${
-                quota.remaining_ai_chats > 0 ? 'bg-[#eaf7e9] text-[#198c22]' : 'bg-red-50 text-red-600'
-              }`}
-            >
-              Lượt AI Chat: {quota.remaining_ai_chats}/{quota.daily_ai_chats_limit} hôm nay
-            </span>
-          )}
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1" ref={scrollRef}>

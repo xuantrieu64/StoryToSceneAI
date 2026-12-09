@@ -10,6 +10,8 @@ class ShotAudio extends Model
 {
     use HasFactory;
 
+    protected $table = 'shot_audios';
+
     public const UPDATED_AT = null;
 
     protected $fillable = [

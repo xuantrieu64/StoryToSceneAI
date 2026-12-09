@@ -14,6 +14,7 @@ use App\Http\Controllers\Project\ScriptAssistantController;
 use App\Http\Controllers\Project\ScriptController;
 use App\Http\Controllers\Project\StoryController;
 use App\Http\Controllers\Project\StoryboardController;
+use App\Http\Controllers\Project\VoiceController;
 use App\Http\Controllers\StorytellingStyleController;
 use App\Http\Controllers\VisualStyleController;
 use Illuminate\Support\Facades\Cache;
@@ -104,6 +105,10 @@ Route::prefix('v1')->group(function () {
 
         Route::post('/{project}/episodes/{episode}/frames/generate', [FrameController::class, 'generate']);
         Route::post('/{project}/episodes/{episode}/shots/{shotNumber}/frames/select', [FrameController::class, 'selectVariant']);
+
+        Route::get('/{project}/voice/workspace', [VoiceController::class, 'workspace']);
+        Route::put('/{project}/voice/settings', [VoiceController::class, 'updateSetting']);
+        Route::post('/{project}/episodes/{episode}/voice/generate', [VoiceController::class, 'generate']);
     });
 
     Route::post('/visual-styles', [VisualStyleController::class, 'store']);

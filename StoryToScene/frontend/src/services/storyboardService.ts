@@ -37,6 +37,59 @@ export type ApiShotImageVariant = {
   created_at: string | null
 }
 
+export type ApiTtsVoice = {
+  id: number
+  provider_voice_id: string
+  label: string
+  gender: 'female' | 'male' | 'neutral' | string | null
+  language: string
+  preview_url: string | null
+  sort_order: number
+  is_active: boolean
+}
+
+export type ApiShotAudio = {
+  id: string
+  shot_id: string
+  audio_url: string
+  cloudinary_public_id: string
+  tts_voice_id: number
+  speed_rate: 'slow' | 'normal' | 'fast'
+  source_text_hash: string
+  char_count: number
+  audio_duration_seconds: number
+  ai_job_id: string | null
+  voice?: ApiTtsVoice | null
+  created_at: string | null
+}
+
+export type VoiceQuotaSummary = {
+  plan_code: string
+  plan_name: string
+  voice_chars_per_cycle: number
+  used_voice_chars: number
+  remaining_voice_chars: number
+  cycle_start_date: string | null
+  cycle_end_date: string | null
+}
+
+export type VoiceWorkspaceData = {
+  voices: ApiTtsVoice[]
+  target_language: string
+  narrator: {
+    tts_voice_id: number | null
+    voice_speed: 'slow' | 'normal' | 'fast'
+  }
+  characters: Array<{
+    asset_id: string
+    name: string
+    tts_voice_id: number | null
+    voice_speed: 'slow' | 'normal' | 'fast'
+  }>
+  quota: VoiceQuotaSummary
+  elevenlabs_configured: boolean
+}
+
 export type ApiShot = {
   id: string
   storyboard_id: string
@@ -58,6 +111,7 @@ export type ApiShot = {
   active_video_variant_id: string | null
   active_audio_id: string | null
   active_image_variant?: ApiShotImageVariant | null
+  active_audio?: ApiShotAudio | null
   scene?: ApiShotScene
   assets?: ApiShotAsset[]
 }
@@ -167,7 +221,27 @@ export function mapApiStoryboardToFrontend(
           ? { image: prev.image }
           : {}),
       ...(prev?.frame ? { frame: prev.frame } : {}),
-      ...(prev?.voice ? { voice: prev.voice } : {}),
+      ...(apiShot.active_audio
+        ? {
+            voice: {
+              [apiShot.dialogue_kind === 'narration' ? 'narration' : 'dialogue']: {
+                id: apiShot.active_audio.id,
+                audioUrl: apiShot.active_audio.audio_url,
+                ttsVoiceId: apiShot.active_audio.tts_voice_id,
+                speedRate: apiShot.active_audio.speed_rate,
+                sourceTextHash: apiShot.active_audio.source_text_hash,
+                charCount: apiShot.active_audio.char_count,
+                durationSeconds: apiShot.active_audio.audio_duration_seconds,
+                startedAt: 0,
+                durationMs: 0,
+                key: apiShot.active_audio.source_text_hash,
+                chars: apiShot.active_audio.char_count,
+              },
+            },
+          }
+        : prev?.voice
+          ? { voice: prev.voice }
+          : {}),
       ...(prev?.clip ? { clip: prev.clip } : {}),
       ...(prev?.transition ? { transition: prev.transition } : {}),
     }
@@ -287,6 +361,56 @@ export const storyboardService = {
     }>(
       `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/frames/generate`,
       { shot_numbers: shotNumbers, tier },
+      { timeout: 180_000 },
+    )
+    return data.data
+  },
+
+  async getVoiceWorkspace(projectId: string | number): Promise<VoiceWorkspaceData> {
+    const { data } = await api.get<{ data: VoiceWorkspaceData }>(
+      `/projects/${encodeURIComponent(String(projectId))}/voice/workspace`,
+    )
+    return data.data
+  },
+
+  async updateVoiceSetting(
+    projectId: string | number,
+    payload: {
+      speaker_type: 'narrator' | 'character'
+      asset_id?: string | number | null
+      speaker_name?: string | null
+      tts_voice_id: number
+      speed_rate: 'slow' | 'normal' | 'fast'
+    },
+  ): Promise<VoiceWorkspaceData> {
+    const { data } = await api.put<{ message: string; data: VoiceWorkspaceData }>(
+      `/projects/${encodeURIComponent(String(projectId))}/voice/settings`,
+      payload,
+    )
+    return data.data
+  },
+
+  async generateVoices(
+    projectId: string | number,
+    episodeId: string | number,
+    shotNumbers: number[] = [],
+  ): Promise<{
+    storyboard: ApiStoryboard
+    audios: ApiShotAudio[]
+    quota: VoiceQuotaSummary
+    skipped_due_to_quota: number
+  }> {
+    const { data } = await api.post<{
+      message: string
+      data: {
+        storyboard: ApiStoryboard
+        audios: ApiShotAudio[]
+        quota: VoiceQuotaSummary
+        skipped_due_to_quota: number
+      }
+    }>(
+      `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/voice/generate`,
+      { shot_numbers: shotNumbers },
       { timeout: 180_000 },
     )
     return data.data
