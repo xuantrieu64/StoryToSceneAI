@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Check, Clock, ImagePlus, LoaderCircle, PencilLine, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
-import { tierById, type GenerationTierId } from '@/features/characters/data/generation-tiers'
+import type { GenerationTierId } from '@/features/characters/types/generation-tier'
+import { generationTierLabel, generationTierLimit } from '@/features/characters/lib/generation-usage'
 import {
   createCharacter,
   findByName,
@@ -51,7 +52,7 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
 
   const characters = loadCharacters(projectId).filter((character) => character.kind === 'character')
   const selected = characters.find((character) => character.id === selectedId) ?? null
-  const tierLabel = tierById(tier).label.toLocaleLowerCase('vi')
+  const tierLabel = generationTierLabel(tier).toLocaleLowerCase('vi')
   // Tên xuất hiện trong cú máy của tập nhưng chưa có ở danh sách → gợi ý thêm
   const missingNames = [...new Set(storyboard.scenes.flatMap(sceneCharacters))].filter(
     (name) => !characters.some((character) => nameKey(character.name) === nameKey(name)),
@@ -283,7 +284,7 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
   const status = sampleStatus(character, now)
   const reference = referenceSample(character, now)
   const samples = sampleVersions(character)
-  const tierLabel = tierById(tier).label.toLocaleLowerCase('vi')
+  const tierLabel = generationTierLabel(tier).toLocaleLowerCase('vi')
   const remaining = remainingToday(tier)
   const shots = allShots(storyboard)
 
@@ -347,7 +348,7 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
               {status === 'generating' ? 'Đang tạo ảnh mẫu…' : `${samples.length > 0 ? 'Tạo lại ảnh mẫu' : 'Tạo ảnh mẫu'} · 1 lượt ${tierLabel}`}
             </button>
             <span className="text-xs text-[#6b7280]">
-              còn {remaining}/{tierById(tier).dailyLimit} hôm nay
+              còn {remaining}/{generationTierLimit(tier)} hôm nay
             </span>
             <button
               className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-[#dc2626] hover:bg-[#fef2f2] max-[560px]:ml-0"

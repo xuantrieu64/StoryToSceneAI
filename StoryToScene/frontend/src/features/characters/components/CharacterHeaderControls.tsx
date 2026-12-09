@@ -1,6 +1,6 @@
 import { ChevronDown, Plus } from 'lucide-react'
 import { scriptHeading, type Script } from '@/features/script/lib/script-storage'
-import { type GenerationTierId } from '../data/generation-tiers'
+import type { GenerationTierId } from '../types/generation-tier'
 import { TierToggle } from './TierToggle'
 
 type CharacterHeaderControlsProps = {

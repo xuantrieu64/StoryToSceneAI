@@ -2,11 +2,12 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { siteLinks } from '@/config/site-links'
 import { projectCover, projectPaths } from '@/features/Dashboard/lib/project-display'
-import { findProject } from '@/features/Dashboard/lib/project-storage'
 import { Sidebar, type OpenProjectNav } from '@/features/Dashboard/Sidebar/Sidebar'
 import { TutorialPanel } from '@/features/Dashboard/TutorialPanel/TutorialPanel'
 import type { Project } from '@/features/Dashboard/types/project'
-import { stages, type StageId } from '../data/stages'
+import { useProject } from '@/hooks/useProject'
+
+type StageId = 'story' | 'scriptAssistant' | 'script' | 'characters' | 'storyboard' | 'frames' | 'voice' | 'video'
 
 type ProjectLayoutProps = {
   /** ID dự án lấy từ URL – tải lại trang vẫn mở đúng dự án. */
@@ -23,26 +24,12 @@ type ProjectLayoutProps = {
 
 const dashboardPath = siteLinks.studio ?? '/dashboard'
 
-/*
- * ── Quy tắc spacing DUY NHẤT của khu vực dự án ───────────────────────────────
- * Nội dung luôn bắt đầu ngay sau Sidebar với một khoảng cách cố định; không giới hạn max-width,
- * không căn giữa → khoảng cách không phụ thuộc trang đang mở, bề rộng màn hình hay Sidebar đang
- * rộng/hẹp/thu gọn (main là flex-1 nên tự co giãn và dịch theo mép Sidebar).
- * Breadcrumb, tiêu đề và nội dung các trang con nằm chung một cột nên cùng một lề trái.
- * Trang con KHÔNG tự thêm margin/padding ngoài – chỉ xếp nội dung bên trong cột này.
- *   Lề trái (Sidebar → nội dung): 16px · <760px: 12px
- *   Lề phải: 40px · ≤1000px: 28px · <760px: 20px
- *   Lề trên: 28px · <760px: 20px; lề dưới: 40px
- */
 const PROJECT_PAGE_SPACING = 'pl-4 pr-10 pb-10 pt-7 max-[1000px]:pr-7 max-[760px]:pl-3 max-[760px]:pr-5 max-[760px]:pt-5'
 
 /** Khung chung cho các màn hình của một dự án: Sidebar (khối "Đang mở"), breadcrumb, tiêu đề. */
 export function ProjectLayout({ projectId, active, title, subtitle, actions, children }: ProjectLayoutProps) {
   const [guideOpen, setGuideOpen] = useState(false)
-  // `version` tăng khi màn hình con báo dữ liệu đổi → render lại và đọc dự án mới nhất.
-  const [, setVersion] = useState(0)
-  // Dữ liệu tạm lưu ở localStorage (xem Dashboard/lib/project-storage.ts); đọc theo ID trên URL.
-  const project = findProject(projectId)
+  const { project, isLoading, isError, error, reloadProject } = useProject(projectId)
 
   const openProject: OpenProjectNav | undefined = project
     ? {
@@ -50,14 +37,14 @@ export function ProjectLayout({ projectId, active, title, subtitle, actions, chi
         cover: projectCover(project),
         items: [
           { key: 'overview', label: 'Tổng quan', href: projectPaths.overview(project.id), active: active === 'overview' },
-          ...stages.map((stage) => ({
-            key: stage.id,
-            number: stage.number,
-            label: stage.title,
-            status: stage.status(project),
-            href: stage.path?.(project.id),
-            active: active === stage.id,
-          })),
+          { key: 'story', number: 1, label: 'Truyện', status: project.chapterCount > 0 ? `${project.chapterCount} chương` : 'Chưa nhập', href: projectPaths.story(project.id), active: active === 'story' },
+          { key: 'scriptAssistant', number: 2, label: 'Trợ lý kịch bản', status: 'Chưa bắt đầu', href: projectPaths.scriptAssistant(project.id), active: active === 'scriptAssistant' },
+          { key: 'script', number: 3, label: 'Kịch bản', status: project.scriptCount > 0 ? `${project.scriptCount} kịch bản` : 'Chưa có', href: projectPaths.scripts(project.id), active: active === 'script' },
+          { key: 'characters', number: 4, label: 'Nhân vật', status: 'Chưa có', href: projectPaths.characters(project.id), active: active === 'characters' },
+          { key: 'storyboard', number: 5, label: 'Phân cảnh', status: 'Chưa có', href: projectPaths.storyboard(project.id), active: active === 'storyboard' },
+          { key: 'frames', number: 6, label: 'Khung hình', status: 'Chưa có', href: projectPaths.frames(project.id), active: active === 'frames' },
+          { key: 'voice', number: 7, label: 'Lồng tiếng', status: 'Chưa có', href: projectPaths.voice(project.id), active: active === 'voice' },
+          { key: 'video', number: 8, label: 'Video', status: 'Chưa có', href: projectPaths.video(project.id), active: active === 'video' },
         ],
       }
     : undefined
@@ -68,7 +55,14 @@ export function ProjectLayout({ projectId, active, title, subtitle, actions, chi
 
       <main className={`min-w-0 flex-1 ${PROJECT_PAGE_SPACING}`}>
         <div className="w-full min-w-0">
-          {project ? (
+          {isLoading ? (
+            <p className="mt-10 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600" role="status">Đang tải dự án…</p>
+          ) : isError ? (
+            <div className="mt-10 rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-700" role="alert">
+              <p className="m-0">Không thể tải dự án: {error instanceof Error ? error.message : 'Lỗi không xác định.'}</p>
+              <button className="mt-3 rounded-md bg-white px-3 py-1.5 font-semibold text-red-700 ring-1 ring-red-200" onClick={() => void reloadProject()} type="button">Thử lại</button>
+            </div>
+          ) : project ? (
             <>
               <nav aria-label="Breadcrumb" className="text-xs leading-5 text-[#6b7280]">
                 <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
@@ -108,7 +102,7 @@ export function ProjectLayout({ projectId, active, title, subtitle, actions, chi
               ) : (
                 <h1 className="mb-5 mt-1.5 text-2xl font-bold leading-8 tracking-[-0.6px] text-[#111827] max-[760px]:text-[22px]">{title}</h1>
               )}
-              {children(project, { reloadProject: () => setVersion((value) => value + 1) })}
+              {children(project, { reloadProject: () => void reloadProject() })}
             </>
           ) : (
             <ProjectNotFound />

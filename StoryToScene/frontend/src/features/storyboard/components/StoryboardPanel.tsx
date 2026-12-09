@@ -19,7 +19,7 @@ import {
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { scriptHeading, type Script } from '@/features/script/lib/script-storage'
 import { cn } from '@/lib/utils'
-import type { GenerationTierId } from '@/features/characters/data/generation-tiers'
+import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import { defaultExportSettings } from '../lib/clips'
 import { downloadStoryboardExcel } from '../lib/export-storyboard'
 import type { VoiceLine } from '../lib/voice'

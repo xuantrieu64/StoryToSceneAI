@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { Image as ImageIcon, ImagePlus, LoaderCircle, PencilLine, RefreshCw, TriangleAlert, Users } from 'lucide-react'
 import { TierToggle } from '@/features/characters/components/TierToggle'
-import { tierById, type GenerationTierId } from '@/features/characters/data/generation-tiers'
-import { remainingToday } from '@/features/characters/lib/generation-usage'
+import type { GenerationTierId } from '@/features/characters/types/generation-tier'
+import { generationTierLabel, generationTierLimit, remainingToday } from '@/features/characters/lib/generation-usage'
 import { cn } from '@/lib/utils'
 import { frameProgress, frameStats, frameStatus, shotsMissingFrames, TIER_DESCRIPTIONS, type FrameStatus } from '../lib/frames'
 import { allShots, sceneCharacters, sceneTitle, type Shot, type Storyboard } from '../lib/storyboard-storage'
@@ -31,7 +31,7 @@ type FramesWorkspaceProps = {
  */
 export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange, onGenerate, onEditShot, onCharactersChanged, onShotCharactersChange }: FramesWorkspaceProps) {
   const stats = frameStats(storyboard, now)
-  const tierLabel = tierById(tier).label.toLocaleLowerCase('vi')
+  const tierLabel = generationTierLabel(tier).toLocaleLowerCase('vi')
   const remaining = remainingToday(tier)
   const missing = shotsMissingFrames(storyboard, now)
   /** Thứ tự trong hàng chờ (nhãn "Chờ tạo · thứ k"). */
@@ -77,7 +77,7 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange
               <p className="mb-0 mt-0.5 text-xs leading-5 text-[#6b7280]">
                 Mỗi ảnh dùng 1 lượt {tierLabel} · hôm nay còn{' '}
                 <b className={cn('font-semibold', remaining === 0 ? 'text-[#dc2626]' : 'text-[#111827]')}>
-                  {remaining}/{tierById(tier).dailyLimit}
+                  {remaining}/{generationTierLimit(tier)}
                 </b>{' '}
                 · ảnh giữ tới khi tạo lại hoặc lập lại bảng
                 {stats.failed > 0 && <span className="text-[#dc2626]"> · {stats.failed} ảnh lỗi, thử lại không tính lượt</span>}
