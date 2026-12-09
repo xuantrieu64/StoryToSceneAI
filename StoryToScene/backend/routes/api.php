@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\Blog\PublicBlogController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Plan\PlanController;
 use App\Http\Controllers\Project\ProjectController;
+use App\Http\Controllers\Project\StoryController;
 use App\Http\Controllers\StorytellingStyleController;
 use App\Http\Controllers\VisualStyleController;
 use Illuminate\Support\Facades\Cache;
@@ -55,8 +56,18 @@ Route::prefix('v1')->group(function () {
     Route::prefix('projects')->middleware('auth:sanctum')->group(function () {
         Route::get('/', [ProjectController::class, 'index']);
         Route::post('/', [ProjectController::class, 'store']);
+        Route::get('/{project}', [ProjectController::class, 'show']);
         Route::patch('/{project}', [ProjectController::class, 'update']);
         Route::delete('/{project}', [ProjectController::class, 'destroy']);
+
+        Route::get('/{project}/story', [StoryController::class, 'show']);
+        Route::put('/{project}/story/source', [StoryController::class, 'saveSource']);
+        Route::post('/{project}/story/import', [StoryController::class, 'import']);
+        Route::post('/{project}/story/analyze', [StoryController::class, 'analyze']);
+        Route::patch('/{project}/chapters/{chapter}', [StoryController::class, 'updateChapter']);
+        Route::delete('/{project}/chapters/{chapter}', [StoryController::class, 'destroyChapter']);
+        Route::post('/{project}/chapters/bulk-delete', [StoryController::class, 'bulkDestroyChapters']);
+        Route::get('/{project}/chapters/{chapter}/events', [StoryController::class, 'chapterEvents']);
     });
 
     Route::post('/visual-styles', [VisualStyleController::class, 'store']);

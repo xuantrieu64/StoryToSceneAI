@@ -32,6 +32,9 @@ export type Project = {
   target_language: ProjectLanguage
   aspect_ratio: AspectRatio
   summary: string | null
+  word_count?: number
+  chapter_count?: number
+  script_count?: number
   status: string
   context?: ProjectContext | null
   created_at: string | null

@@ -1,11 +1,21 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { AlignJustify, BookOpen, Plus, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { patchProject } from '@/features/Dashboard/lib/project-storage'
 import type { Project } from '@/features/Dashboard/types/project'
+import { isApiError } from '@/lib/api'
+import { storyService } from '@/services/storyService'
 import { normalizeStoryText, type ParsedChapter } from '../lib/chapter-parser'
 import { ACCEPTED_STORY_FILES, readStoryFile, StoryFileError } from '../lib/read-story-file'
-import { CHAPTER_PAGE_SIZES, DEFAULT_VOLUME, loadStory, saveStory, type StoredStory, type StoryChapter } from '../lib/story-storage'
+import {
+  CHAPTER_PAGE_SIZES,
+  DEFAULT_VOLUME,
+  emptyStory,
+  saveStory,
+  type StoredStory,
+  type StoryChapter,
+} from '../lib/story-storage'
+import { ChapterEventsDialog } from './ChapterEventsDialog'
 import { ChapterTable } from './ChapterTable'
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog'
 import { EditChapterDialog } from './EditChapterDialog'
@@ -21,8 +31,9 @@ type StoryWorkspaceProps = {
 
 /** Nội dung màn hình Truyện: thanh công cụ, trạng thái trống hoặc danh sách chương, modal nhập bản gốc. */
 export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps) {
-  // Lưu theo ID dự án (xem lib/story-storage.ts) – component được gắn key theo project.id
-  const [story, setStory] = useState<StoredStory>(() => loadStory(project.id))
+  const [story, setStory] = useState<StoredStory>(emptyStory)
+  const [loading, setLoading] = useState(true)
+  const [analyzing, setAnalyzing] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   /** Nội dung đọc từ nút "Tải file" – điền sẵn vào modal nhưng chưa lưu. */
   const [fileText, setFileText] = useState<string | undefined>()
@@ -31,11 +42,41 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
   const fileInput = useRef<HTMLInputElement>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [editing, setEditing] = useState<StoryChapter | null>(null)
+  const [viewingEvents, setViewingEvents] = useState<StoryChapter | null>(null)
   /** Chương chờ xác nhận xóa (1 chương hoặc xóa hàng loạt). */
   const [pendingDelete, setPendingDelete] = useState<StoryChapter[] | null>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(CHAPTER_PAGE_SIZES[0])
   const hasChapters = story.chapters.length > 0
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    storyService
+      .getStory(project.id)
+      .then((data) => {
+        if (cancelled) return
+        const next: StoredStory = {
+          source: data.source,
+          sourceSavedAt: data.source_saved_at,
+          chapters: data.chapters,
+          importedAt: data.imported_at,
+        }
+        setStory(next)
+        saveStory(project.id, next)
+      })
+      .catch((error) => {
+        if (cancelled) return
+        toast.error(isApiError(error) ? error.message : 'Không tải được dữ liệu truyện.')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [project.id])
 
   const visibleChapters = useMemo(() => {
     const keyword = normalizeStoryText(query).trim().toLocaleLowerCase('vi')
@@ -50,19 +91,13 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
   // Chỉ tính các chương còn tồn tại (đã xóa thì bỏ khỏi lựa chọn)
   const selectedChapters = story.chapters.filter((chapter) => selectedIds.has(chapter.id))
 
-  /** Ghi danh sách chương mới cho đúng dự án; cập nhật số chương của dự án nếu thay đổi. */
-  function persistChapters(chapters: StoryChapter[]) {
-    const next: StoredStory = { ...story, chapters }
-    if (!saveStory(project.id, next)) {
-      toast.error('Không lưu được thay đổi', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
-      return false
-    }
+  function syncLocal(next: StoredStory, chapterCountChanged: boolean) {
     setStory(next)
-    if (chapters.length !== story.chapters.length) {
-      patchProject(project.id, { chapterCount: chapters.length })
+    saveStory(project.id, next)
+    if (chapterCountChanged) {
+      patchProject(project.id, { chapterCount: next.chapters.length })
       onProjectChange()
     }
-    return true
   }
 
   function toggleSelection(ids: string[], checked: boolean) {
@@ -73,23 +108,50 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
     })
   }
 
-  function saveChapter(updated: StoryChapter) {
-    // Giữ nguyên ID: thay đúng chương có cùng ID, không thêm chương mới
-    const ok = persistChapters(story.chapters.map((chapter) => (chapter.id === updated.id ? updated : chapter)))
-    if (ok) {
+  async function saveChapter(updated: StoryChapter): Promise<boolean> {
+    try {
+      const saved = await storyService.updateChapter(project.id, updated.id, {
+        index: updated.index,
+        volume: updated.volume,
+        title: updated.title,
+        content: updated.content,
+      })
+      const next: StoredStory = {
+        ...story,
+        chapters: story.chapters.map((chapter) => (chapter.id === updated.id ? saved : chapter)),
+      }
+      syncLocal(next, false)
       setEditing(null)
-      toast.success(`Đã lưu ${updated.label}`)
+      toast.success(`Đã lưu ${saved.label}`)
+      return true
+    } catch (error) {
+      toast.error(isApiError(error) ? error.message : 'Không lưu được thay đổi chương.')
+      return false
     }
-    return ok
   }
 
-  function deleteChapters(targets: StoryChapter[]) {
+  async function deleteChapters(targets: StoryChapter[]) {
     const ids = new Set(targets.map((chapter) => chapter.id))
-    const ok = persistChapters(story.chapters.filter((chapter) => !ids.has(chapter.id)))
     setPendingDelete(null)
-    if (!ok) return
-    setSelectedIds((current) => new Set([...current].filter((id) => !ids.has(id))))
-    toast.success(targets.length === 1 ? `Đã xóa ${targets[0].label}` : `Đã xóa ${targets.length} chương`)
+    try {
+      if (targets.length === 1) {
+        await storyService.deleteChapter(project.id, targets[0].id)
+      } else {
+        await storyService.bulkDeleteChapters(
+          project.id,
+          targets.map((chapter) => chapter.id),
+        )
+      }
+      const next: StoredStory = {
+        ...story,
+        chapters: story.chapters.filter((chapter) => !ids.has(chapter.id)),
+      }
+      syncLocal(next, true)
+      setSelectedIds((current) => new Set([...current].filter((id) => !ids.has(id))))
+      toast.success(targets.length === 1 ? `Đã xóa ${targets[0].label}` : `Đã xóa ${targets.length} chương`)
+    } catch (error) {
+      toast.error(isApiError(error) ? error.message : 'Không thể xóa chương.')
+    }
   }
 
   function openDialog(text?: string) {
@@ -110,30 +172,73 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
     }
   }
 
-  function saveSource(source: string) {
-    const next: StoredStory = { ...story, source, sourceSavedAt: new Date().toISOString() }
-    if (!saveStory(project.id, next)) return false
-    setStory(next)
-    return true
+  async function saveSource(source: string): Promise<boolean> {
+    try {
+      const saved = await storyService.saveSource(project.id, {
+        source,
+        source_type: 'text',
+      })
+      const next: StoredStory = {
+        ...story,
+        source: saved.source,
+        sourceSavedAt: saved.source_saved_at,
+      }
+      syncLocal(next, false)
+      return true
+    } catch (error) {
+      toast.error(isApiError(error) ? error.message : 'Không lưu được bản gốc.')
+      return false
+    }
   }
 
-  function confirmImport(source: string, chapters: ParsedChapter[]) {
-    const now = new Date().toISOString()
-    const next: StoredStory = {
-      source,
-      sourceSavedAt: now,
-      chapters: chapters.map((chapter) => ({ ...chapter, id: crypto.randomUUID(), volume: DEFAULT_VOLUME })),
-      importedAt: now,
+  async function confirmImport(source: string, chapters: ParsedChapter[]): Promise<boolean> {
+    try {
+      const result = await storyService.importChapters(project.id, {
+        source,
+        chapters: chapters.map((chapter) => ({
+          index: chapter.index,
+          volume: DEFAULT_VOLUME,
+          title: chapter.title,
+          content: chapter.content,
+        })),
+      })
+      const next: StoredStory = {
+        source,
+        sourceSavedAt: story.sourceSavedAt ?? new Date().toISOString(),
+        chapters: result.chapters,
+        importedAt: result.imported_at,
+      }
+      syncLocal(next, true)
+      setSelectedIds(new Set())
+      setPage(1)
+      setDialogOpen(false)
+      toast.success(`Đã nhập ${result.chapters.length} chương vào dự án`)
+      return true
+    } catch (error) {
+      toast.error(isApiError(error) ? error.message : 'Không lưu được các chương.')
+      return false
     }
-    if (!saveStory(project.id, next)) return false
-    setStory(next)
-    setSelectedIds(new Set())
-    setPage(1)
-    patchProject(project.id, { chapterCount: chapters.length })
-    onProjectChange()
-    setDialogOpen(false)
-    toast.success(`Đã nhập ${chapters.length} chương vào dự án`)
-    return true
+  }
+
+  async function analyzeChapters(targets?: StoryChapter[]) {
+    if (!hasChapters || analyzing) return
+    setAnalyzing(true)
+    const ids = targets?.map((chapter) => chapter.id)
+    try {
+      const updatedChapters = await storyService.analyzeEvents(project.id, ids)
+      const next: StoredStory = { ...story, chapters: updatedChapters }
+      syncLocal(next, false)
+      if (viewingEvents) {
+        const refreshed = updatedChapters.find((chapter) => chapter.id === viewingEvents.id)
+        if (refreshed) setViewingEvents(refreshed)
+      }
+      const count = targets?.length ?? updatedChapters.length
+      toast.success(`Đã phân tích sự kiện cho ${count} chương`)
+    } catch (error) {
+      toast.error(isApiError(error) ? error.message : 'Không thể phân tích sự kiện.')
+    } finally {
+      setAnalyzing(false)
+    }
   }
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
@@ -166,13 +271,18 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
             {selectedChapters.length > 0 && <span className="rounded-full bg-white px-1.5 text-[11px] font-semibold">{selectedChapters.length}</span>}
           </button>
           <button
-            aria-disabled="true"
-            className="inline-flex min-h-9 cursor-not-allowed items-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3.5 text-[13px] font-medium text-[#374151] opacity-70"
-            title="Sắp ra mắt"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3.5 text-[13px] font-medium text-[#374151] hover:bg-[#e5e7eb] disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={!hasChapters || analyzing}
+            onClick={() => void analyzeChapters(selectedChapters.length > 0 ? selectedChapters : undefined)}
+            title={!hasChapters ? 'Nhập chương trước khi phân tích sự kiện' : selectedChapters.length > 0 ? `Phân tích ${selectedChapters.length} chương đã chọn` : 'Phân tích sự kiện toàn bộ chương'}
             type="button"
           >
             <AlignJustify aria-hidden="true" className="size-4" />
-            Phân tích sự kiện
+            {analyzing
+              ? 'Đang phân tích…'
+              : selectedChapters.length > 0
+                ? `Phân tích sự kiện (${selectedChapters.length})`
+                : 'Phân tích sự kiện'}
           </button>
         </div>
 
@@ -200,7 +310,11 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
         </form>
       </div>
 
-      {hasChapters ? (
+      {loading ? (
+        <div className="mt-5 rounded-xl border border-[#e5e7eb] bg-white px-5 py-12 text-center text-sm text-[#6b7280]" role="status">
+          Đang tải dữ liệu truyện…
+        </div>
+      ) : hasChapters ? (
         visibleChapters.length === 0 ? (
           <p className="mt-5 rounded-xl border border-[#e5e7eb] bg-white px-5 py-10 text-center text-sm text-[#6b7280]">
             Không có chương nào khớp với “{query}”.
@@ -216,6 +330,7 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
               setPage(1)
             }}
             onToggle={toggleSelection}
+            onViewEvents={setViewingEvents}
             page={currentPage}
             pageSize={pageSize}
             rows={pageRows}
@@ -273,6 +388,13 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
         otherChapters={editing ? story.chapters.filter((chapter) => chapter.id !== editing.id) : []}
       />
 
+      <ChapterEventsDialog
+        chapter={viewingEvents}
+        onClose={() => setViewingEvents(null)}
+        onReanalyze={(chapter) => analyzeChapters([chapter])}
+        projectId={project.id}
+      />
+
       <ConfirmDeleteDialog
         confirmLabel={pendingDelete && pendingDelete.length > 1 ? `Xóa ${pendingDelete.length} chương` : 'Xóa chương'}
         description={
@@ -281,7 +403,7 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
             : `${pendingDelete?.length ?? 0} chương đã chọn sẽ bị xóa khỏi dự án. Không thể hoàn tác.`
         }
         onCancel={() => setPendingDelete(null)}
-        onConfirm={() => pendingDelete && deleteChapters(pendingDelete)}
+        onConfirm={() => pendingDelete && void deleteChapters(pendingDelete)}
         open={pendingDelete !== null}
         title={pendingDelete && pendingDelete.length > 1 ? 'Xóa các chương đã chọn?' : 'Xóa chương?'}
       />

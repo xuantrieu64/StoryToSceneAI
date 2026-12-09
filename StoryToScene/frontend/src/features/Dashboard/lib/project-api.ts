@@ -94,8 +94,8 @@ export function toDashboardProject(
     aspectRatio: project.aspect_ratio,
     aiLanguage: project.target_language,
     setting: dashboardSetting(project.context),
-    chapterCount: cached?.chapterCount ?? 0,
-    scriptCount: cached?.scriptCount ?? 0,
+    chapterCount: project.chapter_count ?? cached?.chapterCount ?? 0,
+    scriptCount: project.script_count ?? cached?.scriptCount ?? 0,
     createdAt,
     updatedAt: project.updated_at ?? cached?.updatedAt ?? createdAt,
   }
