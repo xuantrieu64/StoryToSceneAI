@@ -7,13 +7,19 @@ use Illuminate\Http\UploadedFile;
 
 class CloudinaryService
 {
-    private Cloudinary $cloudinary;
+    private ?Cloudinary $cloudinary = null;
 
     public function __construct()
     {
-        $this->cloudinary = new Cloudinary(
-            config('cloudinary.url')
-        );
+        $url = config('cloudinary.url');
+        if (is_string($url) && trim($url) !== '') {
+            $this->cloudinary = new Cloudinary($url);
+        }
+    }
+
+    public function isConfigured(): bool
+    {
+        return $this->cloudinary !== null;
     }
 
     /**
@@ -23,9 +29,39 @@ class CloudinaryService
         UploadedFile $file,
         string $folder = 'storytoscene'
     ): array {
+        if ($this->cloudinary === null) {
+            throw new \RuntimeException('Cloudinary chưa được cấu hình.');
+        }
+
         $result = $this->cloudinary
             ->uploadApi()
             ->upload($file->getRealPath(), [
+                'folder' => $folder,
+                'resource_type' => 'image',
+            ]);
+
+        return [
+            'url' => $result['secure_url'],
+            'public_id' => $result['public_id'],
+        ];
+    }
+
+    /**
+     * Upload base64 image data to Cloudinary.
+     */
+    public function uploadBase64Image(
+        string $base64Data,
+        string $mimeType = 'image/png',
+        string $folder = 'storytoscene/characters'
+    ): array {
+        if ($this->cloudinary === null) {
+            throw new \RuntimeException('Cloudinary chưa được cấu hình.');
+        }
+
+        $dataUri = "data:{$mimeType};base64,{$base64Data}";
+        $result = $this->cloudinary
+            ->uploadApi()
+            ->upload($dataUri, [
                 'folder' => $folder,
                 'resource_type' => 'image',
             ]);
@@ -41,6 +77,10 @@ class CloudinaryService
      */
     public function deleteImage(string $publicId): void
     {
+        if ($this->cloudinary === null) {
+            return;
+        }
+
         $this->cloudinary
             ->uploadApi()
             ->destroy($publicId, [

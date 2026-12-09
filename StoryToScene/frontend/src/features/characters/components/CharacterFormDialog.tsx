@@ -14,7 +14,7 @@ type CharacterFormDialogProps = {
   validateName: (kind: EntityKind, name: string) => string | null
   onClose: () => void
   /** Trả về false nếu lưu thất bại (giữ hộp thoại mở). */
-  onSubmit: (values: CharacterFormValues) => boolean
+  onSubmit: (values: CharacterFormValues) => Promise<boolean> | boolean
 }
 
 /** Nhãn & gợi ý theo loại. Địa điểm / Đạo cụ mới giữ cấu trúc form, chưa lưu được. */
@@ -52,6 +52,7 @@ export function CharacterFormDialog({ open, mode, initial, validateName, onClose
   const [name, setName] = useState(initial.name)
   const [description, setDescription] = useState(initial.description)
   const [submitted, setSubmitted] = useState(false)
+  const [saving, setSaving] = useState(false)
   const nameRef = useRef<HTMLInputElement>(null)
   const descriptionRef = useRef<HTMLTextAreaElement>(null)
   const fields = FIELDS[kind]
@@ -62,12 +63,17 @@ export function CharacterFormDialog({ open, mode, initial, validateName, onClose
   const showNameError = nameError !== null && (submitted || Boolean(name.trim()))
   const showDescriptionError = submitted && descriptionError !== null
 
-  function submit() {
-    if (!fields.enabled) return
+  async function submit() {
+    if (!fields.enabled || saving) return
     setSubmitted(true)
     if (nameError) return nameRef.current?.focus()
     if (descriptionError) return descriptionRef.current?.focus()
-    onSubmit({ kind, name: name.trim().replace(/\s+/g, ' '), description: description.trim() })
+    setSaving(true)
+    try {
+      await onSubmit({ kind, name: name.trim().replace(/\s+/g, ' '), description: description.trim() })
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -183,10 +189,10 @@ export function CharacterFormDialog({ open, mode, initial, validateName, onClose
               </button>
               <button
                 className="min-h-10 rounded-lg bg-[#39b536] px-6 text-sm font-semibold text-white shadow-sm hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={!fields.enabled}
+                disabled={!fields.enabled || saving}
                 type="submit"
               >
-                Lưu
+                {saving ? 'Đang lưu…' : 'Lưu'}
               </button>
             </footer>
           </form>

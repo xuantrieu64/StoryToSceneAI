@@ -1,18 +1,21 @@
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
+import { isApiError } from '@/lib/api'
+import { characterService, type ImageQuotaSummary } from '@/services/characterService'
+import { mapApiStoryboardToFrontend, storyboardService } from '@/services/storyboardService'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import { generationDeadline, loadCharacters } from '@/features/characters/lib/character-storage'
-import { consumeGeneration, generationTierLabel, loadSelectedTier, remainingToday, saveSelectedTier } from '@/features/characters/lib/generation-usage'
+import { generationTierLabel, loadSelectedTier, saveSelectedTier } from '@/features/characters/lib/generation-usage'
 import { useNow } from '@/features/characters/lib/use-now'
-import { scriptHeading, loadScripts, type Script } from '@/features/script/lib/script-storage'
+import { scriptHeading, loadScripts, saveScripts, type Script } from '@/features/script/lib/script-storage'
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
-import { buildStoryboard, hasScriptContent } from '../lib/build-storyboard'
+import { hasScriptContent } from '../lib/build-storyboard'
 import { parseDirectorCommand } from '../lib/director-commands'
 import { pushMessage, resetConversation, updateSession, useDirectorSession } from '../lib/director-session'
-import { frameStats, frameStatus, framesDeadline, hasFrameImage, pendingShots, queueFrames, shotsMissingFrames } from '../lib/frames'
-import { allShots, formatDuration, loadStoryboards, saveStoryboard, totalDuration, updateShot, type ExportSettings, type ShotPatch, type VideoSettings } from '../lib/storyboard-storage'
+import { framesDeadline, hasFrameImage, pendingShots, shotsMissingFrames } from '../lib/frames'
+import { allShots, formatDuration, loadStoryboards, replaceStoryboards, saveStoryboard, totalDuration, updateShot, type ExportSettings, type ShotPatch, type Storyboard, type VideoSettings } from '../lib/storyboard-storage'
 import {
   clipStats,
   clipStatus,
@@ -30,23 +33,18 @@ import {
 } from '../lib/clips'
 import { consumeVoiceChars, linesToRead, queueVoices, remainingVoiceChars, VOICE_DAILY_CHAR_LIMIT, voiceDeadline, voiceLines, voiceStats, voiceStatus, type VoiceLine } from '../lib/voice'
 import { loadVoiceSettings } from '../lib/voice-settings'
-import { consumeStoryboardRun, remainingStoryboardRuns, STORYBOARD_DAILY_LIMIT } from '../lib/storyboard-usage'
+import { remainingStoryboardRuns } from '../lib/storyboard-usage'
 import { useChatSplit } from '../lib/use-chat-split'
 import { cn } from '@/lib/utils'
 import { DirectorChat } from './DirectorChat'
 import { StoryboardPanel, type EpisodeStatus } from './StoryboardPanel'
 import { StoryboardToolRail } from './StoryboardToolRail'
 
-const HELP =
-  'Mình có thể:\n• Lập bảng phân cảnh: “Lập bảng phân cảnh cho tập này”\n• Đổi cỡ cảnh: “cú máy 3 đổi sang cận cảnh” (viễn / toàn / trung / cận cảnh, đặc tả)\n• Đổi chuyển động máy: “cú máy 3 lia máy” (đứng yên, lia, đẩy chậm vào, kéo ra, cầm tay)\n• Tạo khung hình: “tạo ảnh cả tập” hoặc “tạo lại ảnh cú máy 3”\n• Lồng tiếng: “lồng tiếng cả tập”\n• Video: “tạo video cả tập” hoặc “tạo lại video cú máy 2”\n• Bấm vào thẻ cú máy để sửa chi tiết hoặc tải ảnh lên'
-
 /** Thanh công cụ dọc (60px + viền) và thanh kéo (1px) – phần chiều rộng không thuộc 2 cột. */
 const RESERVED_WIDTH = 62
 
-/** Thời gian giả lập (chưa có AI/backend). */
+/** Thời gian giả lập cho các bước chưa nối API (frames/voice/video). */
 const REPLY_MS = 700
-const GENERATE_MS = 2400
-const HIGHLIGHT_MS = 2500
 
 type StoryboardWorkspaceProps = {
   projectId: string
@@ -68,12 +66,80 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const navigate = useNavigate()
   const session = useDirectorSession(projectId)
   const [replying, setReplying] = useState(false)
-  const [highlight, setHighlight] = useState<{ scriptId: string; shot: number } | null>(null)
+  const [highlight] = useState<{ scriptId: string; shot: number } | null>(null)
   const [confirmRegenerate, setConfirmRegenerate] = useState<string | null>(null)
   const [tier, setTier] = useState<GenerationTierId>(loadSelectedTier)
+  const [backendRemainingChats, setBackendRemainingChats] = useState<number | null>(null)
+  const [imageQuota, setImageQuota] = useState<ImageQuotaSummary | null>(null)
+  const [generatingFrames, setGeneratingFrames] = useState(false)
   const { containerRef: splitRef, width: chatWidth, resizing: chatResizing, handleProps: splitHandleProps } = useChatSplit(RESERVED_WIDTH)
   /** Tăng sau mỗi lần lưu để đọc lại bảng phân cảnh từ bộ nhớ. */
   const [, setVersion] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    storyboardService
+      .getWorkspace(projectId)
+      .then((data) => {
+        if (cancelled) return
+        setBackendRemainingChats(data.quota.remaining_ai_chats)
+        const existingBoards = loadStoryboards(projectId)
+        const existingScripts = loadScripts(projectId)
+        const existingScriptsById = new Map(existingScripts.map((s) => [s.id, s]))
+
+        // Đồng bộ danh sách tập & bảng phân cảnh chuẩn theo database (loại bỏ dữ liệu cũ chỉ nằm ở localStorage)
+        const nextBoards: Record<string, Storyboard> = {}
+        const syncedScripts: Script[] = data.episodes.map((ep) => {
+          const prev = existingScriptsById.get(ep.id)
+          if (ep.storyboard) {
+            nextBoards[ep.id] = mapApiStoryboardToFrontend(ep.storyboard, prev?.scenes ? '16:9' : '16:9', existingBoards[ep.id])
+          }
+          const scenesFromBoard = ep.storyboard?.shots
+            ? [...new Map(
+                ep.storyboard.shots
+                  .filter((s) => s.scene)
+                  .map((s) => [
+                    s.scene_id,
+                    {
+                      id: s.scene_id,
+                      location: s.scene?.title.split('·')[0]?.trim() || s.scene?.title || '',
+                      time: s.scene?.title.split('·')[1]?.trim() || '',
+                      summary: s.scene?.description || '',
+                    },
+                  ]),
+              ).values()]
+            : []
+
+          return {
+            id: ep.id,
+            episode: ep.episode_number,
+            title: ep.title,
+            content: prev?.content ?? (ep.has_script_content ? 'Cảnh 1. Nội dung kịch bản' : ''),
+            scenes: prev?.scenes?.length ? prev.scenes : scenesFromBoard,
+            createdAt: prev?.createdAt ?? new Date().toISOString(),
+            updatedAt: prev?.updatedAt ?? new Date().toISOString(),
+          }
+        })
+
+        replaceStoryboards(projectId, nextBoards)
+        saveScripts(projectId, syncedScripts)
+        setVersion((v) => v + 1)
+      })
+      .catch(() => {
+        // Fallback giữ nguyên dữ liệu local nếu chưa kết nối
+      })
+    characterService
+      .list(projectId)
+      .then((res) => {
+        if (!cancelled) setImageQuota(res.quota)
+      })
+      .catch(() => {
+        // Bỏ qua nếu chưa có quota từ backend
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId])
 
   // Đọc trực tiếp từ bộ nhớ mỗi lần render (đúng dự án trên URL)
   const scripts = loadScripts(projectId)
@@ -83,7 +149,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const generating = session.generating
   const statusOf = (scriptId: string): EpisodeStatus => (generating[scriptId] ? 'generating' : storyboards[scriptId] ? 'ready' : 'none')
   const status: EpisodeStatus = episode ? statusOf(episode.id) : 'none'
-  const remainingRuns = remainingStoryboardRuns()
+  const remainingRuns = backendRemainingChats ?? remainingStoryboardRuns()
   // Đồng hồ chỉ chạy khi có ảnh đang tạo → thẻ chuyển Chờ tạo → Đang tạo → Có ảnh
   const now = useNow(
     Math.max(framesDeadline(storyboard), voiceDeadline(storyboard), clipsDeadline(storyboard), exportDeadline(storyboard), generationDeadline(loadCharacters(projectId))),
@@ -102,31 +168,29 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
   /* ------------------------------ Lập bảng phân cảnh ------------------------------ */
 
-  function runGeneration(script: Script) {
-    if (!consumeStoryboardRun()) {
-      say(`Hôm nay bạn đã dùng hết ${STORYBOARD_DAILY_LIMIT} lượt AI lập phân cảnh. Hãy quay lại vào ngày mai hoặc nâng gói.`, 'error')
-      toast.error('Đã hết lượt AI hôm nay')
-      return
-    }
+  async function runGeneration(script: Script) {
     updateSession(projectId, (current) => ({ generating: { ...current.generating, [script.id]: true } }))
-    later(() => {
-      const board = buildStoryboard(script)
-      const saved = saveStoryboard(projectId, board)
+    try {
+      const res = await storyboardService.generate(projectId, script.id)
+      const existing = loadStoryboards(projectId)[script.id]
+      const board = mapApiStoryboardToFrontend(res.storyboard, existing?.aspectRatio ?? '16:9', existing)
+      saveStoryboard(projectId, board)
+      setBackendRemainingChats(res.quota.remaining_ai_chats)
+      persistChange()
+      say(
+        `Xong bảng phân cảnh ${scriptHeading(script)}: ${board.scenes.length} cảnh, ${allShots(board).length} cú máy, khoảng ${formatDuration(totalDuration(board))}. Muốn sửa cú máy nào thì nhắn Trợ lý đạo diễn; muốn có hình thì sang Khung hình.`,
+      )
+      toast.success(`Đã lập bảng phân cảnh ${scriptHeading(script)}`)
+    } catch (error) {
+      const msg = isApiError(error) ? error.message : 'Không thể lập bảng phân cảnh bằng Gemini.'
+      say(msg, 'error')
+      toast.error(msg)
+    } finally {
       updateSession(projectId, (current) => {
         const { [script.id]: _done, ...rest } = current.generating
         return { generating: rest }
       })
-      if (!saved) {
-        say(`Không lưu được bảng phân cảnh ${scriptHeading(script)}. Bộ nhớ trình duyệt có thể đã đầy.`, 'error')
-        toast.error('Không lưu được bảng phân cảnh')
-        return
-      }
-      persistChange()
-      say(
-        `Xong bảng phân cảnh ${scriptHeading(script)}: ${board.scenes.length} cảnh, ${allShots(board).length} cú máy, khoảng ${formatDuration(totalDuration(board))}. Muốn sửa cú máy nào thì nhắn số cú máy; muốn có hình thì sang Khung hình hoặc nhắn “tạo ảnh cả tập”.`,
-      )
-      toast.success(`Đã lập bảng phân cảnh ${scriptHeading(script)}`)
-    }, GENERATE_MS)
+    }
   }
 
   function requestGeneration(script: Script | undefined) {
@@ -156,29 +220,6 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
   /* ---------------------------------- Sửa cú máy ---------------------------------- */
 
-  function editShot(script: Script, shotNumber: number, patch: ShotPatch) {
-    const board = loadStoryboards(projectId)[script.id]
-    if (!board) {
-      say(`${scriptHeading(script)} chưa có bảng phân cảnh. Bấm “Lập bảng phân cảnh” trước rồi mình sửa từng cú máy được.`)
-      return
-    }
-    const updated = updateShot(board, shotNumber, patch)
-    if (!updated) {
-      say(`Không có cú máy ${shotNumber}. ${scriptHeading(script)} có ${allShots(board).length} cú máy.`, 'error')
-      return
-    }
-    if (!saveStoryboard(projectId, updated)) {
-      say('Không lưu được thay đổi. Bộ nhớ trình duyệt có thể đã đầy.', 'error')
-      return
-    }
-    persistChange()
-    setHighlight({ scriptId: script.id, shot: shotNumber })
-    later(() => setHighlight((current) => (current?.shot === shotNumber ? null : current)), HIGHLIGHT_MS)
-    later(() => document.getElementById(`shot-${shotNumber}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
-    const changes = [patch.size && `cỡ cảnh ${patch.size.toLocaleLowerCase('vi')}`, patch.movement && patch.movement.toLocaleLowerCase('vi')].filter(Boolean)
-    say(`Đã đổi cú máy ${shotNumber} sang ${changes.join(', ')}.`)
-  }
-
   /** Lưu thay đổi từ hộp sửa cú máy / sửa trên dòng. */
   function saveShotFromEditor(shotNumber: number, patch: ShotPatch) {
     if (!episode) return false
@@ -193,81 +234,67 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       return false
     }
     persistChange()
+    void storyboardService.updateShot(projectId, episode.id, shotNumber, patch).catch((error) => {
+      if (isApiError(error)) {
+        toast.error(error.message)
+      }
+    })
     toast.success(`Đã lưu cú máy ${shotNumber}`)
     return true
   }
 
   /* --------------------------------- Khung hình (mục 6) --------------------------------- */
 
-  function generateFrames(script: Script | undefined, shotNumbers: number[]) {
+  async function generateFrames(script: Script | undefined, shotNumbers: number[]) {
     if (!script) return
     const board = loadStoryboards(projectId)[script.id]
     if (!board) {
       say(`${scriptHeading(script)} chưa có bảng phân cảnh nên chưa có cú máy để tạo ảnh. Lập bảng phân cảnh trước nhé.`)
       return
     }
-    const startAt = Date.now()
+    if (generatingFrames) {
+      toast.info('Đang tạo khung hình bằng Cloudflare AI…')
+      return
+    }
     const shots = allShots(board)
     const unknown = shotNumbers.filter((number) => !shots.some((shot) => shot.number === number))
     if (unknown.length > 0) {
       say(`Không có cú máy ${unknown.join(', ')}. ${scriptHeading(script)} có ${shots.length} cú máy.`, 'error')
       return
     }
-    const targets = shotNumbers.filter((number) => {
-      const status = frameStatus(shots.find((shot) => shot.number === number)!, startAt)
-      return status !== 'queued' && status !== 'generating'
-    })
-    if (targets.length === 0) {
-      toast.info('Các cú máy này đang được tạo ảnh')
+    if (shotNumbers.length === 0) {
+      toast.info('Mọi cú máy đã có khung hình.')
       return
     }
 
-    const label = generationTierLabel(tier)
-    // Ảnh lỗi đã trừ lượt ở lần trước → thử lại không tính lượt
-    const retries = targets.filter((number) => frameStatus(shots.find((shot) => shot.number === number)!, startAt) === 'failed')
-    const fresh = targets.filter((number) => !retries.includes(number))
-    let granted = 0
-    while (granted < fresh.length && remainingToday(tier) > 0 && consumeGeneration(tier)) granted += 1
-    if (granted === 0 && retries.length === 0) {
-      say(`Hôm nay đã hết lượt tạo ảnh ${label.toLocaleLowerCase('vi')}. Thử chọn chất lượng khác hoặc quay lại vào ngày mai.`, 'error')
-      toast.error(`Hết lượt tạo ảnh ${label.toLocaleLowerCase('vi')} hôm nay`)
-      return
-    }
-    const allowed = new Set([...retries, ...fresh.slice(0, granted)])
-    const batch = targets.filter((number) => allowed.has(number))
-    const queued = queueFrames(board, batch, tier, startAt)
-    if (!saveStoryboard(projectId, queued)) {
-      toast.error('Không lưu được yêu cầu tạo ảnh', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
-      return
-    }
-    persistChange()
-    const seconds = Math.ceil((framesDeadline(queued) - startAt) / 1000)
-    const shortage = granted < fresh.length ? ` Chỉ còn đủ lượt cho ${batch.length}/${targets.length} cú máy.` : ''
-    const free = retries.length > 0 ? ` ${retries.length} ảnh lỗi được thử lại không tính lượt.` : ''
+    const label = generationTierLabel(tier).toLocaleLowerCase('vi')
+    setGeneratingFrames(true)
     say(
-      batch.length === 1
-        ? `Mình đang tạo ảnh ${label.toLocaleLowerCase('vi')} cho cú máy ${batch[0]}, khoảng ${seconds} giây.${shortage}${free}`
-        : `Mình đang tạo ${batch.length} ảnh ${label.toLocaleLowerCase('vi')} cho ${scriptHeading(script)}, khoảng ${seconds} giây.${shortage}${free}`,
+      shotNumbers.length === 1
+        ? `Đang tạo khung hình ${label} bằng Cloudflare AI cho cú máy ${shotNumbers[0]}…`
+        : `Đang tạo ${shotNumbers.length} khung hình ${label} bằng Cloudflare AI cho ${scriptHeading(script)}…`,
     )
 
-    // Báo xong khi ảnh cuối cùng của bảng tạo xong (bỏ qua nếu có lượt tạo mới nối tiếp hoặc bảng đã bị lập lại)
-    const batchIds = new Set(allShots(queued).filter((shot) => batch.includes(shot.number)).map((shot) => shot.id))
-    later(() => {
-      const latest = loadStoryboards(projectId)[script.id]
-      if (!latest || !allShots(latest).some((shot) => batchIds.has(shot.id)) || pendingShots(latest).length > 0) return
-      const stats = frameStats(latest)
+    try {
+      const res = await storyboardService.generateFrames(projectId, script.id, shotNumbers, tier)
+      const updatedBoard = mapApiStoryboardToFrontend(res.storyboard, board.aspectRatio, board)
+      saveStoryboard(projectId, updatedBoard)
+      setImageQuota(res.quota)
       persistChange()
-      if (stats.failed > 0) {
-        say(
-          `Xong lượt tạo ảnh ${scriptHeading(script)}: ${stats.ready}/${stats.total} cú máy đã có ảnh, ${stats.failed} ảnh bị lỗi. Bấm “Thử lại” trên thẻ lỗi (không tính lượt) hoặc nhắn “tạo ảnh cả tập”.`,
-          'error',
-        )
-        toast.warning(`${stats.failed} ảnh tạo thất bại`, { description: 'Thử lại không tính lượt.' })
-      } else {
-        say(`Xong khung hình ${scriptHeading(script)}: ${stats.ready}/${stats.total} cú máy đã có ảnh. Muốn tạo lại cú máy nào thì nhắn “tạo lại ảnh cú máy 3”, hoặc bấm nút tạo lại trên thẻ.`)
-        toast.success('Đã tạo xong khung hình')
-      }
-    }, framesDeadline(queued) - startAt + 150)
+      const createdCount = res.variants.length
+      const skippedNote =
+        res.skipped_due_to_quota > 0
+          ? ` (${res.skipped_due_to_quota} cú máy bỏ qua do hết lượt hôm nay)`
+          : ''
+      say(`Đã tạo xong ${createdCount} khung hình cho ${scriptHeading(script)} và lưu lên Cloudinary.${skippedNote}`)
+      toast.success(`Đã tạo ${createdCount} khung hình`)
+    } catch (error) {
+      const msg = isApiError(error) ? error.message : 'Không thể tạo khung hình bằng Cloudflare AI.'
+      say(msg, 'error')
+      toast.error(msg)
+    } finally {
+      setGeneratingFrames(false)
+    }
   }
 
   /** Chọn nhân vật trong khung của một cú máy (từ chi tiết nhân vật ở Khung hình). */
@@ -468,50 +495,79 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
   /* ------------------------------------- Chat ------------------------------------- */
 
-  function send(text: string) {
+  async function send(text: string) {
     pushMessage(projectId, 'user', text)
     // Lệnh áp dụng cho tập đang chọn lúc gửi
     const target = episode
+    const command = parseDirectorCommand(text)
+
+    if (command.kind === 'generate') {
+      requestGeneration(target)
+      return
+    }
+    if (command.kind === 'frames' || command.kind === 'clips' || command.kind === 'export' || command.kind === 'voice') {
+      setReplying(true)
+      later(() => {
+        setReplying(false)
+        if (command.kind === 'frames') {
+          const board = target ? loadStoryboards(projectId)[target.id] : undefined
+          if (command.shotNumber !== undefined) generateFrames(target, [command.shotNumber])
+          else if (!board) generateFrames(target, [])
+          else {
+            const missing = shotsMissingFrames(board)
+            if (missing.length > 0) generateFrames(target, missing)
+            else say('Mọi cú máy của tập này đã có hoặc đang tạo khung hình. Muốn đổi ảnh nào thì nhắn “tạo lại ảnh cú máy 3”.')
+          }
+        } else if (command.kind === 'clips') {
+          const board = target ? loadStoryboards(projectId)[target.id] : undefined
+          if (command.shotNumber !== undefined) generateClips(target, [command.shotNumber])
+          else if (!board) generateClips(target, [])
+          else {
+            const missing = shotsMissingClips(board)
+            if (missing.length > 0) generateClips(target, missing)
+            else say('Mọi cú máy của tập này đã có hoặc đang tạo clip. Muốn làm lại cú nào thì nhắn “tạo lại video cú máy 3”.')
+          }
+        } else if (command.kind === 'export') {
+          say('Bấm “Xuất phim” ở góc trên khu vực Video để chọn tỉ lệ, độ phân giải và chất lượng rồi xác nhận nhé.')
+          if (target && loadStoryboards(projectId)[target.id] && mode !== 'video') navigate(projectPaths.video(projectId))
+        } else if (command.kind === 'voice') {
+          const board = target ? loadStoryboards(projectId)[target.id] : undefined
+          if (!board) readVoices(target, [])
+          else {
+            const pending = linesToRead(board, loadVoiceSettings(projectId))
+            if (pending.length > 0) readVoices(target, pending)
+            else say(voiceLines(board).length === 0 ? 'Tập này chưa có lời thoại hay lời dẫn để lồng tiếng.' : 'Mọi câu của tập này đã có hoặc đang đọc giọng.')
+          }
+        }
+      }, REPLY_MS)
+      return
+    }
+
+    if (!target) {
+      say('Dự án chưa có tập kịch bản nào để trao đổi với Trợ lý đạo diễn.', 'error')
+      return
+    }
+
     setReplying(true)
-    later(() => {
+    try {
+      const res = await storyboardService.chat(projectId, target.id, text)
+      setBackendRemainingChats(res.quota.remaining_ai_chats)
+      const existingBoards = loadStoryboards(projectId)
+      for (const ep of res.episodes) {
+        if (ep.storyboard) {
+          saveStoryboard(projectId, mapApiStoryboardToFrontend(ep.storyboard, existingBoards[ep.id]?.aspectRatio ?? '16:9', existingBoards[ep.id]))
+        }
+      }
+      persistChange()
+      const lastAssistant = [...res.messages].reverse().find((m) => m.sender === 'assistant')
+      say(lastAssistant?.message_text ?? 'Đã cập nhật bảng phân cảnh theo yêu cầu của bạn.')
+    } catch (error) {
+      const msg = isApiError(error) ? error.message : 'Không thể kết nối Trợ lý đạo diễn Gemini.'
+      say(msg, 'error')
+      toast.error(msg)
+    } finally {
       setReplying(false)
-      const command = parseDirectorCommand(text)
-      if (command.kind === 'generate') requestGeneration(target)
-      else if (command.kind === 'frames') {
-        const board = target ? loadStoryboards(projectId)[target.id] : undefined
-        if (command.shotNumber !== undefined) generateFrames(target, [command.shotNumber])
-        else if (!board) generateFrames(target, [])
-        else {
-          const missing = shotsMissingFrames(board)
-          if (missing.length > 0) generateFrames(target, missing)
-          else say('Mọi cú máy của tập này đã có hoặc đang tạo khung hình. Muốn đổi ảnh nào thì nhắn “tạo lại ảnh cú máy 3”.')
-        }
-      } else if (command.kind === 'clips') {
-        const board = target ? loadStoryboards(projectId)[target.id] : undefined
-        if (command.shotNumber !== undefined) generateClips(target, [command.shotNumber])
-        else if (!board) generateClips(target, [])
-        else {
-          const missing = shotsMissingClips(board)
-          if (missing.length > 0) generateClips(target, missing)
-          else say('Mọi cú máy của tập này đã có hoặc đang tạo clip. Muốn làm lại cú nào thì nhắn “tạo lại video cú máy 3”.')
-        }
-      } else if (command.kind === 'export') {
-        say('Bấm “Xuất phim” ở góc trên khu vực Video để chọn tỉ lệ, độ phân giải và chất lượng rồi xác nhận nhé.')
-        if (target && loadStoryboards(projectId)[target.id] && mode !== 'video') navigate(projectPaths.video(projectId))
-      } else if (command.kind === 'voice') {
-        const board = target ? loadStoryboards(projectId)[target.id] : undefined
-        if (!board) readVoices(target, [])
-        else {
-          const pending = linesToRead(board, loadVoiceSettings(projectId))
-          if (pending.length > 0) readVoices(target, pending)
-          else say(voiceLines(board).length === 0 ? 'Tập này chưa có lời thoại hay lời dẫn để lồng tiếng.' : 'Mọi câu của tập này đã có hoặc đang đọc giọng.')
-        }
-      } else if (command.kind === 'editShot') {
-        if (target) editShot(target, command.shotNumber, { ...(command.size ? { size: command.size } : {}), ...(command.movement ? { movement: command.movement } : {}) })
-        else say('Dự án chưa có tập kịch bản nào để sửa phân cảnh.', 'error')
-      } else if (command.kind === 'editShotMissingChange') say(`Bạn muốn đổi cú máy ${command.shotNumber} thế nào?\n${HELP}`)
-      else say(HELP)
-    }, REPLY_MS)
+    }
   }
 
   const processingLabel = replying
@@ -582,11 +638,13 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
           frames={{
             now,
             tier,
+            quota: imageQuota,
+            generating: generatingFrames,
             onTierChange: (next) => {
               setTier(next)
               saveSelectedTier(next)
             },
-            onGenerateFrames: (shotNumbers) => generateFrames(episode, shotNumbers),
+            onGenerateFrames: (shotNumbers) => void generateFrames(episode, shotNumbers),
             onCharactersChanged: persistChange,
             onShotCharactersChange: saveShotCharacters,
           }}

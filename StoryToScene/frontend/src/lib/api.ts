@@ -39,13 +39,19 @@ function normalizeApiError(error: unknown): ApiError {
       }
     }
 
+    const firstFieldError = fieldErrors
+      ? Object.values(fieldErrors).flat().find((msg) => msg.trim().length > 0)
+      : undefined
+
     return {
       code: typeof record.code === 'string' ? record.code : 'unknown_error',
-      message: typeof record.message === 'string'
-        ? record.message
-        : error.response
-          ? 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.'
-          : 'Không thể kết nối máy chủ. Vui lòng thử lại.',
+      message: firstFieldError
+        ? firstFieldError
+        : typeof record.message === 'string'
+          ? record.message
+          : error.response
+            ? 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.'
+            : 'Không thể kết nối máy chủ. Vui lòng thử lại.',
       status: error.response?.status ?? 0,
       fieldErrors,
     }

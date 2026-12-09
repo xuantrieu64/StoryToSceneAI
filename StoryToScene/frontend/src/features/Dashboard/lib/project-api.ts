@@ -96,6 +96,8 @@ export function toDashboardProject(
     setting: dashboardSetting(project.context),
     chapterCount: project.chapter_count ?? cached?.chapterCount ?? 0,
     scriptCount: project.script_count ?? cached?.scriptCount ?? 0,
+    characterCount: project.character_count ?? cached?.characterCount ?? 0,
+    storyboardCount: project.storyboard_count ?? cached?.storyboardCount ?? 0,
     createdAt,
     updatedAt: project.updated_at ?? cached?.updatedAt ?? createdAt,
   }

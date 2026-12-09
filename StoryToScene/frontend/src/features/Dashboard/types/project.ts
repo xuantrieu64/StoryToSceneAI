@@ -42,6 +42,8 @@ export type Project = CreateProjectInput & {
   storytellingStyle?: ProjectCatalogItem | null
   chapterCount: number
   scriptCount: number
+  characterCount?: number
+  storyboardCount?: number
   createdAt: string
   updatedAt: string
 }

@@ -123,6 +123,100 @@ class AiQuotaService
         ];
     }
 
+    public function ensureCanGenerateImage(User $user, string $tier): array
+    {
+        $info = $this->resolveQuota($user);
+        $plan = $info['plan'];
+        $quota = $info['quota'];
+
+        $isPremium = $tier === 'premium';
+        $limit = $isPremium
+            ? (int) ($plan?->daily_prem_images_limit ?? 0)
+            : (int) ($plan?->daily_std_images_limit ?? 5);
+        $used = $isPremium
+            ? (int) $quota->used_prem_images_today
+            : (int) $quota->used_std_images_today;
+
+        if ($limit <= 0) {
+            throw new QuotaExceededException(
+                $isPremium
+                    ? "Gói {$plan?->name} không bao gồm lượt tạo ảnh Cao cấp. Vui lòng nâng cấp gói hoặc chọn chất lượng Thường."
+                    : "Gói {$plan?->name} không hỗ trợ tạo ảnh."
+            );
+        }
+
+        if ($used >= $limit) {
+            $tierLabel = $isPremium ? 'Cao cấp' : 'Thường';
+            throw new QuotaExceededException(
+                "Bạn đã sử dụng hết {$limit} lượt tạo ảnh {$tierLabel} hôm nay của gói {$plan?->name}."
+            );
+        }
+
+        return [
+            'quota' => $quota,
+            'plan' => $plan,
+            'limit' => $limit,
+            'used' => $used,
+            'remaining' => max(0, $limit - $used),
+        ];
+    }
+
+    public function consumeImageTurn(User $user, string $tier, ?int $projectId = null, array $meta = []): array
+    {
+        return DB::transaction(function () use ($user, $tier, $projectId, $meta) {
+            $info = $this->ensureCanGenerateImage($user, $tier);
+            /** @var UserQuota $quota */
+            $quota = UserQuota::where('id', $info['quota']->id)->lockForUpdate()->firstOrFail();
+
+            $column = $tier === 'premium' ? 'used_prem_images_today' : 'used_std_images_today';
+            if ((int) $quota->{$column} >= $info['limit']) {
+                throw new QuotaExceededException('Bạn đã hết lượt tạo ảnh hôm nay.');
+            }
+
+            $quota->increment($column);
+            $quota->refresh();
+
+            UsageLog::create([
+                'user_id' => $user->id,
+                'project_id' => $projectId,
+                'resource_type' => $tier === 'premium' ? 'prem_image' : 'std_image',
+                'amount' => 1,
+                'unique_key' => (string) \Illuminate\Support\Str::uuid(),
+                'meta_json' => $meta,
+                'created_at' => now(),
+            ]);
+
+            return $this->formatImageQuotaSummary($user);
+        });
+    }
+
+    public function formatImageQuotaSummary(User $user): array
+    {
+        $info = $this->resolveQuota($user);
+        $plan = $info['plan'];
+        $quota = $info['quota'];
+
+        $stdLimit = (int) ($plan?->daily_std_images_limit ?? 5);
+        $premLimit = (int) ($plan?->daily_prem_images_limit ?? 0);
+        $stdUsed = (int) $quota->used_std_images_today;
+        $premUsed = (int) $quota->used_prem_images_today;
+
+        return [
+            'plan_code' => $plan?->code ?? 'free',
+            'plan_name' => $plan?->name ?? 'Miễn phí',
+            'standard' => [
+                'limit' => $stdLimit,
+                'used' => $stdUsed,
+                'remaining' => max(0, $stdLimit - $stdUsed),
+            ],
+            'premium' => [
+                'limit' => $premLimit,
+                'used' => $premUsed,
+                'remaining' => max(0, $premLimit - $premUsed),
+            ],
+        ];
+    }
+
     private function resolveDefaultPlan(): ?Plan
     {
         return Plan::whereRaw('LOWER(code) = ?', ['free'])->first()

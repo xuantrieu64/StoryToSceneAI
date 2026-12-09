@@ -157,7 +157,7 @@ function normalizeShot(value: unknown): Shot | null {
     sound: isString(item.sound) ? item.sound : '',
     duration: typeof item.duration === 'number' && item.duration > 0 ? item.duration : 3,
     ...optionalString('transition', item.transition),
-    ...(isString(item.image) && item.image.startsWith('data:image/') ? { image: item.image } : {}),
+    ...(isString(item.image) && (item.image.startsWith('data:image/') || item.image.startsWith('http://') || item.image.startsWith('https://') || item.image.startsWith('/')) ? { image: item.image } : {}),
     ...(normalizeFrame(item.frame) ? { frame: normalizeFrame(item.frame) } : {}),
     ...optionalString('delivery', item.delivery ?? legacyDelivery(item)),
     ...(normalizeVoice(item.voice) ? { voice: normalizeVoice(item.voice) } : {}),
@@ -302,6 +302,16 @@ export function saveStoryboard(projectId: string, storyboard: Storyboard): boole
     const all = loadStoryboards(projectId)
     all[storyboard.scriptId] = storyboard
     window.localStorage.setItem(keyFor(projectId), JSON.stringify(all))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Ghi đè toàn bộ map bảng phân cảnh của dự án theo dữ liệu chuẩn từ database. */
+export function replaceStoryboards(projectId: string, boards: Record<string, Storyboard>): boolean {
+  try {
+    window.localStorage.setItem(keyFor(projectId), JSON.stringify(boards))
     return true
   } catch {
     return false
