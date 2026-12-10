@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { AudioLines, BookOpen, Check, Download, LoaderCircle, Mic, Pause, PencilLine, RefreshCw, Users, Volume2 } from 'lucide-react'
+import { AudioLines, BookOpen, Check, Download, LoaderCircle, Mic, Pause, PencilLine, Play, RefreshCw, Users, Volume2 } from 'lucide-react'
 import { nameKey } from '@/features/characters/lib/character-storage'
 import { getApprovedAssetImage, type ApiProjectAsset } from '@/services/characterService'
 import { cn } from '@/lib/utils'
@@ -42,6 +42,15 @@ type VoiceWorkspaceProps = {
 
 const formatNumber = (value: number) => value.toLocaleString('vi-VN')
 
+function formatAudioClock(totalSeconds: number): string {
+  const safe = Math.max(0, Math.round(totalSeconds))
+  const mins = Math.floor(safe / 60)
+  const secs = safe % 60
+  return `${mins}:${String(secs).padStart(2, '0')}`
+}
+
+const VOICE_PLAY_EVENT = 'storytoscene:voice-line-play'
+
 const GENDER_LABEL: Record<string, string> = {
   female: 'Nữ',
   male: 'Nam',
@@ -68,7 +77,6 @@ export function VoiceWorkspace({
   const characters = characterAssets.filter((asset) => asset.asset_type === 'character')
   const quota = voiceWorkspace?.quota
   const cycleLimit = quota?.voice_chars_per_cycle ?? 0
-  const usedChars = quota?.used_voice_chars ?? 0
   const remainingChars = quota?.remaining_voice_chars ?? 0
 
   function speakerSettingFor(speaker: string): SpeakerBackendSetting {
@@ -95,7 +103,6 @@ export function VoiceWorkspace({
   const readyCount = statuses.filter((s) => s === 'ready').length
   const outdatedCount = statuses.filter((s) => s === 'outdated').length
   const pendingCount = statuses.filter((s) => s === 'generating' || s === 'queued').length
-  const totalChars = allLines.reduce((sum, line) => sum + line.chars, 0)
   const toRead = allLines.filter((_, idx) => statuses[idx] === 'none' || statuses[idx] === 'outdated')
   const toReadChars = toRead.reduce((sum, line) => sum + line.chars, 0)
 
@@ -149,7 +156,9 @@ export function VoiceWorkspace({
       ? `Đang lồng tiếng bằng ElevenLabs…`
       : readyCount === 0 && outdatedCount === 0
         ? 'Chưa có giọng nào'
-        : `${readyCount}/${allLines.length} câu đã có giọng`
+        : toRead.length > 0
+          ? `${readyCount}/${allLines.length} câu có giọng`
+          : `${readyCount}/${allLines.length} câu đã có giọng`
 
   const distinctVoices = new Set(
     speakers.map((item) => speakerSettingFor(item.speaker).ttsVoiceId).filter(Boolean),
@@ -174,18 +183,22 @@ export function VoiceWorkspace({
                 )}
               </p>
               <p className="mb-0 mt-0.5 text-xs leading-5 text-[#6b7280]">
-                Gói <b className="font-semibold text-[#111827]">{quota?.plan_name ?? 'Đang tải'}</b> · cả tập{' '}
-                {formatNumber(totalChars)} ký tự · chu kỳ đã dùng {formatNumber(usedChars)}, còn{' '}
+                Tính theo số ký tự đọc · gói <b className="font-semibold text-[#111827]">{quota?.plan_name ?? 'Đang tải'}</b> còn{' '}
                 <b className={cn('font-semibold', remainingChars === 0 ? 'text-[#dc2626]' : 'text-[#111827]')}>
                   {formatNumber(remainingChars)}/{formatNumber(cycleLimit)}
                 </b>{' '}
-                ký tự
-                {quota?.cycle_end_date && <span> · hết hạn chu kỳ {quota.cycle_end_date}</span>}
+                ký tự · file giữ tới khi đọc lại hoặc xóa tập
+                {quota?.cycle_end_date && <span> · hết hạn {quota.cycle_end_date}</span>}
               </p>
             </div>
           </div>
           <button
-            className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#39b536] px-4 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] disabled:cursor-not-allowed disabled:bg-[#a7dca5]"
+            className={cn(
+              'inline-flex h-10 items-center gap-2 rounded-lg px-4 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] disabled:cursor-not-allowed',
+              (readyCount > 0 || outdatedCount > 0) && toRead.length > 0 && !generating
+                ? 'border border-[#d1d5db] bg-white text-[#111827] shadow-2xs hover:border-[#39b536] hover:bg-[#f3faf2] hover:text-[#198c22] disabled:border-[#e5e7eb] disabled:text-[#9ca3af]'
+                : 'bg-[#39b536] text-white shadow-sm hover:bg-[#32a92f] disabled:bg-[#a7dca5]',
+            )}
             disabled={!canGenerateBatch}
             onClick={() => onRead(toRead)}
             title={
@@ -201,7 +214,9 @@ export function VoiceWorkspace({
             {generating
               ? 'Đang lồng tiếng…'
               : toRead.length > 0
-                ? `Lồng tiếng cả tập · ${formatNumber(toReadChars)} ký tự`
+                ? readyCount > 0 || outdatedCount > 0
+                  ? `Đọc ${toRead.length} câu còn thiếu · ${formatNumber(toReadChars)} ký tự`
+                  : `Lồng tiếng cả tập · ${formatNumber(toReadChars)} ký tự`
                 : 'Đã lồng tiếng cả tập'}
           </button>
         </div>
@@ -290,7 +305,7 @@ export function VoiceWorkspace({
                     </button>
                   ))}
                 </div>
-                <PreviewButton speaker={item.speaker} voice={selectedVoice} />
+                <PreviewButton key={selectedVoice?.preview_url ?? 'none'} speaker={item.speaker} voice={selectedVoice} />
               </li>
             )
           })}
@@ -325,7 +340,7 @@ export function VoiceWorkspace({
                 return (
                   <VoiceLineRow
                     disabled={generating || remainingChars < line.chars}
-                    key={line.id}
+                    key={`${line.id}:${lineRender(line)?.id ?? lineRender(line)?.audioUrl ?? 'none'}`}
                     line={line}
                     onRead={() => onRead([line])}
                     onSaveText={(text) => onSaveLineText(line, text)}
@@ -348,10 +363,11 @@ function PreviewButton({ speaker, voice }: { speaker: string; voice?: ApiTtsVoic
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
   useEffect(() => {
-    setPlaying(false)
-    if (audioRef.current) {
-      audioRef.current.pause()
-      audioRef.current.currentTime = 0
+    const audio = audioRef.current
+    return () => {
+      if (audio) {
+        audio.pause()
+      }
     }
   }, [voice?.preview_url])
 
@@ -418,14 +434,71 @@ const STATUS_LABEL: Record<VoiceStatus, { label: string; dot: string; chip: stri
   outdated: { label: 'Cần đọc lại', dot: 'bg-[#f59e0b]', chip: 'bg-[#fffbeb] text-[#b45309]' },
 }
 
-/** Một câu đọc: người nói · cú máy · ký tự · trạng thái · <audio> phát lại · tải xuống · đọc lại · sửa lời. */
+/** Một câu đọc: người nói · cú máy · ký tự · trạng thái · nút phát ▶ 0:03 · tải xuống · đọc lại · sửa lời. */
 function VoiceLineRow({ line, status, setting, disabled, onRead, onSaveText }: VoiceLineRowProps) {
   const [editing, setEditing] = useState<string | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [metaDuration, setMetaDuration] = useState<number | null>(null)
+  const [downloading, setDownloading] = useState(false)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
   const busy = status === 'queued' || status === 'generating'
   const render = lineRender(line)
   const audioUrl = render?.audioUrl
-  const seconds = render?.durationSeconds ?? estimateSeconds(line.chars, { preset: 'Trung tính', speed: setting.speedRate })
+  const seconds = metaDuration ?? render?.durationSeconds ?? estimateSeconds(line.chars, { preset: 'Trung tính', speed: setting.speedRate })
   const config = STATUS_LABEL[status]
+
+  useEffect(() => {
+    const audio = audioRef.current
+    const handleOtherPlay = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail
+      if (detail !== line.id && audio && !audio.paused) {
+        audio.pause()
+      }
+    }
+    window.addEventListener(VOICE_PLAY_EVENT, handleOtherPlay)
+    return () => {
+      window.removeEventListener(VOICE_PLAY_EVENT, handleOtherPlay)
+      audio?.pause()
+    }
+  }, [line.id, audioUrl])
+
+  function togglePlay() {
+    const audio = audioRef.current
+    if (!audio || !audioUrl) return
+    if (!audio.paused) {
+      audio.pause()
+      return
+    }
+    window.dispatchEvent(new CustomEvent(VOICE_PLAY_EVENT, { detail: line.id }))
+    void audio.play().catch(() => {
+      setPlaying(false)
+      toast.error('Không phát được file giọng đọc từ Cloudinary')
+    })
+  }
+
+  async function handleDownload() {
+    if (!audioUrl || downloading) return
+    const fileName = `cu-may-${line.shot.number}-${line.kind === 'narration' ? 'loi-dan' : 'thoai'}.mp3`
+    setDownloading(true)
+    try {
+      const response = await fetch(audioUrl)
+      if (!response.ok) throw new Error('fetch failed')
+      const blob = await response.blob()
+      const objectUrl = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.download = fileName
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(objectUrl)
+    } catch {
+      window.open(audioUrl, '_blank', 'noopener,noreferrer')
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   function save() {
     if (editing === null) return
@@ -439,21 +512,67 @@ function VoiceLineRow({ line, status, setting, disabled, onRead, onSaveText }: V
 
   return (
     <li className={cn('rounded-lg border px-3 py-2.5', status === 'outdated' ? 'border-[#fde68a] bg-[#fffdf5]' : 'border-[#eceef1] bg-white')}>
+      {audioUrl && (
+        <audio
+          key={audioUrl}
+          onEnded={() => {
+            setPlaying(false)
+            setCurrentTime(0)
+          }}
+          onLoadedMetadata={(event) => {
+            const duration = event.currentTarget.duration
+            if (Number.isFinite(duration) && duration > 0) {
+              setMetaDuration(duration)
+            }
+          }}
+          onPause={() => setPlaying(false)}
+          onPlay={() => setPlaying(true)}
+          onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+          preload="metadata"
+          ref={audioRef}
+          src={audioUrl}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', config.dot)} />
         <p className="m-0 min-w-0 flex-1 text-[13px]">
           <span className="font-semibold text-[#111827]">{line.speaker}</span>
           {line.delivery && <span className="text-[#6b7280]"> ({line.delivery})</span>}
           <span className="ml-2 text-xs text-[#9ca3af]">
-            Cú máy {line.shot.number} · {line.chars} ký tự · ~{seconds}s
+            Cú máy {line.shot.number} · {line.chars} ký tự · ~{Math.max(1, Math.round(seconds))}s
           </span>
         </p>
         <span className={cn('inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-medium', config.chip)}>
           {status === 'ready' && <Check aria-hidden="true" className="size-3" strokeWidth={3} />}
           {config.label}
         </span>
-        <div className="flex shrink-0 items-center gap-1">
-          {status === 'none' && (
+        <div className="flex shrink-0 items-center gap-1.5">
+          {busy ? (
+            <span className="inline-flex h-8 items-center gap-1.5 px-2 text-xs text-[#6b7280]">
+              <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin text-[#39b536]" />
+              Đang đọc…
+            </span>
+          ) : audioUrl ? (
+            <button
+              aria-label={playing ? `Dừng nghe ${line.speaker}` : `Nghe giọng ${line.speaker}`}
+              className={cn(
+                'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-[#39b536]',
+                playing
+                  ? 'border-[#39b536] bg-[#ecf8eb] text-[#198c22]'
+                  : 'border-[#e5e7eb] bg-white text-[#111827] shadow-2xs hover:border-[#d1d5db] hover:bg-[#f9fafb]',
+              )}
+              onClick={togglePlay}
+              title={playing ? 'Dừng phát' : 'Nhấn để nghe'}
+              type="button"
+            >
+              {playing ? (
+                <Pause aria-hidden="true" className="size-3.5 fill-current text-[#39b536]" />
+              ) : (
+                <Play aria-hidden="true" className="size-3.5 text-[#c2410c]" />
+              )}
+              <span>{formatAudioClock(playing ? currentTime : Math.max(1, seconds))}</span>
+            </button>
+          ) : (
             <button
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#b9e3b6] bg-[#f6fbf5] px-2.5 text-xs font-medium text-[#198c22] hover:bg-[#ecf8eb] disabled:cursor-not-allowed disabled:opacity-50"
               disabled={disabled || busy}
@@ -464,24 +583,17 @@ function VoiceLineRow({ line, status, setting, disabled, onRead, onSaveText }: V
               Đọc · {line.chars} ký tự
             </button>
           )}
-          {busy && (
-            <span className="inline-flex h-8 items-center gap-1.5 px-2 text-xs text-[#6b7280]">
-              <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin text-[#39b536]" />
-              Đang đọc…
-            </span>
-          )}
           {audioUrl ? (
-            <a
+            <button
               aria-label={`Tải giọng câu cú máy ${line.shot.number}`}
-              className="grid size-8 place-items-center rounded-md text-[#6b7280] transition-colors hover:bg-[#f3f4f6] hover:text-[#111827]"
-              download={`cu-may-${line.shot.number}-${line.kind === 'narration' ? 'loi-dan' : 'thoai'}.mp3`}
-              href={audioUrl}
-              rel="noreferrer"
-              target="_blank"
+              className="grid size-8 place-items-center rounded-md border border-[#e5e7eb] bg-white text-[#111827] shadow-2xs transition-colors hover:border-[#39b536] hover:bg-[#f3faf2] hover:text-[#198c22] focus-visible:outline-2 focus-visible:outline-[#39b536] disabled:cursor-wait disabled:opacity-60"
+              disabled={downloading}
+              onClick={() => void handleDownload()}
               title={`Tải giọng câu cú máy ${line.shot.number} (.mp3)`}
+              type="button"
             >
-              <Download className="size-3.5" />
-            </a>
+              {downloading ? <LoaderCircle className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+            </button>
           ) : (
             <IconAction disabled label="Chưa có file âm thanh để tải" onClick={() => undefined}>
               <Download className="size-3.5" />
@@ -502,14 +614,7 @@ function VoiceLineRow({ line, status, setting, disabled, onRead, onSaveText }: V
       </div>
 
       {editing === null ? (
-        <>
-          <p className="mb-0 ml-5 mt-1 text-[13px] leading-5 text-[#374151]">“{line.text}”</p>
-          {audioUrl && (
-            <div className="ml-5 mt-2">
-              <audio className="h-8 w-full max-w-[420px]" controls preload="none" src={audioUrl} />
-            </div>
-          )}
-        </>
+        <p className="mb-0 ml-5 mt-1 text-[13px] leading-5 text-[#374151]">“{line.text}”</p>
       ) : (
         <div className="ml-5 mt-2">
           <textarea

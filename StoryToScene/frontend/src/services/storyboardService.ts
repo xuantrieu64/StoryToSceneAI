@@ -239,9 +239,7 @@ export function mapApiStoryboardToFrontend(
               },
             },
           }
-        : prev?.voice
-          ? { voice: prev.voice }
-          : {}),
+        : {}),
       ...(prev?.clip ? { clip: prev.clip } : {}),
       ...(prev?.transition ? { transition: prev.transition } : {}),
     }

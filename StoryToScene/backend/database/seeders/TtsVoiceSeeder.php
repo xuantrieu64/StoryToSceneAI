@@ -94,6 +94,16 @@ class TtsVoiceSeeder extends Seeder
                 'sort_order' => 9,
                 'is_active' => true,
             ],
+            
+            [
+                'provider_voice_id' => 'ueSxRO0nLF1bj93J2hVt', // Bắt buộc, không trùng (unique)
+                'label' => 'Nam Triều',      // Tên hiển thị trong dropdown frontend
+                'gender' => 'female',                       // 'female' | 'male' | 'neutral'
+                'language' => 'vi',                         // 'vi' hoặc 'en' (ưu tiên xếp lên trước theo ngôn ngữ dự án)
+                'preview_url' => 'https://storage.googleapis.com/eleven-public-prod/database/workspace/9cfc9cdb092a4e24bc3788ea01cd647f/voices/CNrmeY3b5ryfO4WKIKMJ/NHQZMpmpzhlaRDWl2T4D.mp3', // Link nghe thử (có thể để null nếu chưa có)
+                'sort_order' => 10,                         // Thứ tự hiển thị
+                'is_active' => true,                        // true mới hiện ở dropdown
+            ],
         ];
 
         foreach ($voices as $voice) {

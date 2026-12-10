@@ -9,7 +9,7 @@
  * TODO(api): thay bằng job TTS ở backend.
  */
 import { allShots, loadStoryboards, updateShot, type Shot, type Storyboard, type StoryboardScene, type VoiceRender } from './storyboard-storage'
-import { loadVoiceSettings, NARRATOR, voiceSettingFor, type VoiceSetting } from './voice-settings'
+import { NARRATOR, voiceSettingFor, type VoiceSetting } from './voice-settings'
 
 export type VoiceKind = 'dialogue' | 'narration'
 
@@ -285,9 +285,11 @@ export function downloadPlaceholderWav(fileName: string, seconds: number) {
 }
 
 /** Tiến độ lồng tiếng của cả dự án (mọi tập đã có bảng phân cảnh) – cho Sidebar / Tổng quan. */
-export function episodeVoiceProgress(projectId: string, scripts: { id: string }[], now = Date.now()) {
+export function episodeVoiceProgress(projectId: string, scripts: { id: string }[]) {
   const boards = loadStoryboards(projectId)
-  const settings = loadVoiceSettings(projectId)
   const lines = scripts.flatMap((script) => (boards[script.id] ? voiceLines(boards[script.id]) : []))
-  return { ready: lines.filter((line) => voiceStatus(line, settings, now) === 'ready').length, total: lines.length }
+  return {
+    ready: lines.filter((line) => voiceStatusFromBackend(line) === 'ready').length,
+    total: lines.length,
+  }
 }

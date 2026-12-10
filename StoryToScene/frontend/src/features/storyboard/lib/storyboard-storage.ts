@@ -183,7 +183,23 @@ function normalizeVoiceRender(value: unknown): VoiceRender | undefined {
   if (!value || typeof value !== 'object') return undefined
   const item = value as Record<string, unknown>
   if (typeof item.startedAt !== 'number' || typeof item.durationMs !== 'number' || !isString(item.key)) return undefined
-  return { startedAt: item.startedAt, durationMs: item.durationMs, key: item.key, chars: typeof item.chars === 'number' ? item.chars : 0 }
+  const speedRate =
+    item.speedRate === 'slow' || item.speedRate === 'normal' || item.speedRate === 'fast'
+      ? item.speedRate
+      : undefined
+  return {
+    ...(isString(item.id) ? { id: item.id } : {}),
+    ...(isString(item.audioUrl) && item.audioUrl.trim() ? { audioUrl: item.audioUrl } : {}),
+    ...(typeof item.ttsVoiceId === 'number' ? { ttsVoiceId: item.ttsVoiceId } : {}),
+    ...(speedRate ? { speedRate } : {}),
+    ...(isString(item.sourceTextHash) ? { sourceTextHash: item.sourceTextHash } : {}),
+    ...(typeof item.charCount === 'number' ? { charCount: item.charCount } : {}),
+    ...(typeof item.durationSeconds === 'number' ? { durationSeconds: item.durationSeconds } : {}),
+    startedAt: item.startedAt,
+    durationMs: item.durationMs,
+    key: item.key,
+    chars: typeof item.chars === 'number' ? item.chars : 0,
+  }
 }
 
 function normalizeVoice(value: unknown): Shot['voice'] | undefined {
