@@ -76,6 +76,7 @@ export interface ProjectDetailResponse {
 
 export type DeleteProjectResponse = {
   message: string
+  quota?: ProjectQuota | null
 }
 
 export type ProjectContextPayload = {
@@ -106,11 +107,13 @@ export type UpdateProjectPayload = Partial<CreateProjectPayload>
 export type ProjectListEnvelope = {
   data: Project[]
   meta: ProjectListMeta
+  quota?: ProjectQuota | null
 }
 
 export type ProjectEnvelope = {
   message?: string
   data: Project
+  quota?: ProjectQuota | null
 }
 
 // Visual Style

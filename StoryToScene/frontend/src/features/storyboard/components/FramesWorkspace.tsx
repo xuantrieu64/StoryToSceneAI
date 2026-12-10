@@ -3,7 +3,7 @@ import { Image as ImageIcon, ImagePlus, LoaderCircle, PencilLine, RefreshCw, Tri
 import { TierToggle } from '@/features/characters/components/TierToggle'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import { generationTierLabel, generationTierLimit, remainingToday } from '@/features/characters/lib/generation-usage'
-import type { ImageQuotaSummary } from '@/services/characterService'
+import type { ApiProjectAsset, ImageQuotaSummary } from '@/services/characterService'
 import { cn } from '@/lib/utils'
 import { frameProgress, frameStats, frameStatus, shotsMissingFrames, TIER_DESCRIPTIONS, type FrameStatus } from '../lib/frames'
 import { allShots, sceneCharacters, sceneTitle, type Shot, type Storyboard } from '../lib/storyboard-storage'
@@ -16,8 +16,12 @@ type FramesWorkspaceProps = {
   now: number
   tier: GenerationTierId
   quota?: ImageQuotaSummary | null
+  characterAssets?: ApiProjectAsset[]
+  charactersLoading?: boolean
   generating?: boolean
   onTierChange: (tier: GenerationTierId) => void
+  onCharacterAssetsChange?: (assets: ApiProjectAsset[]) => void
+  onQuotaChange?: (quota: ImageQuotaSummary) => void
   /** Tạo (hoặc tạo lại) ảnh cho các cú máy. */
   onGenerate: (shotNumbers: number[]) => void
   /** Mở hộp sửa chi tiết cú máy (đổi mô tả, tải ảnh…). */
@@ -32,7 +36,7 @@ type FramesWorkspaceProps = {
  * Bước 6 – Khung hình (dùng chung cho tab "Khung hình" ở mục 5 và mục 6 trên Sidebar):
  * chọn chất lượng · nhân vật & ảnh mẫu · tiến độ · thẻ khung hình theo cảnh / cú máy của bảng phân cảnh.
  */
-export function FramesWorkspace({ projectId, storyboard, now, tier, quota, generating = false, onTierChange, onGenerate, onEditShot, onCharactersChanged, onShotCharactersChange }: FramesWorkspaceProps) {
+export function FramesWorkspace({ projectId, storyboard, now, tier, quota, characterAssets, charactersLoading = false, generating = false, onTierChange, onCharacterAssetsChange, onQuotaChange, onGenerate, onEditShot, onCharactersChanged, onShotCharactersChange }: FramesWorkspaceProps) {
   const stats = frameStats(storyboard, now)
   const tierLabel = generationTierLabel(tier).toLocaleLowerCase('vi')
   const remaining = quota ? quota[tier].remaining : remainingToday(tier)
@@ -55,10 +59,14 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, quota, gener
       </section>
 
       <FrameCharacterPanel
-        now={now}
+        assets={characterAssets}
+        loading={charactersLoading}
+        onAssetsChange={onCharacterAssetsChange}
         onChanged={onCharactersChanged}
+        onQuotaChange={onQuotaChange}
         onShotCharactersChange={onShotCharactersChange}
         projectId={projectId}
+        quota={quota}
         storyboard={storyboard}
         tier={tier}
       />

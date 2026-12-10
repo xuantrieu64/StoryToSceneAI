@@ -49,6 +49,3 @@ export type Project = CreateProjectInput & {
 }
 
 export const PROJECT_NAME_MAX_LENGTH = 120
-
-/** Hạn mức số dự án hiện tại. */
-export const PROJECT_LIMIT = 1

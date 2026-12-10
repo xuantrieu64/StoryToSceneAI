@@ -56,7 +56,7 @@ export const projectService = {
         return {
             projects: data.data,
             meta: data.meta,
-            quota: null,
+            quota: data.quota ?? null,
         };
     },
 

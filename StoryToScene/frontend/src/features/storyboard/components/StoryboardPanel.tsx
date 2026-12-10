@@ -20,7 +20,7 @@ import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { scriptHeading, type Script } from '@/features/script/lib/script-storage'
 import { cn } from '@/lib/utils'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
-import type { ImageQuotaSummary } from '@/services/characterService'
+import type { ApiProjectAsset, ImageQuotaSummary } from '@/services/characterService'
 import type { VoiceWorkspaceData } from '@/services/storyboardService'
 import { defaultExportSettings } from '../lib/clips'
 import { downloadStoryboardExcel } from '../lib/export-storyboard'
@@ -64,8 +64,12 @@ type StoryboardPanelProps = {
     now: number
     tier: GenerationTierId
     quota?: ImageQuotaSummary | null
+    characterAssets?: ApiProjectAsset[]
+    charactersLoading?: boolean
     generating?: boolean
     onTierChange: (tier: GenerationTierId) => void
+    onCharacterAssetsChange?: (assets: ApiProjectAsset[]) => void
+    onQuotaChange?: (quota: ImageQuotaSummary) => void
     onGenerateFrames: (shotNumbers: number[]) => void
     onCharactersChanged: () => void
     onShotCharactersChange: (shotNumber: number, names: string[]) => boolean
@@ -277,11 +281,15 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
             )}
             {tab === 'frames' && (
               <FramesWorkspace
+                characterAssets={frames.characterAssets}
+                charactersLoading={frames.charactersLoading}
                 generating={frames.generating}
                 now={frames.now}
+                onCharacterAssetsChange={frames.onCharacterAssetsChange}
                 onCharactersChanged={frames.onCharactersChanged}
                 onEditShot={openShot}
                 onGenerate={frames.onGenerateFrames}
+                onQuotaChange={frames.onQuotaChange}
                 onShotCharactersChange={frames.onShotCharactersChange}
                 onTierChange={frames.onTierChange}
                 projectId={props.projectId}
@@ -292,13 +300,12 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
             )}
             {tab === 'voice' && (
               <VoiceWorkspace
+                characterAssets={frames.characterAssets}
                 generating={voice.generating}
                 generatingShotNumbers={voice.generatingShotNumbers}
-                now={frames.now}
                 onRead={voice.onRead}
                 onSaveLineText={voice.onSaveLineText}
                 onUpdateSetting={voice.onUpdateSetting}
-                projectId={props.projectId}
                 storyboard={storyboard}
                 voiceWorkspace={voice.workspace}
               />

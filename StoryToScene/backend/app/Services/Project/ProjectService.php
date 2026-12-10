@@ -17,17 +17,36 @@ class ProjectService
 {
 
 
-    public function createProject(User $user, array $data): Project
+    public function getProjectQuota(User $user): array
     {
-        // 1. Kiểm tra hạn mức (max_active_projects) dựa trên gói hiện tại
-        $currentPlan = $user->currentPlan(); // Giả sử có method này trong User model
-        $activeProjectsCount = Project::where('user_id', $user->id)
-            ->whereNull('deleted_at')          // tường minh (SoftDeletes đã tự thêm)
+        $plan = $user->currentPlan();
+        $maxActiveProjects = $plan?->max_active_projects !== null
+            ? (int) $plan->max_active_projects
+            : 1;
+
+        $usedActiveProjects = Project::where('user_id', $user->id)
+            ->whereNull('deleted_at')
             ->whereNotIn('status', ['archived'])
             ->count();
 
-        if ($activeProjectsCount >= $currentPlan->max_active_projects) {
-            throw new QuotaExceededException("Bạn đã đạt giới hạn số lượng dự án cho gói hiện tại.");
+        return [
+            'plan_code' => $plan?->code ?? 'free',
+            'plan_name' => $plan?->name ?? 'Miễn phí',
+            'max_active_projects' => $maxActiveProjects,
+            'used_active_projects' => $usedActiveProjects,
+            'remaining_active_projects' => max(0, $maxActiveProjects - $usedActiveProjects),
+        ];
+    }
+
+    public function createProject(User $user, array $data): Project
+    {
+        // 1. Kiểm tra hạn mức (max_active_projects) dựa trên gói hiện tại
+        $quota = $this->getProjectQuota($user);
+
+        if ($quota['used_active_projects'] >= $quota['max_active_projects']) {
+            throw new QuotaExceededException(
+                "Gói {$quota['plan_name']} tạo tối đa {$quota['max_active_projects']} dự án. Vui lòng xóa bớt hoặc nâng gói để tạo thêm."
+            );
         }
 
         // 2. Transaction tạo dự án và bối cảnh

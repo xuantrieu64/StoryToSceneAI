@@ -1,3 +1,5 @@
+import type { ProjectQuota } from './project'
+
 export type CreditWallet = {
   id: number
   usable_credits: number
@@ -24,6 +26,7 @@ export type User = {
   two_factor_recovery_codes_remaining: number
   wallet?: CreditWallet | null
   ai_quota?: AiChatQuota | null
+  project_quota?: ProjectQuota | null
   last_login_at: string | null
   created_at: string | null
 }

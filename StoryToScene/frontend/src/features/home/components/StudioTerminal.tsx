@@ -33,7 +33,15 @@ export function StudioTerminal() {
         {/* Cột trái: khung hình + chỉ số kịch tính */}
         <div className="flex flex-col gap-4">
           <div className="relative aspect-[16/10] overflow-hidden rounded-xl ring-1 ring-white/10">
-            <img src={terminalStill} alt="" width={512} height={279} className="absolute inset-0 size-full object-cover" />
+            <img
+              src={terminalStill}
+              alt=""
+              width={512}
+              height={279}
+              decoding="async"
+              fetchPriority="high"
+              className="absolute inset-0 size-full object-cover"
+            />
             <div aria-hidden="true" className="absolute inset-0 bg-linear-to-t from-night-900/90 via-night-900/10 to-transparent" />
             <div className="absolute top-2.5 left-2.5 flex items-center gap-2">
               <span className="rounded bg-rose-600 px-1.5 py-0.5 text-2xs leading-4 font-bold text-white">REC • 24FPS</span>

@@ -59,7 +59,7 @@ export function PricingSection() {
                 <li className="flex items-start gap-2.5 text-[13px] leading-5">
                   <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-jade-500" strokeWidth={2.25} />
                   <span className="flex flex-col">
-                    <span className="font-semibold text-slate-700">Truyện tối đa {plan.max_story_words} từ</span>
+                    <span className="font-semibold text-slate-700">Truyện tối đa {formatNumberVN(plan.max_story_words)} từ</span>
                     <span className="text-xs leading-5 text-slate-500">Số từ trong mỗi truyện</span>
                   </span>
                 </li>

@@ -40,6 +40,10 @@ export type Character = {
   versions: CharacterVersion[]
   /** Phiên bản đang dùng cho các cú máy. */
   activeVersionId: string
+  /** ID ảnh đã duyệt từ DB (project_assets.approved_image_id). */
+  approvedImageId?: string | null
+  /** URL ảnh đã duyệt từ DB (project_asset_images.image_url). */
+  approvedImageUrl?: string | null
   /** Khóa ngoại hình xuyên cảnh (= đã duyệt khi bản đang dùng đã tạo xong). */
   lockAppearance: boolean
   createdAt: string
@@ -59,6 +63,13 @@ export const nameKey = (name: string) => name.normalize('NFC').trim().replace(/\
 
 const isString = (value: unknown): value is string => typeof value === 'string'
 
+const isImageSource = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  (value.startsWith('data:image/') ||
+    value.startsWith('http://') ||
+    value.startsWith('https://') ||
+    value.startsWith('/'))
+
 function normalizeVersion(value: unknown): CharacterVersion | null {
   if (!value || typeof value !== 'object') return null
   const item = value as Record<string, unknown>
@@ -70,8 +81,8 @@ function normalizeVersion(value: unknown): CharacterVersion | null {
     tier: item.tier === 'premium' ? 'premium' : 'standard',
     createdAt: item.createdAt,
     // Bản lưu cũ chưa có cờ: mọi bản sau v1 đều do "Tạo phiên bản" sinh ra
-    ...(item.generated === true || item.number > 1 || isString(item.image) ? { generated: true } : {}),
-    ...(isString(item.image) && item.image.startsWith('data:image/') ? { image: item.image } : {}),
+    ...(item.generated === true || item.number > 1 || isImageSource(item.image) ? { generated: true } : {}),
+    ...(isImageSource(item.image) ? { image: item.image } : {}),
   }
 }
 
@@ -90,6 +101,8 @@ function normalizeCharacter(value: unknown): Character | null {
     episodeIds: Array.isArray(item.episodeIds) ? item.episodeIds.filter(isString) : [],
     versions: versions.sort((a, b) => a.number - b.number),
     activeVersionId: isString(item.activeVersionId) && versions.some((version) => version.id === item.activeVersionId) ? item.activeVersionId : versions[0].id,
+    approvedImageId: isString(item.approvedImageId) ? item.approvedImageId : null,
+    approvedImageUrl: isImageSource(item.approvedImageUrl) ? item.approvedImageUrl : null,
     lockAppearance: item.lockAppearance === true,
     createdAt,
     updatedAt: isString(item.updatedAt) ? item.updatedAt : createdAt,

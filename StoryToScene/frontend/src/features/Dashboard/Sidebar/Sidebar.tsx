@@ -7,7 +7,6 @@ import { ShieldCheck } from 'lucide-react'
 import { useAuth } from '@/auth/useAuth'
 import { getLatestAiChatQuota, subscribeAiChatQuota } from '@/lib/ai-quota-store'
 import { paths } from '@/routes/paths'
-import { LogoMark } from '@/features/home/components/shared/Logo'
 import { LanguageToggle } from '@/features/home/components/LanguageToggle'
 
 /* Kéo thanh phân chia để đổi chiều rộng Sidebar (chỉ trên màn hình > 760px). */

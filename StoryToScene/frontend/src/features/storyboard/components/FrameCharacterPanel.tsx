@@ -1,28 +1,21 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Check, Clock, ImagePlus, LoaderCircle, PencilLine, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
-import { generationTierLabel, generationTierLimit } from '@/features/characters/lib/generation-usage'
-import {
-  createCharacter,
-  findByName,
-  loadCharacters,
-  nameKey,
-  referenceSample,
-  sampleStatus,
-  sampleVersions,
-  saveCharacters,
-  updateCharacter,
-  versionStatus,
-  withNewVersion,
-  withUploadedSample,
-  type Character,
-} from '@/features/characters/lib/character-storage'
-import { consumeGeneration, remainingToday } from '@/features/characters/lib/generation-usage'
+import { generationTierLabel } from '@/features/characters/lib/generation-usage'
+import { nameKey, saveCharacters } from '@/features/characters/lib/character-storage'
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
+import { isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import {
+  characterService,
+  getApprovedAssetImage,
+  mapAssetToCharacter,
+  type ApiProjectAsset,
+  type ImageQuotaSummary,
+} from '@/services/characterService'
 import { allShots, renameCharacterInStoryboards, sceneCharacters, type Storyboard } from '../lib/storyboard-storage'
 import { CharacterEditorDialog, type CharacterEditorValues } from './CharacterEditorDialog'
 import { CharacterSampleImage } from './CharacterSampleImage'
@@ -30,8 +23,12 @@ import { CharacterSampleImage } from './CharacterSampleImage'
 type FrameCharacterPanelProps = {
   projectId: string
   storyboard: Storyboard
-  now: number
   tier: GenerationTierId
+  quota?: ImageQuotaSummary | null
+  assets?: ApiProjectAsset[]
+  loading?: boolean
+  onAssetsChange?: (assets: ApiProjectAsset[]) => void
+  onQuotaChange?: (quota: ImageQuotaSummary) => void
   /** Báo màn hình đọc lại dữ liệu sau khi nhân vật / cú máy thay đổi. */
   onChanged: () => void
   /** Lưu danh sách nhân vật trong khung của một cú máy; false = không lưu được. */
@@ -41,96 +38,193 @@ type FrameCharacterPanelProps = {
 type EditorState = { mode: 'create' | 'edit'; key: number; characterId?: string; name: string }
 
 /**
- * Nhân vật ở bước Khung hình – dùng chung dữ liệu với mục 4 Nhân vật (cùng localStorage theo dự án, mọi tập):
- * danh sách vòng tròn · chi tiết (ảnh mẫu, mô tả, tạo / chọn ảnh mẫu, sửa, xóa) · chọn cú máy có nhân vật.
- * Tạo ảnh mẫu chỉ mô phỏng (chân dung vẽ trên frontend), không gọi API.
+ * Nhân vật ở bước Khung hình – lấy trực tiếp từ database (`project_assets` với `asset_type = 'character'`).
+ * Ảnh hiển thị chính thức lấy từ con trỏ `project_assets.approved_image_id` -> `project_asset_images.image_url`.
  */
-export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChanged, onShotCharactersChange }: FrameCharacterPanelProps) {
+export function FrameCharacterPanel({
+  projectId,
+  storyboard,
+  tier,
+  quota: propQuota,
+  assets: propAssets,
+  loading: propLoading = false,
+  onAssetsChange,
+  onQuotaChange,
+  onChanged,
+  onShotCharactersChange,
+}: FrameCharacterPanelProps) {
+  const [localAssets, setLocalAssets] = useState<ApiProjectAsset[]>([])
+  const [localQuota, setLocalQuota] = useState<ImageQuotaSummary | null>(null)
+  const [localLoading, setLocalLoading] = useState(propAssets === undefined)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [editor, setEditor] = useState<EditorState | null>(null)
-  const [pendingDelete, setPendingDelete] = useState<Character | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<ApiProjectAsset | null>(null)
+  const [generatingAssetId, setGeneratingAssetId] = useState<string | null>(null)
+  const [approvingImageId, setApprovingImageId] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
-  const characters = loadCharacters(projectId).filter((character) => character.kind === 'character')
-  const selected = characters.find((character) => character.id === selectedId) ?? null
-  const tierLabel = generationTierLabel(tier).toLocaleLowerCase('vi')
+  useEffect(() => {
+    if (propAssets !== undefined) return
+    let cancelled = false
+    characterService
+      .list(projectId)
+      .then((res) => {
+        if (cancelled) return
+        setLocalAssets(res.rawAssets)
+        setLocalQuota(res.quota)
+        saveCharacters(projectId, res.characters)
+      })
+      .catch((error) => {
+        if (cancelled) return
+        toast.error(isApiError(error) ? error.message : 'Không tải được danh sách nhân vật.')
+      })
+      .finally(() => {
+        if (!cancelled) setLocalLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, propAssets])
+
+  const allAssets = propAssets ?? localAssets
+  const characters = allAssets.filter((asset) => asset.asset_type === 'character')
+  const quota = propQuota ?? localQuota
+  const loading = propAssets !== undefined ? propLoading : localLoading
+  const selected = characters.find((asset) => asset.id === selectedId) ?? null
   // Tên xuất hiện trong cú máy của tập nhưng chưa có ở danh sách → gợi ý thêm
   const missingNames = [...new Set(storyboard.scenes.flatMap(sceneCharacters))].filter(
-    (name) => !characters.some((character) => nameKey(character.name) === nameKey(name)),
+    (name) => !characters.some((asset) => nameKey(asset.name) === nameKey(name)),
   )
 
   const openEditor = (state: Omit<EditorState, 'key'>) => setEditor((current) => ({ ...state, key: (current?.key ?? 0) + 1 }))
 
-  function save(characterId: string, update: (character: Character) => Character, success?: string) {
-    const saved = updateCharacter(projectId, characterId, update)
-    if (!saved) {
-      toast.error('Không lưu được nhân vật', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
-      return null
+  function syncAssets(nextAssets: ApiProjectAsset[]) {
+    if (onAssetsChange) {
+      onAssetsChange(nextAssets)
+    } else {
+      setLocalAssets(nextAssets)
     }
-    if (success) toast.success(success)
-    onChanged()
-    return saved
+    saveCharacters(projectId, nextAssets.map(mapAssetToCharacter))
   }
 
-  function submit(values: CharacterEditorValues) {
+  function syncQuota(nextQuota: ImageQuotaSummary) {
+    if (onQuotaChange) {
+      onQuotaChange(nextQuota)
+    } else {
+      setLocalQuota(nextQuota)
+    }
+  }
+
+  async function submit(values: CharacterEditorValues): Promise<boolean> {
     if (!editor) return false
-    if (editor.mode === 'create') {
-      let character = createCharacter({ kind: 'character', name: values.name, description: values.description, episodeIds: [storyboard.scriptId] })
-      if (values.photo) character = withUploadedSample(character, values.photo)
-      if (!saveCharacters(projectId, [...loadCharacters(projectId), character])) {
-        toast.error('Không lưu được nhân vật', { description: 'Bộ nhớ trình duyệt có thể đã đầy – thử ảnh nhỏ hơn.' })
-        return false
+
+    try {
+      if (editor.mode === 'create') {
+        const res = await characterService.create(projectId, {
+          asset_type: 'character',
+          name: values.name,
+          description: values.description,
+          episode_ids: [storyboard.scriptId],
+        })
+        const nextAssets = [...allAssets, res.rawAsset]
+        syncAssets(nextAssets)
+        setSelectedId(res.rawAsset.id)
+        setEditor(null)
+        onChanged()
+        toast.success(`Đã thêm nhân vật “${res.rawAsset.name}”`)
+        return true
       }
-      setSelectedId(character.id)
+
+      const current = characters.find((asset) => asset.id === editor.characterId)
+      if (!current) return false
+
+      const res = await characterService.update(projectId, current.id, {
+        name: values.name,
+        description: values.description,
+      })
+      const nextAssets = allAssets.map((item) => (item.id === current.id ? res.rawAsset : item))
+      syncAssets(nextAssets)
+
+      // Đổi tên → cập nhật các cú máy đang dùng nhân vật (mọi tập)
+      const renamed = current.name !== res.rawAsset.name
+        ? renameCharacterInStoryboards(projectId, current.name, res.rawAsset.name)
+        : 0
       setEditor(null)
       onChanged()
-      toast.success(`Đã thêm nhân vật “${character.name}”`)
+      toast.success(
+        `Đã cập nhật “${res.rawAsset.name}”`,
+        renamed > 0 ? { description: `Đổi tên trong ${renamed} cú máy.` } : undefined,
+      )
       return true
+    } catch (error) {
+      toast.error(isApiError(error) ? error.message : 'Không lưu được nhân vật.')
+      return false
     }
-
-    const current = characters.find((character) => character.id === editor.characterId)
-    if (!current) return false
-    const saved = save(current.id, (character) => {
-      const next = { ...character, name: values.name, description: values.description }
-      return values.photo ? withUploadedSample(next, values.photo) : next
-    })
-    if (!saved) return false
-    // Đổi tên → cập nhật các cú máy đang dùng nhân vật (mọi tập)
-    const renamed = current.name !== saved.name ? renameCharacterInStoryboards(projectId, current.name, saved.name) : 0
-    setEditor(null)
-    onChanged()
-    toast.success(`Đã cập nhật “${saved.name}”`, renamed > 0 ? { description: `Đổi tên trong ${renamed} cú máy.` } : undefined)
-    return true
   }
 
-  function generateSample(character: Character) {
-    if (!consumeGeneration(tier)) {
-      toast.error(`Hết lượt tạo ảnh ${tierLabel} hôm nay`, { description: 'Chọn chất lượng khác hoặc quay lại vào ngày mai.' })
-      return
+  async function generateSample(asset: ApiProjectAsset) {
+    if (generatingAssetId) return
+    setGeneratingAssetId(asset.id)
+    try {
+      const generated = await characterService.generateImage(projectId, asset.id, { tier })
+      syncQuota(generated.quota)
+
+      let latestAsset = generated.rawAsset
+      // Khi nhân vật chưa khóa ngoại hình, ảnh mới tạo tự động được duyệt làm ảnh chính thức
+      if (!asset.is_locked) {
+        const approved = await characterService.approveImage(projectId, asset.id, generated.image.id)
+        latestAsset = approved.rawAsset
+      }
+
+      syncAssets(allAssets.map((item) => (item.id === asset.id ? latestAsset : item)))
+      onChanged()
+      toast.success(`Đã tạo ảnh v${generated.image.version_number} cho “${asset.name}”`)
+    } catch (error) {
+      toast.error(isApiError(error) ? error.message : 'Không thể tạo ảnh mẫu cho nhân vật.')
+    } finally {
+      setGeneratingAssetId(null)
     }
-    save(character.id, (current) => {
-      const next = withNewVersion(current, tier)
-      const created = next.versions[next.versions.length - 1]
-      // Ảnh mẫu mới thành ảnh tham chiếu, trừ khi đã khóa ngoại hình ở mục Nhân vật
-      return current.lockAppearance ? next : { ...next, activeVersionId: created.id }
-    })
   }
 
-  function deleteCharacter(character: Character) {
-    if (!saveCharacters(projectId, loadCharacters(projectId).filter((item) => item.id !== character.id))) {
-      toast.error('Không xóa được nhân vật')
-      return
+  async function chooseReference(asset: ApiProjectAsset, imageId: string) {
+    if (approvingImageId) return
+    setApprovingImageId(imageId)
+    try {
+      const res = await characterService.approveImage(projectId, asset.id, imageId)
+      syncAssets(allAssets.map((item) => (item.id === asset.id ? res.rawAsset : item)))
+      onChanged()
+      toast.success('Đã đổi ảnh tham chiếu')
+    } catch (error) {
+      toast.error(isApiError(error) ? error.message : 'Không thể duyệt ảnh mẫu.')
+    } finally {
+      setApprovingImageId(null)
     }
-    setPendingDelete(null)
-    if (selectedId === character.id) setSelectedId(null)
-    onChanged()
-    toast.success(`Đã xóa nhân vật “${character.name}”`)
   }
 
-  function toggleShot(character: Character, shotNumber: number) {
+  async function deleteCharacter(asset: ApiProjectAsset) {
+    if (deleting) return
+    setDeleting(true)
+    try {
+      await characterService.delete(projectId, asset.id)
+      syncAssets(allAssets.filter((item) => item.id !== asset.id))
+      setPendingDelete(null)
+      if (selectedId === asset.id) setSelectedId(null)
+      onChanged()
+      toast.success(`Đã xóa nhân vật “${asset.name}”`)
+    } catch (error) {
+      toast.error(isApiError(error) ? error.message : 'Không xóa được nhân vật.')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  function toggleShot(asset: ApiProjectAsset, shotNumber: number) {
     const shot = allShots(storyboard).find((item) => item.number === shotNumber)
     if (!shot) return
-    const has = shot.characters.some((name) => nameKey(name) === nameKey(character.name))
-    const names = has ? shot.characters.filter((name) => nameKey(name) !== nameKey(character.name)) : [...shot.characters, character.name]
+    const has = shot.characters.some((name) => nameKey(name) === nameKey(asset.name))
+    const names = has
+      ? shot.characters.filter((name) => nameKey(name) !== nameKey(asset.name))
+      : [...shot.characters, asset.name]
     if (!onShotCharactersChange(shotNumber, names)) toast.error('Không lưu được cú máy')
   }
 
@@ -147,63 +241,85 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
       </div>
 
       {/* Danh sách vòng tròn */}
-      <ul className="m-0 mt-4 flex list-none flex-wrap gap-x-2 gap-y-3 p-0">
-        {characters.map((character) => {
-          const status = sampleStatus(character, now)
-          const active = character.id === selectedId
-          return (
-            <li key={character.id}>
-              <button
-                aria-pressed={active}
-                className={cn(
-                  'flex w-[92px] flex-col items-center rounded-xl px-1 pb-2 pt-2.5 text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]',
-                  active ? 'bg-[#f3faf2] ring-1 ring-[#39b536]' : 'hover:bg-[#f9fafb]',
-                )}
-                onClick={() => setSelectedId(active ? null : character.id)}
-                type="button"
-              >
-                <span className="relative">
-                  <CharacterSampleImage
-                    className={cn('size-14 rounded-full text-lg ring-2', status === 'ready' ? 'ring-[#39b536]' : 'ring-[#e5e7eb]')}
-                    name={character.name}
-                    sample={referenceSample(character, now)}
-                  />
-                  {status === 'ready' && (
-                    <span className="absolute -bottom-0.5 -right-0.5 grid size-5 place-items-center rounded-full bg-[#39b536] text-white ring-2 ring-white">
-                      <Check aria-hidden="true" className="size-3" strokeWidth={3} />
-                    </span>
+      {loading ? (
+        <p className="mb-0 mt-4 text-xs text-[#6b7280]" role="status">
+          Đang tải nhân vật từ hệ thống…
+        </p>
+      ) : (
+        <ul className="m-0 mt-4 flex list-none flex-wrap gap-x-2 gap-y-3 p-0">
+          {characters.map((character) => {
+            const approvedImage = getApprovedAssetImage(character)
+            const approvedImageUrl = approvedImage?.image_url ?? null
+            const isGenerating = generatingAssetId === character.id
+            const status: 'ready' | 'generating' | 'none' = isGenerating
+              ? 'generating'
+              : approvedImageUrl
+                ? 'ready'
+                : 'none'
+            const active = character.id === selectedId
+            const hasUnapprovedImages = (character.images?.length ?? 0) > 0 && !approvedImageUrl
+            return (
+              <li key={character.id}>
+                <button
+                  aria-pressed={active}
+                  className={cn(
+                    'flex w-[92px] flex-col items-center rounded-xl px-1 pb-2 pt-2.5 text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]',
+                    active ? 'bg-[#f3faf2] ring-1 ring-[#39b536]' : 'hover:bg-[#f9fafb]',
                   )}
-                  {status === 'generating' && (
-                    <span className="absolute inset-0 grid place-items-center rounded-full bg-white/60">
-                      <LoaderCircle aria-hidden="true" className="size-5 animate-spin text-[#39b536]" />
-                    </span>
-                  )}
-                </span>
-                <span className="mt-1.5 w-full truncate text-[13px] font-semibold text-[#111827]">{character.name}</span>
-                <span className={cn('text-[11px] leading-4', status === 'ready' ? 'text-[#198c22]' : 'text-[#9ca3af]')}>
-                  {status === 'ready' ? 'có ảnh mẫu' : status === 'generating' ? 'đang tạo mẫu…' : 'chưa có ảnh mẫu'}
-                </span>
-              </button>
-            </li>
-          )
-        })}
-        <li>
-          <button
-            className="group flex w-[92px] flex-col items-center rounded-xl px-1 pb-2 pt-2.5 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
-            onClick={() => openEditor({ mode: 'create', name: '' })}
-            type="button"
-          >
-            <span className="grid size-14 place-items-center rounded-full border-2 border-dashed border-[#d1d5db] text-[#9ca3af] transition-colors group-hover:border-[#39b536] group-hover:text-[#39b536]">
-              <Plus aria-hidden="true" className="size-5" />
-            </span>
-            <span className="mt-1.5 text-[13px] font-semibold text-[#374151]">Thêm</span>
-            <span className="text-[11px] leading-4 text-[#9ca3af]">nhân vật</span>
-          </button>
-        </li>
-      </ul>
+                  onClick={() => setSelectedId(active ? null : character.id)}
+                  type="button"
+                >
+                  <span className="relative">
+                    <CharacterSampleImage
+                      className={cn('size-14 rounded-full text-lg ring-2', status === 'ready' ? 'ring-[#39b536]' : 'ring-[#e5e7eb]')}
+                      imageUrl={approvedImageUrl}
+                      name={character.name}
+                    />
+                    {status === 'ready' && (
+                      <span className="absolute -bottom-0.5 -right-0.5 grid size-5 place-items-center rounded-full bg-[#39b536] text-white ring-2 ring-white">
+                        <Check aria-hidden="true" className="size-3" strokeWidth={3} />
+                      </span>
+                    )}
+                    {status === 'generating' && (
+                      <span className="absolute inset-0 grid place-items-center rounded-full bg-white/60">
+                        <LoaderCircle aria-hidden="true" className="size-5 animate-spin text-[#39b536]" />
+                      </span>
+                    )}
+                  </span>
+                  <span className="mt-1.5 w-full truncate text-[13px] font-semibold text-[#111827]">{character.name}</span>
+                  <span className={cn('text-[11px] leading-4', status === 'ready' ? 'text-[#198c22]' : 'text-[#9ca3af]')}>
+                    {status === 'ready'
+                      ? 'có ảnh mẫu'
+                      : status === 'generating'
+                        ? 'đang tạo mẫu…'
+                        : hasUnapprovedImages
+                          ? 'chưa duyệt mẫu'
+                          : 'chưa có ảnh mẫu'}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+          <li>
+            <button
+              className="group flex w-[92px] flex-col items-center rounded-xl px-1 pb-2 pt-2.5 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
+              onClick={() => openEditor({ mode: 'create', name: '' })}
+              type="button"
+            >
+              <span className="grid size-14 place-items-center rounded-full border-2 border-dashed border-[#d1d5db] text-[#9ca3af] transition-colors group-hover:border-[#39b536] group-hover:text-[#39b536]">
+                <Plus aria-hidden="true" className="size-5" />
+              </span>
+              <span className="mt-1.5 text-[13px] font-semibold text-[#374151]">Thêm</span>
+              <span className="text-[11px] leading-4 text-[#9ca3af]">nhân vật</span>
+            </button>
+          </li>
+        </ul>
+      )}
 
-      {characters.length === 0 && <p className="mb-0 mt-2 text-xs text-[#6b7280]">Dự án chưa có nhân vật. Thêm nhân vật để các khung hình giữ đúng ngoại hình.</p>}
-      {missingNames.length > 0 && (
+      {!loading && characters.length === 0 && (
+        <p className="mb-0 mt-2 text-xs text-[#6b7280]">Dự án chưa có nhân vật. Thêm nhân vật để các khung hình giữ đúng ngoại hình.</p>
+      )}
+      {!loading && missingNames.length > 0 && (
         <p className="mb-0 mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[#b45309]">
           Có trong cú máy nhưng chưa có ảnh mẫu:
           {missingNames.map((name) => (
@@ -223,14 +339,16 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
       {/* Chi tiết nhân vật */}
       {selected && (
         <CharacterDetailCard
+          approvingImageId={approvingImageId}
           character={selected}
+          generating={generatingAssetId === selected.id}
           key={selected.id}
-          now={now}
-          onChooseReference={(versionId) => save(selected.id, (current) => ({ ...current, activeVersionId: versionId }), 'Đã đổi ảnh tham chiếu')}
+          onChooseReference={(imageId) => void chooseReference(selected, imageId)}
           onDelete={() => setPendingDelete(selected)}
           onEdit={() => openEditor({ mode: 'edit', characterId: selected.id, name: selected.name })}
-          onGenerate={() => generateSample(selected)}
+          onGenerate={() => void generateSample(selected)}
           onToggleShot={(shotNumber) => toggleShot(selected, shotNumber)}
+          quota={quota}
           storyboard={storyboard}
           tier={tier}
         />
@@ -250,17 +368,19 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
           open
           validateName={(name) => {
             if (!name.trim()) return 'Vui lòng nhập tên nhân vật.'
-            const taken = findByName(loadCharacters(projectId), 'character', name, editor.characterId)
+            const taken = characters.find(
+              (item) => item.id !== editor.characterId && nameKey(item.name) === nameKey(name),
+            )
             return taken ? `Đã có “${taken.name}” trong dự án. Tên dùng để nhận diện nên không được trùng.` : null
           }}
         />
       )}
 
       <ConfirmDeleteDialog
-        confirmLabel="Xóa nhân vật"
+        confirmLabel={deleting ? 'Đang xóa…' : 'Xóa nhân vật'}
         description="Nhân vật và các ảnh mẫu sẽ bị xóa khỏi dự án (cả ở mục Nhân vật). Tên trong cú máy vẫn giữ nguyên."
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={() => pendingDelete && deleteCharacter(pendingDelete)}
+        onCancel={() => !deleting && setPendingDelete(null)}
+        onConfirm={() => pendingDelete && void deleteCharacter(pendingDelete)}
         open={pendingDelete !== null}
         title={pendingDelete ? `Xóa nhân vật “${pendingDelete.name}”?` : 'Xóa nhân vật?'}
       />
@@ -269,31 +389,57 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
 }
 
 type CharacterDetailCardProps = {
-  character: Character
+  character: ApiProjectAsset
   storyboard: Storyboard
-  now: number
   tier: GenerationTierId
+  quota: ImageQuotaSummary | null
+  generating: boolean
+  approvingImageId: string | null
   onEdit: () => void
   onGenerate: () => void
   onDelete: () => void
-  onChooseReference: (versionId: string) => void
+  onChooseReference: (imageId: string) => void
   onToggleShot: (shotNumber: number) => void
 }
 
-function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGenerate, onDelete, onChooseReference, onToggleShot }: CharacterDetailCardProps) {
-  const status = sampleStatus(character, now)
-  const reference = referenceSample(character, now)
-  const samples = sampleVersions(character)
+function CharacterDetailCard({
+  character,
+  storyboard,
+  tier,
+  quota,
+  generating,
+  approvingImageId,
+  onEdit,
+  onGenerate,
+  onDelete,
+  onChooseReference,
+  onToggleShot,
+}: CharacterDetailCardProps) {
+  const approvedImage = getApprovedAssetImage(character)
+  const approvedImageUrl = approvedImage?.image_url ?? null
+  const samples = [...(character.images ?? [])].sort((a, b) => b.version_number - a.version_number)
+  const status: 'ready' | 'generating' | 'none' = generating
+    ? 'generating'
+    : approvedImageUrl
+      ? 'ready'
+      : 'none'
   const tierLabel = generationTierLabel(tier).toLocaleLowerCase('vi')
-  const remaining = remainingToday(tier)
+  const remaining = quota ? quota[tier].remaining : null
+  const limit = quota ? quota[tier].limit : null
   const shots = allShots(storyboard)
 
   return (
     <div className="mt-4 rounded-xl border border-[#e5efe4] bg-[#fbfdfb] p-4">
       <div className="flex gap-4 max-[560px]:flex-col">
-        {/* Ảnh tham chiếu */}
+        {/* Ảnh tham chiếu chính thức từ project_assets.approved_image_id -> project_asset_images.image_url */}
         <div className="relative w-[150px] shrink-0 max-[560px]:w-full max-[560px]:max-w-[200px]">
-          <CharacterSampleImage className="aspect-[3/4] w-full rounded-lg text-4xl ring-1 ring-[#e5e7eb]" name={character.name} sample={reference} showLabel />
+          <CharacterSampleImage
+            className="aspect-[3/4] w-full rounded-lg text-4xl ring-1 ring-[#e5e7eb]"
+            imageUrl={approvedImageUrl}
+            name={character.name}
+            showLabel
+            tier={approvedImage?.tier ?? null}
+          />
           {status === 'generating' && (
             <span className="absolute inset-0 grid place-items-center rounded-lg bg-white/70 text-center">
               <span className="flex flex-col items-center text-xs font-medium text-[#374151]">
@@ -310,11 +456,21 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
             <span
               className={cn(
                 'inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs font-medium',
-                status === 'ready' ? 'bg-[#ecf8eb] text-[#198c22]' : status === 'generating' ? 'bg-[#eff6ff] text-[#1d4ed8]' : 'bg-[#f3f4f6] text-[#6b7280]',
+                status === 'ready'
+                  ? 'bg-[#ecf8eb] text-[#198c22]'
+                  : status === 'generating'
+                    ? 'bg-[#eff6ff] text-[#1d4ed8]'
+                    : 'bg-[#f3f4f6] text-[#6b7280]',
               )}
             >
               {status === 'ready' && <Check aria-hidden="true" className="size-3" strokeWidth={3} />}
-              {status === 'ready' ? 'Đã có ảnh mẫu' : status === 'generating' ? 'Đang tạo ảnh mẫu' : 'Chưa có ảnh mẫu'}
+              {status === 'ready'
+                ? 'Đã có ảnh mẫu'
+                : status === 'generating'
+                  ? 'Đang tạo ảnh mẫu'
+                  : samples.length > 0
+                    ? 'Chưa duyệt ảnh mẫu'
+                    : 'Chưa có ảnh mẫu'}
             </span>
             <button
               className="inline-flex h-7 items-center gap-1 rounded-md border border-[#e5e7eb] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#f9fafb]"
@@ -333,23 +489,27 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
           <div className="mt-3.5 flex flex-wrap items-center gap-2">
             <button
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#39b536] px-4 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] disabled:cursor-not-allowed disabled:bg-[#a7dca5]"
-              disabled={status === 'generating' || remaining === 0}
+              disabled={generating || (remaining !== null && remaining === 0)}
               onClick={onGenerate}
               title={remaining === 0 ? `Hết lượt ${tierLabel} hôm nay` : undefined}
               type="button"
             >
-              {status === 'generating' ? (
+              {generating ? (
                 <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
               ) : samples.length > 0 ? (
                 <RefreshCw aria-hidden="true" className="size-4" />
               ) : (
                 <ImagePlus aria-hidden="true" className="size-4" />
               )}
-              {status === 'generating' ? 'Đang tạo ảnh mẫu…' : `${samples.length > 0 ? 'Tạo lại ảnh mẫu' : 'Tạo ảnh mẫu'} · 1 lượt ${tierLabel}`}
+              {generating
+                ? 'Đang tạo ảnh mẫu…'
+                : `${samples.length > 0 ? 'Tạo lại ảnh mẫu' : 'Tạo ảnh mẫu'} · 1 lượt ${tierLabel}`}
             </button>
-            <span className="text-xs text-[#6b7280]">
-              còn {remaining}/{generationTierLimit(tier)} hôm nay
-            </span>
+            {remaining !== null && limit !== null && (
+              <span className="text-xs text-[#6b7280]">
+                còn {remaining}/{limit} hôm nay
+              </span>
+            )}
             <button
               className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-[#dc2626] hover:bg-[#fef2f2] max-[560px]:ml-0"
               onClick={onDelete}
@@ -359,41 +519,48 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
               Xóa nhân vật
             </button>
           </div>
-          {character.lockAppearance && <p className="mb-0 mt-2 text-xs text-[#6b7280]">Ngoại hình đã khóa ở mục Nhân vật – ảnh mẫu mới không tự thay ảnh tham chiếu.</p>}
+          {character.is_locked && (
+            <p className="mb-0 mt-2 text-xs text-[#6b7280]">
+              Ngoại hình đã khóa ở mục Nhân vật – ảnh mẫu mới không tự thay ảnh tham chiếu.
+            </p>
+          )}
         </div>
       </div>
 
-      {/* Ảnh mẫu: chọn ảnh tham chiếu */}
+      {/* Ảnh mẫu: chọn ảnh từ project_asset_images để cập nhật approved_image_id */}
       {samples.length > 0 && (
         <div className="mt-4">
           <p className="m-0 mb-2 text-xs font-semibold text-[#374151]">Ảnh mẫu · chọn một ảnh làm tham chiếu</p>
           <div className="flex flex-wrap gap-2.5" role="radiogroup">
             {samples.map((version) => {
-              const ready = versionStatus(version, now) === 'ready'
-              const chosen = reference?.id === version.id
+              const chosen = character.approved_image_id === version.id
+              const approvingThis = approvingImageId === version.id
               return (
                 <button
                   aria-checked={chosen}
-                  aria-label={`Ảnh mẫu v${version.number}${version.image ? ' (tải lên)' : ''}${chosen ? ', đang dùng làm tham chiếu' : ''}`}
+                  aria-label={`Ảnh mẫu v${version.version_number}${chosen ? ', đang dùng làm tham chiếu' : ''}`}
                   className={cn(
                     'relative w-16 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] disabled:cursor-progress',
                     chosen ? 'ring-2 ring-[#39b536] ring-offset-2' : 'opacity-80 hover:opacity-100',
                   )}
-                  disabled={!ready}
+                  disabled={approvingImageId !== null}
                   key={version.id}
                   onClick={() => !chosen && onChooseReference(version.id)}
                   role="radio"
                   type="button"
                 >
-                  {ready ? (
-                    <CharacterSampleImage className="aspect-[3/4] w-full rounded-lg" name={character.name} sample={version} />
-                  ) : (
-                    <span className="grid aspect-[3/4] w-full place-items-center rounded-lg bg-[#f3f4f6]">
+                  <CharacterSampleImage
+                    className="aspect-[3/4] w-full rounded-lg"
+                    imageUrl={version.image_url}
+                    name={character.name}
+                  />
+                  {approvingThis && (
+                    <span className="absolute inset-0 grid aspect-[3/4] w-full place-items-center rounded-lg bg-white/70">
                       <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-[#39b536]" />
                     </span>
                   )}
                   <span className="mt-1 block text-center text-2xs text-[#6b7280]">
-                    v{version.number} · {version.image ? 'tải lên' : version.tier === 'premium' ? 'cao cấp' : 'thường'}
+                    v{version.version_number} · {version.tier === 'premium' ? 'cao cấp' : 'thường'}
                   </span>
                 </button>
               )

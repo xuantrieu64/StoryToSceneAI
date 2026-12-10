@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { AudioLines, BookOpen, Check, Download, LoaderCircle, Mic, Pause, PencilLine, RefreshCw, Users, Volume2 } from 'lucide-react'
-import { loadCharacters, nameKey, referenceSample } from '@/features/characters/lib/character-storage'
+import { nameKey } from '@/features/characters/lib/character-storage'
+import { getApprovedAssetImage, type ApiProjectAsset } from '@/services/characterService'
 import { cn } from '@/lib/utils'
 import type { ApiTtsVoice, VoiceWorkspaceData } from '@/services/storyboardService'
 import { sceneCharacters, sceneTitle, type Storyboard } from '../lib/storyboard-storage'
@@ -20,10 +21,9 @@ import { NARRATOR, speakerKey, VOICE_SPEEDS, type VoiceSpeed } from '../lib/voic
 import { CharacterSampleImage } from './CharacterSampleImage'
 
 type VoiceWorkspaceProps = {
-  projectId: string
   storyboard: Storyboard
-  now: number
   voiceWorkspace: VoiceWorkspaceData | null
+  characterAssets?: ApiProjectAsset[]
   generating: boolean
   generatingShotNumbers: number[]
   /** Đọc (hoặc đọc lại) các câu. */
@@ -52,10 +52,9 @@ const GENDER_LABEL: Record<string, string> = {
  * Bước 7 – Lồng tiếng (ElevenLabs TTS + Cloudinary + Hạn mức theo chu kỳ tháng).
  */
 export function VoiceWorkspace({
-  projectId,
   storyboard,
-  now,
   voiceWorkspace,
+  characterAssets = [],
   generating,
   generatingShotNumbers,
   onRead,
@@ -66,7 +65,7 @@ export function VoiceWorkspace({
   const voices = voiceWorkspace?.voices ?? []
   const defaultVoiceId = voices[0]?.id ?? null
   const speakers = speakersOf(storyboard)
-  const characters = loadCharacters(projectId).filter((character) => character.kind === 'character')
+  const characters = characterAssets.filter((asset) => asset.asset_type === 'character')
   const quota = voiceWorkspace?.quota
   const cycleLimit = quota?.voice_chars_per_cycle ?? 0
   const usedChars = quota?.used_voice_chars ?? 0
@@ -242,8 +241,8 @@ export function VoiceWorkspace({
                 ) : (
                   <CharacterSampleImage
                     className="size-9 shrink-0 rounded-full text-sm ring-1 ring-[#e5e7eb]"
+                    imageUrl={character ? getApprovedAssetImage(character)?.image_url ?? null : null}
                     name={item.speaker}
-                    sample={character ? referenceSample(character, now) : null}
                   />
                 )}
                 <div className="min-w-[120px] flex-1">

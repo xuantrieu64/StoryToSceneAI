@@ -4,10 +4,10 @@ import { toast } from 'sonner'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { isApiError } from '@/lib/api'
 import { publishAiChatQuota } from '@/lib/ai-quota-store'
-import { characterService, type ImageQuotaSummary } from '@/services/characterService'
+import { characterService, type ApiProjectAsset, type ImageQuotaSummary } from '@/services/characterService'
 import { mapApiStoryboardToFrontend, storyboardService, type VoiceWorkspaceData } from '@/services/storyboardService'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
-import { generationDeadline, loadCharacters } from '@/features/characters/lib/character-storage'
+import { saveCharacters } from '@/features/characters/lib/character-storage'
 import { generationTierLabel, loadSelectedTier, saveSelectedTier } from '@/features/characters/lib/generation-usage'
 import { useNow } from '@/features/characters/lib/use-now'
 import { scriptHeading, loadScripts, saveScripts, type Script } from '@/features/script/lib/script-storage'
@@ -72,6 +72,8 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const [tier, setTier] = useState<GenerationTierId>(loadSelectedTier)
   const [backendRemainingChats, setBackendRemainingChats] = useState<number | null>(null)
   const [imageQuota, setImageQuota] = useState<ImageQuotaSummary | null>(null)
+  const [characterAssets, setCharacterAssets] = useState<ApiProjectAsset[]>([])
+  const [charactersLoading, setCharactersLoading] = useState(true)
   const [generatingFrames, setGeneratingFrames] = useState(false)
   const [voiceWorkspace, setVoiceWorkspace] = useState<VoiceWorkspaceData | null>(null)
   const [generatingVoices, setGeneratingVoices] = useState(false)
@@ -136,10 +138,16 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     characterService
       .list(projectId)
       .then((res) => {
-        if (!cancelled) setImageQuota(res.quota)
+        if (cancelled) return
+        setCharacterAssets(res.rawAssets)
+        setImageQuota(res.quota)
+        saveCharacters(projectId, res.characters)
       })
       .catch(() => {
         // Bỏ qua nếu chưa có quota từ backend
+      })
+      .finally(() => {
+        if (!cancelled) setCharactersLoading(false)
       })
     storyboardService
       .getVoiceWorkspace(projectId)
@@ -165,7 +173,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const remainingRuns = backendRemainingChats ?? remainingStoryboardRuns()
   // Đồng hồ chỉ chạy khi có ảnh đang tạo → thẻ chuyển Chờ tạo → Đang tạo → Có ảnh
   const now = useNow(
-    Math.max(framesDeadline(storyboard), voiceDeadline(storyboard), clipsDeadline(storyboard), exportDeadline(storyboard), generationDeadline(loadCharacters(projectId))),
+    Math.max(framesDeadline(storyboard), voiceDeadline(storyboard), clipsDeadline(storyboard), exportDeadline(storyboard)),
   )
   const framesBusy = storyboard ? pendingShots(storyboard, now).length > 0 : false
 
@@ -664,11 +672,15 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
             now,
             tier,
             quota: imageQuota,
+            characterAssets,
+            charactersLoading,
             generating: generatingFrames,
             onTierChange: (next) => {
               setTier(next)
               saveSelectedTier(next)
             },
+            onCharacterAssetsChange: setCharacterAssets,
+            onQuotaChange: setImageQuota,
             onGenerateFrames: (shotNumbers) => void generateFrames(episode, shotNumbers),
             onCharactersChanged: persistChange,
             onShotCharactersChange: saveShotCharacters,

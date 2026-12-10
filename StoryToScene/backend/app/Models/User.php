@@ -124,16 +124,21 @@ class User extends Authenticatable
         return !is_null($this->two_factor_enabled_at);
     }
 
-        public function currentPlan(): ?Plan
+    public function currentPlan(): ?Plan
     {
         // Ưu tiên lấy từ quota (nguồn chính thức theo thiết kế CSDL)
-        $plan = $this->quota?->plan;
+        $quota = $this->relationLoaded('quota')
+            ? $this->quota
+            : $this->quota()->with('currentPlan')->first();
+
+        $plan = $quota?->currentPlan;
 
         if ($plan) {
             return $plan;
         }
 
         // Fallback: user chưa có quota → trả về gói FREE mặc định
-        return Plan::where('code', 'FREE')->first();
+        return Plan::whereRaw('LOWER(code) = ?', ['free'])->first()
+            ?? Plan::orderBy('price_vnd')->first();
     }
 }

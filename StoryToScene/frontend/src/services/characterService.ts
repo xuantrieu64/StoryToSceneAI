@@ -44,8 +44,17 @@ export type ApiProjectAsset = {
   updated_at: string | null
 }
 
+export function getApprovedAssetImage(asset: ApiProjectAsset): ApiProjectAssetImage | null {
+  if (!asset.approved_image_id) return null
+  if (asset.approved_image && asset.approved_image.id === asset.approved_image_id) {
+    return asset.approved_image
+  }
+  return asset.images?.find((img) => img.id === asset.approved_image_id) ?? null
+}
+
 export function mapAssetToCharacter(asset: ApiProjectAsset): Character {
   const images = asset.images ?? []
+  const approvedImage = getApprovedAssetImage(asset)
   const versions: CharacterVersion[] = images.map((img) => ({
     id: img.id,
     number: img.version_number,
@@ -71,6 +80,8 @@ export function mapAssetToCharacter(asset: ApiProjectAsset): Character {
       : [],
     versions,
     activeVersionId,
+    approvedImageId: asset.approved_image_id,
+    approvedImageUrl: approvedImage?.image_url ?? null,
     lockAppearance: asset.is_locked,
     createdAt: asset.created_at ?? new Date().toISOString(),
     updatedAt: asset.updated_at ?? new Date().toISOString(),
