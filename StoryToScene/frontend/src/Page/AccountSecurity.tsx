@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, CheckCircle2, KeyRound, ShieldCheck, ShieldOff, X } from 'lucide-react'
+import { CreativeCreditsBadge } from '@/components/CreativeCreditsBadge'
 import { Sidebar } from '@/features/Dashboard/Sidebar/Sidebar'
 import { FormNotice, PrimaryButton, TextField } from '@/features/auth/components/FormControls'
 import { OtpInput } from '@/features/auth/components/OtpInput'
@@ -178,12 +179,15 @@ function AccountSecurity() {
       <Sidebar activeItem="security" />
       <main className="min-w-0 flex-1 px-5 py-8 sm:px-8 lg:px-12">
         <div className="mx-auto max-w-3xl">
-          <header className="mb-6">
-            <p className="text-sm font-semibold text-jade-700">Tài khoản</p>
-            <h1 className="mt-1 text-2xl font-bold">Bảo mật tài khoản</h1>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
-              Quản lý xác thực hai lớp và mã khôi phục cho {user?.email}.
-            </p>
+          <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-jade-700">Tài khoản</p>
+              <h1 className="mt-1 text-2xl font-bold">Bảo mật tài khoản</h1>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                Quản lý xác thực hai lớp và mã khôi phục cho {user?.email}.
+              </p>
+            </div>
+            <CreativeCreditsBadge />
           </header>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">

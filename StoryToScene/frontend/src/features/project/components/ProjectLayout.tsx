@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { CreativeCreditsBadge } from '@/components/CreativeCreditsBadge'
 import { siteLinks } from '@/config/site-links'
 import { projectCover, projectPaths } from '@/features/Dashboard/lib/project-display'
 import { Sidebar, type OpenProjectNav } from '@/features/Dashboard/Sidebar/Sidebar'
@@ -64,33 +65,36 @@ export function ProjectLayout({ projectId, active, title, subtitle, actions, chi
             </div>
           ) : project ? (
             <>
-              <nav aria-label="Breadcrumb" className="text-xs leading-5 text-[#6b7280]">
-                <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
-                  <li>
-                    <Link className="hover:text-[#39b536] hover:underline" to={dashboardPath}>
-                      Dự án của tôi
-                    </Link>
-                  </li>
-                  <Chevron />
-                  {active === 'overview' ? (
-                    <li aria-current="page" className="max-w-[320px] truncate text-[#374151]">
-                      {project.name}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <nav aria-label="Breadcrumb" className="min-w-0 text-xs leading-5 text-[#6b7280]">
+                  <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
+                    <li>
+                      <Link className="hover:text-[#39b536] hover:underline" to={dashboardPath}>
+                        Dự án của tôi
+                      </Link>
                     </li>
-                  ) : (
-                    <>
-                      <li className="max-w-[240px] truncate">
-                        <Link className="hover:text-[#39b536] hover:underline" to={projectPaths.overview(project.id)}>
-                          {project.name}
-                        </Link>
+                    <Chevron />
+                    {active === 'overview' ? (
+                      <li aria-current="page" className="max-w-[320px] truncate text-[#374151]">
+                        {project.name}
                       </li>
-                      <Chevron />
-                      <li aria-current="page" className="text-[#374151]">
-                        {title}
-                      </li>
-                    </>
-                  )}
-                </ol>
-              </nav>
+                    ) : (
+                      <>
+                        <li className="max-w-[240px] truncate">
+                          <Link className="hover:text-[#39b536] hover:underline" to={projectPaths.overview(project.id)}>
+                            {project.name}
+                          </Link>
+                        </li>
+                        <Chevron />
+                        <li aria-current="page" className="text-[#374151]">
+                          {title}
+                        </li>
+                      </>
+                    )}
+                  </ol>
+                </nav>
+                <CreativeCreditsBadge />
+              </div>
               {subtitle || actions ? (
                 <div className="mb-5 mt-1.5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
                   <div className="min-w-0">

@@ -25,6 +25,7 @@ class PlanResource extends JsonResource
             'daily_prem_images_limit' => $this->daily_prem_images_limit,
             'max_script_chars' => $this->max_script_chars,
             'voice_chars_per_cycle' => $this->voice_chars_per_cycle,
+            'included_video_credits' => (int) ($this->included_video_credits ?? 0),
             'is_active' => $this->is_active,
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),

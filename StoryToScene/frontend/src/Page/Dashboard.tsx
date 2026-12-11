@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useAuth } from '@/auth/useAuth'
+import { CreativeCreditsBadge } from '@/components/CreativeCreditsBadge'
 import { siteLinks } from '@/config/site-links'
 import { apiErrorMessage } from '@/lib/api'
 import { projectService } from '@/services/projectService'
@@ -207,7 +208,8 @@ function Dashboard() {
             </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-4 pt-1 max-[760px]:w-full max-[760px]:justify-between">
+          <div className="flex shrink-0 flex-wrap items-center gap-3 pt-1 max-[760px]:w-full max-[760px]:justify-between">
+            <CreativeCreditsBadge />
             <span className="whitespace-nowrap text-xs leading-4 text-[#4b5563]">
               {projectLimit !== null ? `${usedProjectsCount}/${projectLimit} dự án` : `${usedProjectsCount} dự án`}
             </span>

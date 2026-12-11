@@ -3,6 +3,7 @@
 namespace App\Services\Auth;
 
 use App\Models\User;
+use App\Services\Billing\CreditWalletService;
 use App\Services\GoogleIdentityService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -13,6 +14,7 @@ class GoogleAuthService
         private readonly GoogleIdentityService $googleIdentity,
         private readonly OtpService $otpService,
         private readonly TokenService $tokens,
+        private readonly CreditWalletService $creditWalletService,
     ) {
     }
 
@@ -137,7 +139,7 @@ class GoogleAuthService
 
     private function ensureWallet(User $user): void
     {
-        $user->creditWallet()->firstOrCreate();
+        $this->creditWalletService->grantFreeTrialCredits($user);
     }
 
     private function avatarUrl(mixed $picture): ?string

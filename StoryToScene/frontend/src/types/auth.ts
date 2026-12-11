@@ -2,9 +2,13 @@ import type { ProjectQuota } from './project'
 
 export type CreditWallet = {
   id: number
+  plan_credits: number
+  held_plan_credits: number
   usable_credits: number
   held_credits: number
+  available_credits: number
   total_balance: number
+  video_credits_per_shot: number
   updated_at: string | null
 }
 

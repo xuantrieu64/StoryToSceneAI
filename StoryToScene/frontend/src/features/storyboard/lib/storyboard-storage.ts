@@ -1,16 +1,3 @@
-/*
- * ============================================================================
- *  LƯU BẢNG PHÂN CẢNH THEO TỪNG DỰ ÁN BẰNG localStorage (GIẢI PHÁP FRONTEND TẠM THỜI)
- * ============================================================================
- *  Khóa: `storytoscene.storyboards.v1.<projectId>` → { [scriptId]: Storyboard }.
- *  Mỗi tập kịch bản có tối đa một bảng phân cảnh. Mặc định rỗng – chỉ có dữ liệu
- *  sau khi người dùng bấm "Lập bảng phân cảnh" (hoặc nhắn trợ lý).
- *  Ảnh minh họa người dùng tải lên được thu nhỏ rồi lưu dạng data URL trong cú máy.
- *
- *  TODO(api): thay bằng API phân cảnh + kho ảnh khi backend sẵn sàng.
- * ============================================================================
- */
-
 import { renameVoiceSetting } from './voice-settings'
 
 export const SHOT_SIZES = ['Viễn cảnh', 'Toàn cảnh', 'Trung cảnh', 'Cận cảnh', 'Đặc tả'] as const
@@ -25,15 +12,11 @@ const LEGACY_MOVES: Record<string, CameraMove> = { 'Máy tĩnh': 'Đứng yên',
 export const ASPECT_RATIOS = ['16:9', '9:16', '1:1'] as const
 export type AspectRatio = (typeof ASPECT_RATIOS)[number]
 
-/** Khung hình AI (mô phỏng) của cú máy – trạng thái suy ra theo thời gian, nên chuyển trang không mất tiến trình. */
 export type ShotFrameRender = {
   tier: 'standard' | 'premium'
-  /** Thời điểm bắt đầu tạo (ms); trước mốc này = đang xếp hàng. */
   startedAt: number
   durationMs: number
-  /** Biến thể hình (mỗi lần tạo lại ra một biến thể khác). */
   seed: number
-  /** Lần tạo này thất bại (mô phỏng) – lộ ra khi hết thời gian tạo. */
   fails?: boolean
 }
 
@@ -59,14 +42,10 @@ export type ClipRender = {
   startedAt: number
   durationMs: number
   seed: number
-  /** Độ phân giải lúc tạo, vd. "1080p". */
   resolution: string
-  /** Băm (mô tả + cỡ cảnh + chuyển động + thời lượng + khung hình) lúc tạo; khác hiện tại = cần tạo lại. */
   key: string
-  /** Model và độ dài clip lúc tạo (5 / 10 / 15 giây). */
   model?: string
   length?: number
-  /** Lần tạo này thất bại (mô phỏng) – lộ ra khi hết thời gian tạo. */
   fails?: boolean
 }
 
@@ -88,39 +67,26 @@ export type ExportJob = { settings: ExportSettings; startedAt: number; durationM
 
 export type Shot = {
   id: string
-  /** Số thứ tự trong cả tập (1, 2, 3…). */
   number: number
   size: ShotSize
   movement: CameraMove
-  /** Hình ảnh / hành động / bối cảnh trong khung. */
   description: string
-  /** Nhân vật xuất hiện trong khung. */
   characters: string[]
-  /** Nhân vật nói (nếu cú máy có thoại). */
   character?: string
   dialogue?: string
-  /** Lời dẫn (thuyết minh) đọc trên cú máy. */
   narration?: string
   sound: string
-  /** Thời lượng (giây). */
   duration: number
-  /** Chuyển cảnh sau cú máy (vd. "Cắt sang"). */
   transition?: string
-  /** Ảnh minh họa người dùng tải lên (data URL) – ưu tiên hơn khung hình AI. */
   image?: string
-  /** Khung hình do bước Khung hình tạo (mục 6). */
   frame?: ShotFrameRender
-  /** Cách nói của lời thoại, vd. "khẽ" (từ ghi chú trong ngoặc ở kịch bản). */
   delivery?: string
-  /** Giọng đọc đã tạo ở bước Lồng tiếng (mục 7) cho thoại / lời dẫn. */
   voice?: { dialogue?: VoiceRender; narration?: VoiceRender }
-  /** Clip video đã tạo ở bước Video (mục 8). */
   clip?: ClipRender
 }
 
 export type StoryboardScene = {
   id: string
-  /** 0 = phần mở đầu trước cảnh đầu tiên. */
   number: number
   heading: string
   shots: Shot[]
@@ -130,9 +96,7 @@ export type Storyboard = {
   scriptId: string
   aspectRatio: AspectRatio
   scenes: StoryboardScene[]
-  /** Thiết lập xuất phim đã chọn (mục 8). */
   exportSettings?: ExportSettings
-  /** Model / độ dài clip khi tạo video (mục 8). */
   videoSettings?: VideoSettings
   exportJob?: ExportJob
   createdAt: string

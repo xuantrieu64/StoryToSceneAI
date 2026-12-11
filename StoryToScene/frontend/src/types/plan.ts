@@ -10,6 +10,7 @@ export interface Plan {
     daily_std_images_limit: number;
     daily_prem_images_limit: number;
     voice_chars_per_cycle: number;
+    included_video_credits: number;
     is_active: boolean;
     created_at: string;
 };
