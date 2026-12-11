@@ -30,6 +30,10 @@ class ShotResource extends JsonResource
             'active_video_variant_id' => $this->active_video_variant_id !== null ? (string) $this->active_video_variant_id : null,
             'active_audio_id' => $this->active_audio_id !== null ? (string) $this->active_audio_id : null,
             'active_image_variant' => new ShotImageVariantResource($this->whenLoaded('activeImageVariant')),
+            'active_audio' => $this->whenLoaded(
+                'activeAudio',
+                fn () => $this->activeAudio ? new ShotAudioResource($this->activeAudio) : null,
+            ),
             'image_variants' => ShotImageVariantResource::collection($this->whenLoaded('imageVariants')),
             'scene' => $this->whenLoaded('scene', fn () => [
                 'id' => (string) $this->scene->id,

@@ -26,6 +26,7 @@ class PlanService
                 'daily_prem_images_limit',
                 'max_script_chars',
                 'voice_chars_per_cycle',
+                'included_video_credits',
                 'is_active',
                 'created_at',
                 'updated_at',

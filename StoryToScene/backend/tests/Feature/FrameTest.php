@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\GenerateShotFramesJob;
+use App\Models\AiJob;
 use App\Models\Episode;
 use App\Models\Plan;
 use App\Models\Project;
@@ -15,8 +17,10 @@ use App\Models\StorytellingStyle;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VisualStyle;
+use Database\Seeders\AiCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -25,8 +29,16 @@ class FrameTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_generate_shot_frames_with_cloudflare_and_update_active_variant(): void
+    public function test_generate_shot_frames_dispatches_job_and_updates_active_variant_and_progress(): void
     {
+        $this->seed(AiCatalogSeeder::class);
+
+        $this->assertDatabaseHas('ai_providers', ['provider_name' => 'cloudflare', 'is_active' => true]);
+        $this->assertDatabaseHas('ai_models', [
+            'model_code' => '@cf/black-forest-labs/flux-1-schnell',
+            'model_type' => 'image',
+        ]);
+
         Storage::fake('public');
         config([
             'services.cloudflare.account_id' => 'test-cf-account',
@@ -156,25 +168,54 @@ class FrameTest extends TestCase
             ], 200, ['Content-Type' => 'application/json']),
         ]);
 
-        // 1. Generate frame v1 for shot 1
+        // 1. Generate frame v1 for shot 1 -> HTTP 202 Accepted + sync job executes
         $res1 = $this->postJson("/api/v1/projects/{$project->id}/episodes/{$episode->id}/frames/generate", [
             'tier' => 'standard',
             'shot_numbers' => [1],
-        ])->assertCreated()
-            ->assertJsonPath('data.variants.0.shot_id', (string) $shot->id)
-            ->assertJsonPath('data.variants.0.tier', 'standard')
-            ->assertJsonPath('data.variants.0.reference_image_ids_json.0', $linhImg->id)
-            ->assertJsonPath('data.quota.standard.used', 1)
-            ->assertJsonPath('data.quota.standard.remaining', 1);
+        ])->assertStatus(202)
+            ->assertJsonPath('data.job_type', 'generate_frames');
 
-        $variant1Id = $res1->json('data.variants.0.id');
+        $jobId1 = $res1->json('data.job_id');
+        $this->assertNotEmpty($jobId1);
+
+        $poll1 = $this->getJson("/api/v1/projects/{$project->id}/ai-jobs/{$jobId1}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'COMPLETED')
+            ->assertJsonPath('data.progress', 100)
+            ->assertJsonPath('data.quota.standard.used', 1)
+            ->assertJsonPath('data.quota.standard.remaining', 1)
+            ->assertJsonPath('data.storyboard.shots.0.active_image_variant.shot_id', (string) $shot->id)
+            ->assertJsonPath('data.storyboard.shots.0.active_image_variant.tier', 'standard')
+            ->assertJsonPath('data.storyboard.shots.0.active_image_variant.reference_image_ids_json.0', $linhImg->id);
+
+        $variant1Id = $poll1->json('data.storyboard.shots.0.active_image_variant_id');
         $this->assertEquals($variant1Id, $shot->fresh()->active_image_variant_id);
 
+        $this->assertDatabaseHas('shot_image_variants', [
+            'id' => (int) $variant1Id,
+            'ai_job_id' => $jobId1,
+        ]);
+        $this->assertDatabaseHas('usage_logs', [
+            'user_id' => $user->id,
+            'project_id' => $project->id,
+            'resource_type' => 'std_image',
+            'ai_job_id' => $jobId1,
+        ]);
+        $this->assertDatabaseHas('ai_job_attempts', [
+            'job_id' => $jobId1,
+            'response_code' => '200',
+        ]);
+
         // 2. Generate frame v2 for shot 1
-        $this->postJson("/api/v1/projects/{$project->id}/episodes/{$episode->id}/frames/generate", [
+        $res2 = $this->postJson("/api/v1/projects/{$project->id}/episodes/{$episode->id}/frames/generate", [
             'tier' => 'standard',
             'shot_numbers' => [1],
-        ])->assertCreated()
+        ])->assertStatus(202);
+
+        $jobId2 = $res2->json('data.job_id');
+        $this->getJson("/api/v1/projects/{$project->id}/ai-jobs/{$jobId2}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'COMPLETED')
             ->assertJsonPath('data.quota.standard.remaining', 0);
 
         // 3. Switch active_image_variant_id back to variant 1
@@ -189,5 +230,43 @@ class FrameTest extends TestCase
             'shot_numbers' => [1],
         ])->assertStatus(403)
             ->assertJsonPath('error', 'QUOTA_EXCEEDED');
+
+        // 5. Idempotency + failed() hook verification
+        Queue::fake();
+        $res3 = $this->postJson("/api/v1/projects/{$project->id}/episodes/{$episode->id}/frames/generate", [
+            'tier' => 'standard',
+            'shot_numbers' => [1],
+        ]);
+        // Note: quota is 0 above, so reset used_std_images_today to test idempotency
+        UserQuota::where('user_id', $user->id)->update(['used_std_images_today' => 0]);
+
+        $queuedRes1 = $this->postJson("/api/v1/projects/{$project->id}/episodes/{$episode->id}/frames/generate", [
+            'tier' => 'standard',
+            'shot_numbers' => [1],
+        ])->assertStatus(202)
+            ->assertJsonPath('data.status', 'QUEUED');
+
+        $queuedJobId = $queuedRes1->json('data.job_id');
+        Queue::assertPushed(GenerateShotFramesJob::class, 1);
+
+        // Calling again while QUEUED returns the exact same job_id without pushing a duplicate
+        $queuedRes2 = $this->postJson("/api/v1/projects/{$project->id}/episodes/{$episode->id}/frames/generate", [
+            'tier' => 'standard',
+            'shot_numbers' => [1],
+        ])->assertStatus(202)
+            ->assertJsonPath('data.job_id', $queuedJobId);
+
+        Queue::assertPushed(GenerateShotFramesJob::class, 1);
+        $this->assertSame(3, AiJob::where('project_id', $project->id)->count());
+
+        // Simulate failed() hook
+        $jobInstance = new GenerateShotFramesJob($queuedJobId);
+        $jobInstance->failed(new \RuntimeException('Worker crashed unexpectedly'));
+        $this->assertDatabaseHas('ai_jobs', [
+            'id' => $queuedJobId,
+            'status' => 'FAILED',
+            'progress' => 100,
+            'error_message' => 'Worker crashed unexpectedly',
+        ]);
     }
 }

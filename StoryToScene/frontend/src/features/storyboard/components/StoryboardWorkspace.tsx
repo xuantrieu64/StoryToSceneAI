@@ -1,12 +1,20 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { isApiError } from '@/lib/api'
-import { characterService, type ImageQuotaSummary } from '@/services/characterService'
-import { mapApiStoryboardToFrontend, storyboardService } from '@/services/storyboardService'
+import { publishAiChatQuota } from '@/lib/ai-quota-store'
+import { characterService, type ApiProjectAsset, type ImageQuotaSummary } from '@/services/characterService'
+import {
+  mapApiStoryboardToFrontend,
+  storyboardService,
+  type ApiAiJob,
+  type ApiAiJobStatus,
+  type VoiceQuotaSummary,
+  type VoiceWorkspaceData,
+} from '@/services/storyboardService'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
-import { generationDeadline, loadCharacters } from '@/features/characters/lib/character-storage'
+import { saveCharacters } from '@/features/characters/lib/character-storage'
 import { generationTierLabel, loadSelectedTier, saveSelectedTier } from '@/features/characters/lib/generation-usage'
 import { useNow } from '@/features/characters/lib/use-now'
 import { scriptHeading, loadScripts, saveScripts, type Script } from '@/features/script/lib/script-storage'
@@ -31,8 +39,8 @@ import {
   VIDEO_DAILY_LIMIT,
   videoModelById,
 } from '../lib/clips'
-import { consumeVoiceChars, linesToRead, queueVoices, remainingVoiceChars, VOICE_DAILY_CHAR_LIMIT, voiceDeadline, voiceLines, voiceStats, voiceStatus, type VoiceLine } from '../lib/voice'
-import { loadVoiceSettings } from '../lib/voice-settings'
+import { linesToRead, voiceDeadline, voiceLines, type VoiceLine } from '../lib/voice'
+import { loadVoiceSettings, type VoiceSpeed } from '../lib/voice-settings'
 import { remainingStoryboardRuns } from '../lib/storyboard-usage'
 import { useChatSplit } from '../lib/use-chat-split'
 import { cn } from '@/lib/utils'
@@ -43,8 +51,9 @@ import { StoryboardToolRail } from './StoryboardToolRail'
 /** Thanh công cụ dọc (60px + viền) và thanh kéo (1px) – phần chiều rộng không thuộc 2 cột. */
 const RESERVED_WIDTH = 62
 
-/** Thời gian giả lập cho các bước chưa nối API (frames/voice/video). */
+/** Thời gian giả lập cho các bước chưa nối API (video). */
 const REPLY_MS = 700
+const POLL_INTERVAL_MS = 2500
 
 type StoryboardWorkspaceProps = {
   projectId: string
@@ -71,10 +80,32 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const [tier, setTier] = useState<GenerationTierId>(loadSelectedTier)
   const [backendRemainingChats, setBackendRemainingChats] = useState<number | null>(null)
   const [imageQuota, setImageQuota] = useState<ImageQuotaSummary | null>(null)
+  const [characterAssets, setCharacterAssets] = useState<ApiProjectAsset[]>([])
+  const [charactersLoading, setCharactersLoading] = useState(true)
   const [generatingFrames, setGeneratingFrames] = useState(false)
+  const [framesProgress, setFramesProgress] = useState<number | null>(null)
+  const [voiceWorkspace, setVoiceWorkspace] = useState<VoiceWorkspaceData | null>(null)
+  const [generatingVoices, setGeneratingVoices] = useState(false)
+  const [generatingVoiceShots, setGeneratingVoiceShots] = useState<number[]>([])
+  const [voicesProgress, setVoicesProgress] = useState<number | null>(null)
+  const [activeVoiceJobId, setActiveVoiceJobId] = useState<string | null>(null)
+  const unmountedRef = useRef(false)
+  const pollTimersRef = useRef<Set<number>>(new Set())
   const { containerRef: splitRef, width: chatWidth, resizing: chatResizing, handleProps: splitHandleProps } = useChatSplit(RESERVED_WIDTH)
   /** Tăng sau mỗi lần lưu để đọc lại bảng phân cảnh từ bộ nhớ. */
   const [, setVersion] = useState(0)
+
+  useEffect(() => {
+    unmountedRef.current = false
+    const timers = pollTimersRef.current
+    return () => {
+      unmountedRef.current = true
+      for (const timer of timers) {
+        window.clearTimeout(timer)
+      }
+      timers.clear()
+    }
+  }, [projectId])
 
   useEffect(() => {
     let cancelled = false
@@ -83,6 +114,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       .then((data) => {
         if (cancelled) return
         setBackendRemainingChats(data.quota.remaining_ai_chats)
+        publishAiChatQuota(data.quota)
         const existingBoards = loadStoryboards(projectId)
         const existingScripts = loadScripts(projectId)
         const existingScriptsById = new Map(existingScripts.map((s) => [s.id, s]))
@@ -131,10 +163,24 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     characterService
       .list(projectId)
       .then((res) => {
-        if (!cancelled) setImageQuota(res.quota)
+        if (cancelled) return
+        setCharacterAssets(res.rawAssets)
+        setImageQuota(res.quota)
+        saveCharacters(projectId, res.characters)
       })
       .catch(() => {
         // Bỏ qua nếu chưa có quota từ backend
+      })
+      .finally(() => {
+        if (!cancelled) setCharactersLoading(false)
+      })
+    storyboardService
+      .getVoiceWorkspace(projectId)
+      .then((data) => {
+        if (!cancelled) setVoiceWorkspace(data)
+      })
+      .catch(() => {
+        // Bỏ qua nếu chưa tải được voice workspace
       })
     return () => {
       cancelled = true
@@ -152,7 +198,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const remainingRuns = backendRemainingChats ?? remainingStoryboardRuns()
   // Đồng hồ chỉ chạy khi có ảnh đang tạo → thẻ chuyển Chờ tạo → Đang tạo → Có ảnh
   const now = useNow(
-    Math.max(framesDeadline(storyboard), voiceDeadline(storyboard), clipsDeadline(storyboard), exportDeadline(storyboard), generationDeadline(loadCharacters(projectId))),
+    Math.max(framesDeadline(storyboard), voiceDeadline(storyboard), clipsDeadline(storyboard), exportDeadline(storyboard)),
   )
   const framesBusy = storyboard ? pendingShots(storyboard, now).length > 0 : false
 
@@ -166,6 +212,40 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     onStoryboardsChange()
   }
 
+  function waitPollInterval(ms = POLL_INTERVAL_MS): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        pollTimersRef.current.delete(timer)
+        resolve()
+      }, ms)
+      pollTimersRef.current.add(timer)
+    })
+  }
+
+  async function pollAiJob<TQuota>(
+    jobId: string,
+    initialStatus: ApiAiJobStatus,
+    onTick: (job: ApiAiJob<TQuota>) => void,
+  ): Promise<ApiAiJob<TQuota>> {
+    if (initialStatus === 'QUEUED' || initialStatus === 'RUNNING') {
+      await waitPollInterval(POLL_INTERVAL_MS)
+    }
+
+    while (!unmountedRef.current) {
+      const job = await storyboardService.getAiJob<TQuota>(projectId, jobId)
+      if (unmountedRef.current) {
+        throw new Error('POLL_CANCELLED')
+      }
+      onTick(job)
+      if (job.status === 'COMPLETED' || job.status === 'FAILED') {
+        return job
+      }
+      await waitPollInterval(POLL_INTERVAL_MS)
+    }
+
+    throw new Error('POLL_CANCELLED')
+  }
+
   /* ------------------------------ Lập bảng phân cảnh ------------------------------ */
 
   async function runGeneration(script: Script) {
@@ -176,6 +256,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       const board = mapApiStoryboardToFrontend(res.storyboard, existing?.aspectRatio ?? '16:9', existing)
       saveStoryboard(projectId, board)
       setBackendRemainingChats(res.quota.remaining_ai_chats)
+      publishAiChatQuota(res.quota)
       persistChange()
       say(
         `Xong bảng phân cảnh ${scriptHeading(script)}: ${board.scenes.length} cảnh, ${allShots(board).length} cú máy, khoảng ${formatDuration(totalDuration(board))}. Muốn sửa cú máy nào thì nhắn Trợ lý đạo diễn; muốn có hình thì sang Khung hình.`,
@@ -269,6 +350,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
     const label = generationTierLabel(tier).toLocaleLowerCase('vi')
     setGeneratingFrames(true)
+    setFramesProgress(0)
     say(
       shotNumbers.length === 1
         ? `Đang tạo khung hình ${label} bằng Cloudflare AI cho cú máy ${shotNumbers[0]}…`
@@ -276,24 +358,52 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     )
 
     try {
-      const res = await storyboardService.generateFrames(projectId, script.id, shotNumbers, tier)
-      const updatedBoard = mapApiStoryboardToFrontend(res.storyboard, board.aspectRatio, board)
-      saveStoryboard(projectId, updatedBoard)
-      setImageQuota(res.quota)
-      persistChange()
-      const createdCount = res.variants.length
-      const skippedNote =
-        res.skipped_due_to_quota > 0
-          ? ` (${res.skipped_due_to_quota} cú máy bỏ qua do hết lượt hôm nay)`
-          : ''
-      say(`Đã tạo xong ${createdCount} khung hình cho ${scriptHeading(script)} và lưu lên Cloudinary.${skippedNote}`)
+      const dispatched = await storyboardService.generateFrames(projectId, script.id, shotNumbers, tier)
+      setFramesProgress(dispatched.progress)
+
+      const finalJob = await pollAiJob<ImageQuotaSummary>(dispatched.job_id, dispatched.status, (job) => {
+        setFramesProgress(job.progress)
+        if (job.storyboard) {
+          const latestBoard = loadStoryboards(projectId)[script.id] ?? board
+          const updatedBoard = mapApiStoryboardToFrontend(job.storyboard, latestBoard.aspectRatio, latestBoard)
+          saveStoryboard(projectId, updatedBoard)
+          persistChange()
+        }
+        if (job.quota) {
+          setImageQuota(job.quota)
+        }
+      })
+
+      if (finalJob.status === 'FAILED') {
+        const msg = finalJob.error_message || 'Không thể tạo khung hình bằng Cloudflare AI.'
+        say(msg, 'error')
+        toast.error(msg)
+        return
+      }
+
+      const createdCount = finalJob.result_json?.generated_count ?? 0
+      const skippedDueToQuota = finalJob.result_json?.skipped_due_to_quota ?? 0
+      const failedCount = finalJob.result_json?.failed_shots?.length ?? 0
+      const notes: string[] = []
+      if (skippedDueToQuota > 0) {
+        notes.push(`${skippedDueToQuota} cú máy bỏ qua do hết lượt hôm nay`)
+      }
+      if (failedCount > 0) {
+        notes.push(`${failedCount} cú máy lỗi`)
+      }
+      const noteText = notes.length > 0 ? ` (${notes.join(', ')})` : ''
+      say(`Đã tạo xong ${createdCount} khung hình cho ${scriptHeading(script)} và lưu lên Cloudinary.${noteText}`)
       toast.success(`Đã tạo ${createdCount} khung hình`)
     } catch (error) {
+      if (error instanceof Error && error.message === 'POLL_CANCELLED') {
+        return
+      }
       const msg = isApiError(error) ? error.message : 'Không thể tạo khung hình bằng Cloudflare AI.'
       say(msg, 'error')
       toast.error(msg)
     } finally {
       setGeneratingFrames(false)
+      setFramesProgress(null)
     }
   }
 
@@ -309,77 +419,127 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
   /* --------------------------------- Lồng tiếng (mục 7) --------------------------------- */
 
-  function readVoices(script: Script | undefined, lines: VoiceLine[]) {
+  async function updateVoiceSetting(payload: {
+    speaker_type: 'narrator' | 'character'
+    asset_id?: string | null
+    speaker_name?: string | null
+    tts_voice_id: number
+    speed_rate: VoiceSpeed
+  }) {
+    try {
+      const updated = await storyboardService.updateVoiceSetting(projectId, payload)
+      setVoiceWorkspace(updated)
+      persistChange()
+      toast.success('Đã lưu thiết lập giọng đọc')
+    } catch (error) {
+      const msg = isApiError(error) ? error.message : 'Không lưu được thiết lập giọng đọc'
+      toast.error(msg)
+    }
+  }
+
+  async function readVoices(script: Script | undefined, lines: VoiceLine[]) {
     if (!script) return
     const board = loadStoryboards(projectId)[script.id]
     if (!board) {
       say(`${scriptHeading(script)} chưa có bảng phân cảnh nên chưa có câu thoại để lồng tiếng. Lập bảng phân cảnh trước nhé.`)
       return
     }
-    const startAt = Date.now()
-    const settings = loadVoiceSettings(projectId)
-    // Đọc theo dữ liệu mới nhất; bỏ các câu đang đọc / đã đổi
-    const current = new Map(voiceLines(board).map((line) => [line.id, line]))
-    const targets = lines.map((line) => current.get(line.id)).filter((line): line is VoiceLine => {
-      if (!line) return false
-      const status = voiceStatus(line, settings, startAt)
-      return status !== 'queued' && status !== 'generating'
-    })
-    if (targets.length === 0) {
-      toast.info('Các câu này đang được đọc')
+    if (generatingVoices) {
+      toast.info('Đang lồng tiếng bằng Resona…')
       return
     }
-    // Trừ ký tự theo thứ tự câu, dừng khi hết hạn mức hôm nay
-    const batch: VoiceLine[] = []
-    let remaining = remainingVoiceChars()
-    for (const line of targets) {
-      if (line.chars > remaining) break
-      batch.push(line)
-      remaining -= line.chars
-    }
-    const chars = batch.reduce((sum, line) => sum + line.chars, 0)
-    if (batch.length === 0 || !consumeVoiceChars(chars)) {
-      say(`Hôm nay không còn đủ ký tự lồng tiếng (còn ${remainingVoiceChars().toLocaleString('vi-VN')}/${VOICE_DAILY_CHAR_LIMIT.toLocaleString('vi-VN')}). Quay lại vào ngày mai hoặc nâng gói.`, 'error')
-      toast.error('Hết ký tự lồng tiếng hôm nay')
+
+    const shotNumbers = [...new Set(lines.map((line) => line.shot.number))]
+    if (shotNumbers.length === 0) {
+      toast.info('Không có câu thoại nào cần đọc')
       return
     }
-    const queued = queueVoices(board, batch, settings, startAt)
-    if (!saveStoryboard(projectId, queued)) {
-      toast.error('Không lưu được yêu cầu lồng tiếng', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
-      return
-    }
-    persistChange()
-    const seconds = Math.ceil((voiceDeadline(queued) - startAt) / 1000)
-    const shortage = batch.length < targets.length ? ` Chỉ đủ ký tự cho ${batch.length}/${targets.length} câu.` : ''
+
+    setGeneratingVoices(true)
+    setGeneratingVoiceShots(shotNumbers)
+    setVoicesProgress(0)
+    const totalChars = lines.reduce((sum, line) => sum + line.chars, 0)
     say(
-      batch.length === 1
-        ? `Mình đang đọc câu của ${batch[0].speaker} ở cú máy ${batch[0].shot.number} (${chars} ký tự), khoảng ${seconds} giây.${shortage}`
-        : `Mình đang lồng tiếng ${batch.length} câu cho ${scriptHeading(script)} (${chars.toLocaleString('vi-VN')} ký tự), khoảng ${seconds} giây.${shortage}`,
+      shotNumbers.length === 1
+        ? `Đang tạo giọng đọc Resona cho cú máy ${shotNumbers[0]} (${totalChars.toLocaleString('vi-VN')} ký tự)…`
+        : `Đang lồng tiếng ${lines.length} câu (${totalChars.toLocaleString('vi-VN')} ký tự) bằng Resona cho ${scriptHeading(script)}…`,
     )
 
-    // Báo xong khi câu cuối của bảng đọc xong (bỏ qua nếu có lượt mới nối tiếp hoặc bảng đã bị lập lại)
-    const batchShotIds = new Set(batch.map((line) => line.shot.id))
-    later(() => {
-      const latest = loadStoryboards(projectId)[script.id]
-      if (!latest || !allShots(latest).some((shot) => batchShotIds.has(shot.id))) return
-      const stats = voiceStats(latest, loadVoiceSettings(projectId))
-      if (stats.pending > 0) return
-      persistChange()
-      say(`Xong lồng tiếng ${scriptHeading(script)}: ${stats.ready}/${stats.total} câu đã có giọng. Muốn đổi giọng thì chỉnh ở “Giọng nhân vật”, các câu của nhân vật đó sẽ được đánh dấu cần đọc lại.`)
-      toast.success('Đã lồng tiếng xong')
-    }, voiceDeadline(queued) - startAt + 150)
+    try {
+      const dispatched = await storyboardService.generateVoices(projectId, script.id, shotNumbers)
+      setVoicesProgress(dispatched.progress)
+      setActiveVoiceJobId(dispatched.job_id)
+
+      const finalJob = await pollAiJob<VoiceQuotaSummary>(dispatched.job_id, dispatched.status, (job) => {
+        setVoicesProgress(job.progress)
+        if (job.storyboard) {
+          const latestBoard = loadStoryboards(projectId)[script.id] ?? board
+          const updatedBoard = mapApiStoryboardToFrontend(job.storyboard, latestBoard.aspectRatio, latestBoard)
+          saveStoryboard(projectId, updatedBoard)
+          persistChange()
+        }
+        if (job.quota) {
+          setVoiceWorkspace((prev) => (prev ? { ...prev, quota: job.quota! } : prev))
+        }
+      })
+
+      if (finalJob.status === 'FAILED') {
+        const msg = finalJob.error_message || 'Không thể tạo giọng đọc bằng Resona.'
+        say(msg, 'error')
+        toast.error(msg)
+        return
+      }
+
+      const createdCount = finalJob.result_json?.generated_count ?? 0
+      const skippedDueToQuota = finalJob.result_json?.skipped_due_to_quota ?? 0
+      const skippedUpToDate = finalJob.result_json?.skipped_up_to_date ?? 0
+      const failedCount = finalJob.result_json?.failed_shots?.length ?? 0
+
+      if (createdCount === 0 && skippedUpToDate > 0 && failedCount === 0 && skippedDueToQuota === 0) {
+        say('Tất cả câu thoại đã có giọng đọc mới nhất.')
+        toast.info('Tất cả câu thoại đã có giọng đọc mới nhất')
+        return
+      }
+
+      const notes: string[] = []
+      if (skippedDueToQuota > 0) {
+        notes.push(`${skippedDueToQuota} câu bỏ qua do không đủ ký tự trong chu kỳ`)
+      }
+      if (failedCount > 0) {
+        notes.push(`${failedCount} câu lỗi`)
+      }
+      const noteText = notes.length > 0 ? ` (${notes.join(', ')})` : ''
+      say(`Đã tạo xong ${createdCount} đoạn giọng đọc cho ${scriptHeading(script)} và lưu lên Cloudinary.${noteText}`)
+      toast.success(`Đã tạo ${createdCount} đoạn giọng đọc`)
+    } catch (error) {
+      if (error instanceof Error && error.message === 'POLL_CANCELLED') {
+        return
+      }
+      const msg = isApiError(error) ? error.message : 'Không thể tạo giọng đọc bằng Resona.'
+      say(msg, 'error')
+      toast.error(msg)
+    } finally {
+      setGeneratingVoices(false)
+      setGeneratingVoiceShots([])
+      setVoicesProgress(null)
+      setActiveVoiceJobId(null)
+    }
   }
 
   /** Sửa lời đọc → ghi vào cú máy (thoại / lời dẫn) của bảng phân cảnh; giọng cũ tự thành "cần đọc lại". */
   function saveLineText(line: VoiceLine, text: string) {
     if (!episode) return false
     const board = loadStoryboards(projectId)[episode.id]
-    const updated = board ? updateShot(board, line.shot.number, line.kind === 'dialogue' ? { dialogue: text } : { narration: text }) : null
+    const patch = line.kind === 'dialogue' ? { dialogue: text } : { narration: text }
+    const updated = board ? updateShot(board, line.shot.number, patch) : null
     if (!updated || !saveStoryboard(projectId, updated)) {
       toast.error('Không lưu được lời đọc')
       return false
     }
     persistChange()
+    void storyboardService.updateShot(projectId, episode.id, line.shot.number, patch).catch((error) => {
+      if (isApiError(error)) toast.error(error.message)
+    })
     toast.success(`Đã sửa lời ở cú máy ${line.shot.number}`, line.shot.voice?.[line.kind] ? { description: 'Giọng cũ cần đọc lại.' } : undefined)
     return true
   }
@@ -639,11 +799,16 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
             now,
             tier,
             quota: imageQuota,
+            characterAssets,
+            charactersLoading,
             generating: generatingFrames,
+            progress: framesProgress,
             onTierChange: (next) => {
               setTier(next)
               saveSelectedTier(next)
             },
+            onCharacterAssetsChange: setCharacterAssets,
+            onQuotaChange: setImageQuota,
             onGenerateFrames: (shotNumbers) => void generateFrames(episode, shotNumbers),
             onCharactersChanged: persistChange,
             onShotCharactersChange: saveShotCharacters,
@@ -663,7 +828,16 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
             onStartExport: (settings) => startExportFor(episode, settings),
             onVideoSettingsChange: saveVideoSettings,
           }}
-          voice={{ onRead: (lines) => readVoices(episode, lines), onSaveLineText: saveLineText, onSettingsChanged: persistChange }}
+          voice={{
+            workspace: voiceWorkspace,
+            generating: generatingVoices,
+            generatingShotNumbers: generatingVoiceShots,
+            progress: voicesProgress,
+            activeJobId: activeVoiceJobId,
+            onRead: (lines) => void readVoices(episode, lines),
+            onSaveLineText: saveLineText,
+            onUpdateSetting: updateVoiceSetting,
+          }}
           scripts={scripts}
           status={status}
           storyboard={storyboard}

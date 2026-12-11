@@ -3,6 +3,7 @@
 namespace App\Services\Auth;
 
 use App\Models\User;
+use App\Services\Billing\CreditWalletService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -13,6 +14,7 @@ class AuthService
     public function __construct(
         private readonly OtpService $otpService,
         private readonly TokenService $tokens,
+        private readonly CreditWalletService $creditWalletService,
     ) {
     }
 
@@ -102,7 +104,7 @@ class AuthService
                 $user->forceFill(['email_verified_at' => now()])->save();
             }
 
-            $user->creditWallet()->firstOrCreate();
+            $this->creditWalletService->grantFreeTrialCredits($user);
 
         });
     }

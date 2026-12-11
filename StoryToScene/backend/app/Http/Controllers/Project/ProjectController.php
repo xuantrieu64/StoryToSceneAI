@@ -20,7 +20,8 @@ class ProjectController extends Controller
     public function index(Request $request): JsonResponse
     {
         $filters = $request->only(['status', 'search', 'per_page']);
-        $projects = $this->projectService->listProjects($request->user(), $filters);
+        $user = $request->user();
+        $projects = $this->projectService->listProjects($user, $filters);
 
         return response()->json([
             'data' => ProjectResource::collection($projects->items()),
@@ -30,6 +31,7 @@ class ProjectController extends Controller
                 'per_page' => $projects->perPage(),
                 'total' => $projects->total(),
             ],
+            'quota' => $this->projectService->getProjectQuota($user),
         ]);
     }
 
@@ -45,8 +47,9 @@ class ProjectController extends Controller
 
     public function store(StoreProjectRequest $request): JsonResponse
     {
+        $user = $request->user();
         $project = $this->projectService->createProject(
-            $request->user(),
+            $user,
             $request->validated()
         );
 
@@ -55,7 +58,8 @@ class ProjectController extends Controller
 
         return response()->json([
             'message' => 'Tạo dự án thành công.',
-            'data' => new ProjectResource($project)
+            'data' => new ProjectResource($project),
+            'quota' => $this->projectService->getProjectQuota($user),
         ], 201);
     }
 
@@ -72,10 +76,12 @@ class ProjectController extends Controller
 
     public function destroy(Request $request, Project $project): JsonResponse
     {
-        $this->projectService->deleteProject($request->user(), $project);
+        $user = $request->user();
+        $this->projectService->deleteProject($user, $project);
 
         return response()->json([
             'message' => 'Xóa dự án thành công.',
+            'quota' => $this->projectService->getProjectQuota($user),
         ], 200);
     }
 }

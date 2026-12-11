@@ -1,4 +1,5 @@
 import { Check, Crown, Minus } from 'lucide-react'
+import { CreativeCreditsBadge } from '@/components/CreativeCreditsBadge'
 import { Sidebar } from '@/features/Dashboard/Sidebar/Sidebar'
 import { PlanCTA } from '@/features/home/components/shared/PlanCTA'
 import { usePlans } from '@/hooks/usePlans'
@@ -13,14 +14,17 @@ function Upgrade() {
       <Sidebar activeItem={null} />
       <main className="min-w-0 flex-1 px-8 pt-8 pb-10 max-lg:px-6 max-sm:px-4 max-sm:pt-5">
         <div className="mx-auto flex max-w-[1440px] flex-col gap-6">
-          <header className="flex items-start gap-4">
-            <span className="mt-0.5 grid size-12 shrink-0 place-items-center rounded-full bg-jade-50 text-jade-500 max-sm:size-10">
-              <Crown aria-hidden="true" className="size-6 fill-current max-sm:size-5" strokeWidth={1.75} />
-            </span>
-            <div className="min-w-0">
-              <h1 className="m-0 text-[28px] leading-9 font-bold tracking-[-0.02em] text-slate-900 max-sm:text-2xl max-sm:leading-8">Nâng cấp gói</h1>
-              <p className="mt-1 mb-0 text-sm leading-5 text-slate-500">Chọn gói phù hợp để tạo video chuyên nghiệp hơn với sức mạnh AI.</p>
+          <header className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-4">
+              <span className="mt-0.5 grid size-12 shrink-0 place-items-center rounded-full bg-jade-50 text-jade-500 max-sm:size-10">
+                <Crown aria-hidden="true" className="size-6 fill-current max-sm:size-5" strokeWidth={1.75} />
+              </span>
+              <div className="min-w-0">
+                <h1 className="m-0 text-[28px] leading-9 font-bold tracking-[-0.02em] text-slate-900 max-sm:text-2xl max-sm:leading-8">Nâng cấp gói</h1>
+                <p className="mt-1 mb-0 text-sm leading-5 text-slate-500">Chọn gói phù hợp để tạo video chuyên nghiệp hơn với sức mạnh AI.</p>
+              </div>
             </div>
+            <CreativeCreditsBadge />
           </header>
 
           <section aria-labelledby="choose-plan-title" className="rounded-2xl border border-slate-200/70 bg-white p-6 shadow-xs max-sm:p-4">
@@ -49,6 +53,19 @@ function Upgrade() {
                       {plan.code !== 'free' && <span className="text-[11px] leading-4 font-semibold text-slate-500"> / {plan.duration_days} ngày</span>}
                     </p>
                     <ul className="mt-6 flex flex-1 flex-col gap-3.5">
+                      <li className="flex items-start gap-2.5 text-[13px] leading-5">
+                        <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-jade-500" strokeWidth={2.25} />
+                        <span>
+                          <strong className="font-semibold text-slate-700">
+                            {formatNumberVN(plan.included_video_credits)} Điểm tạo video
+                          </strong>{' '}
+                          <span className="text-slate-500">
+                            {plan.code === 'free'
+                              ? `(tặng khi đăng ký · ~${Math.floor(plan.included_video_credits / 10)} cú máy / ${Math.floor(plan.included_video_credits / 10) * 5} giây)`
+                              : `/ tháng (~${Math.floor(plan.included_video_credits / 10)} cú máy / ${Math.floor(plan.included_video_credits / 10) * 5} giây)`}
+                          </span>
+                        </span>
+                      </li>
                       <li className="flex items-start gap-2.5 text-[13px] leading-5">
                         <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-jade-500" strokeWidth={2.25} />
                         <span><strong className="font-semibold text-slate-700">{plan.max_active_projects}</strong> dự án hoạt động cùng lúc</span>

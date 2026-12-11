@@ -20,6 +20,8 @@ class CreditReservation extends Model
         'wallet_id',
         'ai_job_id',
         'held_amount',
+        'held_plan_amount',
+        'held_purchased_amount',
         'status',
         'expires_at',
         'finished_at',
@@ -30,6 +32,8 @@ class CreditReservation extends Model
         return [
             'wallet_id' => 'integer',
             'held_amount' => 'integer',
+            'held_plan_amount' => 'integer',
+            'held_purchased_amount' => 'integer',
             'expires_at' => 'datetime',
             'finished_at' => 'datetime',
             'created_at' => 'datetime',

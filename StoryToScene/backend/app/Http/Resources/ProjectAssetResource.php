@@ -20,7 +20,10 @@ class ProjectAssetResource extends JsonResource
             'is_locked' => (bool) $this->is_locked,
             'approved_image_id' => $this->approved_image_id !== null ? (string) $this->approved_image_id : null,
             'lock_metadata_json' => $this->lock_metadata_json ?? [],
-            'approved_image' => new ProjectAssetImageResource($this->whenLoaded('approvedImage')),
+            'approved_image' => $this->whenLoaded(
+                'approvedImage',
+                fn () => $this->approvedImage ? new ProjectAssetImageResource($this->approvedImage) : null,
+            ),
             'images' => ProjectAssetImageResource::collection($this->whenLoaded('images')),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),

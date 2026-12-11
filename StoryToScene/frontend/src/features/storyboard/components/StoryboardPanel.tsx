@@ -20,10 +20,12 @@ import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { scriptHeading, type Script } from '@/features/script/lib/script-storage'
 import { cn } from '@/lib/utils'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
-import type { ImageQuotaSummary } from '@/services/characterService'
+import type { ApiProjectAsset, ImageQuotaSummary } from '@/services/characterService'
+import type { VoiceWorkspaceData } from '@/services/storyboardService'
 import { defaultExportSettings } from '../lib/clips'
 import { downloadStoryboardExcel } from '../lib/export-storyboard'
 import type { VoiceLine } from '../lib/voice'
+import type { VoiceSpeed } from '../lib/voice-settings'
 import { allShots, formatDuration, sceneTitle, totalDuration, type ExportSettings, type ShotPatch, type Storyboard, type VideoSettings } from '../lib/storyboard-storage'
 import { STORYBOARD_DAILY_LIMIT } from '../lib/storyboard-usage'
 import { ShotEditorDialog } from './ShotEditorDialog'
@@ -62,8 +64,13 @@ type StoryboardPanelProps = {
     now: number
     tier: GenerationTierId
     quota?: ImageQuotaSummary | null
+    characterAssets?: ApiProjectAsset[]
+    charactersLoading?: boolean
     generating?: boolean
+    progress?: number | null
     onTierChange: (tier: GenerationTierId) => void
+    onCharacterAssetsChange?: (assets: ApiProjectAsset[]) => void
+    onQuotaChange?: (quota: ImageQuotaSummary) => void
     onGenerateFrames: (shotNumbers: number[]) => void
     onCharactersChanged: () => void
     onShotCharactersChange: (shotNumber: number, names: string[]) => boolean
@@ -74,9 +81,20 @@ type StoryboardPanelProps = {
     onVideoSettingsChange: (settings: VideoSettings) => void
   }
   voice: {
+    workspace: VoiceWorkspaceData | null
+    generating: boolean
+    generatingShotNumbers: number[]
+    progress?: number | null
+    activeJobId?: string | null
     onRead: (lines: VoiceLine[]) => void
     onSaveLineText: (line: VoiceLine, text: string) => boolean
-    onSettingsChanged: () => void
+    onUpdateSetting: (payload: {
+      speaker_type: 'narrator' | 'character'
+      asset_id?: string | null
+      speaker_name?: string | null
+      tts_voice_id: number
+      speed_rate: VoiceSpeed
+    }) => Promise<void>
   }
 }
 
@@ -266,13 +284,18 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
             )}
             {tab === 'frames' && (
               <FramesWorkspace
+                characterAssets={frames.characterAssets}
+                charactersLoading={frames.charactersLoading}
                 generating={frames.generating}
                 now={frames.now}
+                onCharacterAssetsChange={frames.onCharacterAssetsChange}
                 onCharactersChanged={frames.onCharactersChanged}
                 onEditShot={openShot}
                 onGenerate={frames.onGenerateFrames}
+                onQuotaChange={frames.onQuotaChange}
                 onShotCharactersChange={frames.onShotCharactersChange}
                 onTierChange={frames.onTierChange}
+                progress={frames.progress}
                 projectId={props.projectId}
                 quota={frames.quota}
                 storyboard={storyboard}
@@ -281,12 +304,16 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
             )}
             {tab === 'voice' && (
               <VoiceWorkspace
-                now={frames.now}
+                activeJobId={voice.activeJobId}
+                characterAssets={frames.characterAssets}
+                generating={voice.generating}
+                generatingShotNumbers={voice.generatingShotNumbers}
                 onRead={voice.onRead}
                 onSaveLineText={voice.onSaveLineText}
-                onSettingsChanged={voice.onSettingsChanged}
-                projectId={props.projectId}
+                onUpdateSetting={voice.onUpdateSetting}
+                progress={voice.progress}
                 storyboard={storyboard}
+                voiceWorkspace={voice.workspace}
               />
             )}
             {tab === 'video' && episode && (

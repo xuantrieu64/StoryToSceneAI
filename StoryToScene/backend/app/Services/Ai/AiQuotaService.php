@@ -44,6 +44,18 @@ class AiQuotaService
         }
 
         $plan = $quota->currentPlan ?? $this->resolveDefaultPlan();
+        $cycleEnd = $quota->cycle_end_date?->toDateString();
+
+        if ($cycleEnd === null || $cycleEnd < $today) {
+            $durationDays = max(1, (int) ($plan?->duration_days ?: 30));
+            $quota->update([
+                'used_voice_chars' => 0,
+                'cycle_start_date' => $today,
+                'cycle_end_date' => now()->addDays($durationDays)->toDateString(),
+            ]);
+            $quota->refresh();
+        }
+
         $limit = $plan?->daily_ai_chats_limit ?? 10;
 
         return [
@@ -161,9 +173,22 @@ class AiQuotaService
         ];
     }
 
-    public function consumeImageTurn(User $user, string $tier, ?int $projectId = null, array $meta = []): array
-    {
-        return DB::transaction(function () use ($user, $tier, $projectId, $meta) {
+    public function consumeImageTurn(
+        User $user,
+        string $tier,
+        ?int $projectId = null,
+        array $meta = [],
+        ?string $uniqueKey = null,
+        ?string $aiJobId = null
+    ): array {
+        return DB::transaction(function () use ($user, $tier, $projectId, $uniqueKey, $aiJobId) {
+            $resolvedKey = $uniqueKey ?: (string) \Illuminate\Support\Str::uuid();
+
+            // Chống trừ trùng nếu job chạy lại với cùng unique_key
+            if (UsageLog::where('unique_key', $resolvedKey)->exists()) {
+                return $this->formatImageQuotaSummary($user);
+            }
+
             $info = $this->ensureCanGenerateImage($user, $tier);
             /** @var UserQuota $quota */
             $quota = UserQuota::where('id', $info['quota']->id)->lockForUpdate()->firstOrFail();
@@ -181,8 +206,8 @@ class AiQuotaService
                 'project_id' => $projectId,
                 'resource_type' => $tier === 'premium' ? 'prem_image' : 'std_image',
                 'amount' => 1,
-                'unique_key' => (string) \Illuminate\Support\Str::uuid(),
-                'meta_json' => $meta,
+                'ai_job_id' => $aiJobId,
+                'unique_key' => $resolvedKey,
                 'created_at' => now(),
             ]);
 
@@ -214,6 +239,101 @@ class AiQuotaService
                 'used' => $premUsed,
                 'remaining' => max(0, $premLimit - $premUsed),
             ],
+        ];
+    }
+
+    public function ensureCanGenerateVoice(User $user, int $requiredChars = 1): array
+    {
+        $info = $this->resolveQuota($user);
+        $plan = $info['plan'];
+        $quota = $info['quota'];
+
+        $limit = (int) ($plan?->voice_chars_per_cycle ?? 0);
+        $used = (int) $quota->used_voice_chars;
+        $remaining = max(0, $limit - $used);
+
+        if ($limit <= 0) {
+            throw new QuotaExceededException(
+                "Gói {$plan?->name} không bao gồm định mức ký tự lồng tiếng. Vui lòng nâng cấp gói Basic hoặc Pro để sử dụng."
+            );
+        }
+
+        if ($remaining < $requiredChars) {
+            throw new QuotaExceededException(
+                "Bạn chỉ còn " . number_format($remaining, 0, ',', '.') . "/" . number_format($limit, 0, ',', '.') . " ký tự lồng tiếng trong chu kỳ này của gói {$plan?->name}. Vui lòng nâng cấp gói hoặc chờ chu kỳ mới."
+            );
+        }
+
+        return [
+            'quota' => $quota,
+            'plan' => $plan,
+            'limit' => $limit,
+            'used' => $used,
+            'remaining' => $remaining,
+        ];
+    }
+
+    public function consumeVoiceChars(
+        User $user,
+        int $chars,
+        ?int $projectId = null,
+        ?string $uniqueKey = null,
+        ?string $aiJobId = null
+    ): array {
+        if ($chars <= 0) {
+            return $this->formatVoiceQuotaSummary($user);
+        }
+
+        return DB::transaction(function () use ($user, $chars, $projectId, $uniqueKey, $aiJobId) {
+            $resolvedKey = $uniqueKey ?: (string) \Illuminate\Support\Str::uuid();
+
+            // Chống trừ trùng nếu job chạy lại với cùng unique_key
+            if (UsageLog::where('unique_key', $resolvedKey)->exists()) {
+                return $this->formatVoiceQuotaSummary($user);
+            }
+
+            $info = $this->ensureCanGenerateVoice($user, $chars);
+            /** @var UserQuota $quota */
+            $quota = UserQuota::where('id', $info['quota']->id)->lockForUpdate()->firstOrFail();
+
+            if (((int) $quota->used_voice_chars + $chars) > $info['limit']) {
+                throw new QuotaExceededException('Không đủ ký tự lồng tiếng còn lại trong chu kỳ.');
+            }
+
+            $quota->increment('used_voice_chars', $chars);
+            $quota->refresh();
+
+            UsageLog::create([
+                'user_id' => $user->id,
+                'project_id' => $projectId,
+                'resource_type' => 'voice_chars',
+                'amount' => $chars,
+                'ai_job_id' => $aiJobId,
+                'unique_key' => $resolvedKey,
+                'created_at' => now(),
+            ]);
+
+            return $this->formatVoiceQuotaSummary($user);
+        });
+    }
+
+    public function formatVoiceQuotaSummary(User $user): array
+    {
+        $info = $this->resolveQuota($user);
+        $plan = $info['plan'];
+        $quota = $info['quota'];
+
+        $limit = (int) ($plan?->voice_chars_per_cycle ?? 0);
+        $used = (int) $quota->used_voice_chars;
+
+        return [
+            'plan_code' => $plan?->code ?? 'free',
+            'plan_name' => $plan?->name ?? 'Miễn phí',
+            'voice_chars_per_cycle' => $limit,
+            'used_voice_chars' => $used,
+            'remaining_voice_chars' => max(0, $limit - $used),
+            'cycle_start_date' => $quota->cycle_start_date?->toDateString(),
+            'cycle_end_date' => $quota->cycle_end_date?->toDateString(),
         ];
     }
 

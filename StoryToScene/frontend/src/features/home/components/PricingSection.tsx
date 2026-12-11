@@ -52,6 +52,18 @@ export function PricingSection() {
                 <li className="flex items-start gap-2.5 text-[13px] leading-5">
                   <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-jade-500" strokeWidth={2.25} />
                   <span className="flex flex-col">
+                    <span className="font-semibold text-slate-700">
+                      {formatNumberVN(plan.included_video_credits)} Điểm tạo video
+                      {plan.code === 'free' ? ' (tặng 1 lần)' : ' / tháng'}
+                    </span>
+                    <span className="text-xs leading-5 text-slate-500">
+                      Khoảng {Math.floor(plan.included_video_credits / 10)} cú máy ({Math.floor(plan.included_video_credits / 10) * 5} giây phim)
+                    </span>
+                  </span>
+                </li>
+                <li className="flex items-start gap-2.5 text-[13px] leading-5">
+                  <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-jade-500" strokeWidth={2.25} />
+                  <span className="flex flex-col">
                     <span className="font-semibold text-slate-700">{plan.max_active_projects} dự án</span>
                     <span className="text-xs leading-5 text-slate-500">Số dự án mở cùng lúc</span>
                   </span>
@@ -59,7 +71,7 @@ export function PricingSection() {
                 <li className="flex items-start gap-2.5 text-[13px] leading-5">
                   <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-jade-500" strokeWidth={2.25} />
                   <span className="flex flex-col">
-                    <span className="font-semibold text-slate-700">Truyện tối đa {plan.max_story_words} từ</span>
+                    <span className="font-semibold text-slate-700">Truyện tối đa {formatNumberVN(plan.max_story_words)} từ</span>
                     <span className="text-xs leading-5 text-slate-500">Số từ trong mỗi truyện</span>
                   </span>
                 </li>
@@ -94,7 +106,7 @@ export function PricingSection() {
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5 text-[13px] leading-5">
-                  {plan.code === 'free' ? (
+                  {plan.voice_chars_per_cycle <= 0 ? (
                     <Minus aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-slate-400" strokeWidth={2.25} />
                   ) : (
                     <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-jade-500" strokeWidth={2.25}
@@ -105,7 +117,11 @@ export function PricingSection() {
                       Ký tự lồng tiếng
                     </span>
                     <span className="text-xs leading-5 text-slate-500">
-                      {plan.code === 'free' ? 'Không có' : `${Number(plan.voice_chars_per_cycle).toLocaleString('vi-VN')} ký tự/tháng`}
+                      {plan.voice_chars_per_cycle <= 0
+                        ? 'Không có'
+                        : plan.code === 'free'
+                          ? `${Number(plan.voice_chars_per_cycle).toLocaleString('vi-VN')} ký tự trải nghiệm`
+                          : `${Number(plan.voice_chars_per_cycle).toLocaleString('vi-VN')} ký tự/tháng`}
                     </span>
                   </span>
                 </li>

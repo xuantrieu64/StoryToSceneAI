@@ -25,7 +25,8 @@ class PlanSeeder extends Seeder
                 'daily_ai_chats_limit' => 10,
                 'daily_std_images_limit' => 5,
                 'daily_prem_images_limit' => 0,
-                'voice_chars_per_cycle' => 0,
+                'voice_chars_per_cycle' => 3000,
+                'included_video_credits' => 30,
                 'is_active' => true,
             ],
             [
@@ -40,6 +41,7 @@ class PlanSeeder extends Seeder
                 'daily_std_images_limit' => 20,
                 'daily_prem_images_limit' => 10,
                 'voice_chars_per_cycle' => 50000,
+                'included_video_credits' => 150,
                 'is_active' => true,
             ],
             [
@@ -54,6 +56,7 @@ class PlanSeeder extends Seeder
                 'daily_std_images_limit' => 50,
                 'daily_prem_images_limit' => 25,
                 'voice_chars_per_cycle' => 120000,
+                'included_video_credits' => 400,
                 'is_active' => true,
             ],
         ];

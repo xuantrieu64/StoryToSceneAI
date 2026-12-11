@@ -1,9 +1,23 @@
+import type { ProjectQuota } from './project'
+
 export type CreditWallet = {
   id: number
+  plan_credits: number
+  held_plan_credits: number
   usable_credits: number
   held_credits: number
+  available_credits: number
   total_balance: number
+  video_credits_per_shot: number
   updated_at: string | null
+}
+
+export type AiChatQuota = {
+  plan_code: string
+  plan_name: string
+  daily_ai_chats_limit: number
+  used_ai_chats: number
+  remaining_ai_chats: number
 }
 
 export type User = {
@@ -15,6 +29,8 @@ export type User = {
   two_factor_enabled: boolean
   two_factor_recovery_codes_remaining: number
   wallet?: CreditWallet | null
+  ai_quota?: AiChatQuota | null
+  project_quota?: ProjectQuota | null
   last_login_at: string | null
   created_at: string | null
 }

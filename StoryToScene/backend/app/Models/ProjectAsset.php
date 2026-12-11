@@ -52,6 +52,11 @@ class ProjectAsset extends Model
         return $this->belongsTo(ProjectAssetImage::class, 'approved_image_id');
     }
 
+    public function ttsVoice(): BelongsTo
+    {
+        return $this->belongsTo(TtsVoice::class, 'tts_voice_id');
+    }
+
     public function shots(): BelongsToMany
     {
         return $this->belongsToMany(Shot::class, 'shot_assets', 'asset_id', 'shot_id');

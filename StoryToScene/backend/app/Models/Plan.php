@@ -24,6 +24,7 @@ class Plan extends Model
         'daily_std_images_limit',
         'daily_prem_images_limit',
         'voice_chars_per_cycle',
+        'included_video_credits',
         'is_active',
     ];
 
@@ -39,6 +40,7 @@ class Plan extends Model
             'daily_std_images_limit' => 'integer',
             'daily_prem_images_limit' => 'integer',
             'voice_chars_per_cycle' => 'integer',
+            'included_video_credits' => 'integer',
             'is_active' => 'boolean',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',

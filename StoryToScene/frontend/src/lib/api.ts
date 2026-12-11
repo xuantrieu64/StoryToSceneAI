@@ -10,6 +10,44 @@ const apiBaseUrl = configuredBaseUrl
   ? (/\/v1$/i.test(configuredBaseUrl) ? configuredBaseUrl : `${configuredBaseUrl}/v1`)
   : '/api/v1'
 
+const ADMIN_TOKEN_KEY = 'admin_auth_token'
+
+export function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem(ADMIN_TOKEN_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function setAuthToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(ADMIN_TOKEN_KEY, token)
+    else localStorage.removeItem(ADMIN_TOKEN_KEY)
+  } catch {
+    // Bỏ qua khi storage bị chặn
+  }
+}
+
+export const rootApi = axios.create({
+  baseURL: apiRootUrl,
+  timeout: 15_000,
+  withCredentials: false,
+  headers: {
+    Accept: 'application/json',
+  },
+})
+
+rootApi.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  if (!config.headers.has('Authorization')) {
+    const token = getAuthToken()
+    if (token) {
+      config.headers.set('Authorization', `Bearer ${token}`)
+    }
+  }
+  return config
+})
+
 export const api = axios.create({
   baseURL: apiBaseUrl,
   timeout: 15_000,
@@ -70,6 +108,38 @@ export function isApiError(error: unknown): error is ApiError {
   return typeof record.code === 'string'
     && typeof record.message === 'string'
     && typeof record.status === 'number'
+}
+
+export function apiFieldErrors(error: unknown): Record<string, string> {
+  const raw: ApiFieldErrors = isApiError(error)
+    ? (error.fieldErrors ?? {})
+    : error instanceof AxiosError
+      ? (normalizeApiError(error).fieldErrors ?? {})
+      : {}
+
+  const mapped: Record<string, string> = {}
+  for (const [field, messages] of Object.entries(raw)) {
+    const first = messages.find((m) => m.trim().length > 0)
+    if (first) mapped[field] = first
+  }
+  return mapped
+}
+
+export function apiErrorMessage(
+  error: unknown,
+  fallback = 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.',
+): string {
+  if (isApiError(error)) {
+    const fieldMsg = Object.values(error.fieldErrors ?? {}).flat().find((m) => m.trim().length > 0)
+    return fieldMsg ?? (error.message || fallback)
+  }
+  if (error instanceof AxiosError) {
+    return normalizeApiError(error).message || fallback
+  }
+  if (error instanceof Error && error.message.trim().length > 0) {
+    return error.message
+  }
+  return fallback
 }
 
 // src/lib/api.ts — ĐOẠN MỚI
