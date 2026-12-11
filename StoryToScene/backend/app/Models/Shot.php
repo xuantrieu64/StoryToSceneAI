@@ -21,6 +21,7 @@ class Shot extends Model
         'order_index',
         'description',
         'visual_prompt',
+        'motion_prompt',
         'shot_size',
         'camera_movement',
         'dialogue_kind',

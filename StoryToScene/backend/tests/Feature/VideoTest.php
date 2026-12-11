@@ -1,0 +1,353 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\GenerateShotVideosJob;
+use App\Models\AiJob;
+use App\Models\Chapter;
+use App\Models\Episode;
+use App\Models\Event;
+use App\Models\Plan;
+use App\Models\Project;
+use App\Models\ProjectAsset;
+use App\Models\ProjectContext;
+use App\Models\Scene;
+use App\Models\ScriptVersion;
+use App\Models\Shot;
+use App\Models\ShotAudio;
+use App\Models\ShotImageVariant;
+use App\Models\ShotVideoVariant;
+use App\Models\Storyboard;
+use App\Models\StorytellingStyle;
+use App\Models\TtsVoice;
+use App\Models\User;
+use App\Models\UserQuota;
+use App\Models\VisualStyle;
+use App\Services\Billing\CreditWalletService;
+use Database\Seeders\AiCatalogSeeder;
+use Database\Seeders\PlanSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class VideoTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function seedVideoWorkspace(int $initialPlanCredits = 20): array
+    {
+        $this->seed([PlanSeeder::class, AiCatalogSeeder::class]);
+
+        $plan = Plan::where('code', 'basic')->firstOrFail();
+        $user = User::factory()->create();
+        UserQuota::create([
+            'user_id' => $user->id,
+            'current_plan_id' => $plan->id,
+            'cycle_start_date' => now()->toDateString(),
+            'cycle_end_date' => now()->addDays(30)->toDateString(),
+            'last_daily_reset' => now()->toDateString(),
+        ]);
+
+        $wallet = app(CreditWalletService::class)->getOrCreateWallet($user);
+        $wallet->update(['plan_credits' => $initialPlanCredits, 'usable_credits' => 0]);
+
+        $visualStyle = VisualStyle::create([
+            'name' => 'Urban Cinema',
+            'style_prompt' => 'urban low-key cinema',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
+        $storytellingStyle = StorytellingStyle::create([
+            'name' => 'Cinematic',
+            'narration_prompt' => 'cinematic',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
+        $project = Project::create([
+            'user_id' => $user->id,
+            'project_type' => 'Novel',
+            'title' => 'Đêm Mưa',
+            'genre' => 'Tâm lý',
+            'visual_style_id' => $visualStyle->id,
+            'storytelling_style_id' => $storytellingStyle->id,
+            'target_language' => 'vi',
+            'aspect_ratio' => '16:9',
+            'status' => 'draft',
+        ]);
+
+        ProjectContext::create([
+            'project_id' => $project->id,
+            'era' => '2000s',
+            'place' => 'Old Hanoi street',
+            'costume' => 'white ao dai',
+            'architecture' => 'vintage shophouse',
+            'negative_prompt' => 'modern neon',
+        ]);
+
+        $episode = Episode::create([
+            'project_id' => $project->id,
+            'episode_number' => 1,
+            'title' => 'Tập 1',
+        ]);
+
+        $version = ScriptVersion::create([
+            'episode_id' => $episode->id,
+            'version_number' => 1,
+            'source' => 'ai',
+            'created_by' => $user->id,
+        ]);
+        $episode->update(['active_script_version_id' => $version->id]);
+
+        $scene = Scene::create([
+            'script_version_id' => $version->id,
+            'scene_order' => 1,
+            'title' => 'Cảnh 1',
+        ]);
+
+        $storyboard = Storyboard::create([
+            'episode_id' => $episode->id,
+            'script_version_id' => $version->id,
+            'total_scenes' => 1,
+            'total_shots' => 3,
+            'total_duration_seconds' => 12,
+        ]);
+
+        $shot1 = Shot::create([
+            'storyboard_id' => $storyboard->id,
+            'scene_id' => $scene->id,
+            'shot_number' => 1,
+            'order_index' => 1,
+            'description' => 'Linh nhìn ra cửa sổ.',
+            'visual_prompt' => 'Medium shot of Linh by rain window',
+            'motion_prompt' => 'The woman slowly turns her head, fast whip pan across rain',
+            'shot_size' => 'Trung cảnh',
+            'camera_movement' => 'Đẩy chậm vào',
+            'dialogue_kind' => 'narration',
+            'dialogue_text' => 'Đêm đó mưa rất to.',
+            'duration_seconds' => 4,
+        ]);
+        $img1 = ShotImageVariant::create([
+            'shot_id' => $shot1->id,
+            'image_url' => 'https://example.com/frame1.png',
+            'cloudinary_public_id' => 'demo/frame1',
+            'prompt_used' => 'frame 1',
+            'tier' => 'standard',
+        ]);
+        $shot1->update(['active_image_variant_id' => $img1->id]);
+
+        $shot2 = Shot::create([
+            'storyboard_id' => $storyboard->id,
+            'scene_id' => $scene->id,
+            'shot_number' => 2,
+            'order_index' => 2,
+            'description' => 'Linh nói khẽ.',
+            'visual_prompt' => 'Close-up of Linh speaking',
+            'motion_prompt' => 'Subtle facial movement while speaking',
+            'shot_size' => 'Cận cảnh',
+            'camera_movement' => 'Đứng yên',
+            'dialogue_kind' => 'dialogue',
+            'speaker_name' => 'Linh',
+            'dialogue_text' => 'Đừng đến muộn.',
+            'duration_seconds' => 6,
+        ]);
+        $img2 = ShotImageVariant::create([
+            'shot_id' => $shot2->id,
+            'image_url' => 'https://example.com/frame2.png',
+            'cloudinary_public_id' => 'demo/frame2',
+            'prompt_used' => 'frame 2',
+            'tier' => 'standard',
+        ]);
+        $voice = TtsVoice::create([
+            'provider_voice_id' => 'resona-1',
+            'label' => 'Mai Phương',
+            'gender' => 'female',
+            'language' => 'vi',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+        $audio2 = ShotAudio::create([
+            'shot_id' => $shot2->id,
+            'audio_url' => 'https://example.com/audio2.mp3',
+            'cloudinary_public_id' => 'demo/audio2',
+            'tts_voice_id' => $voice->id,
+            'speed_rate' => 'normal',
+            'source_text_hash' => hash('sha256', 'Đừng đến muộn.'),
+            'char_count' => 14,
+            'audio_duration_seconds' => 5.5,
+        ]);
+        $shot2->update(['active_image_variant_id' => $img2->id, 'active_audio_id' => $audio2->id]);
+
+        // Shot 3 has NO frame image (must be skipped by Pre-Flight Gate)
+        $shot3 = Shot::create([
+            'storyboard_id' => $storyboard->id,
+            'scene_id' => $scene->id,
+            'shot_number' => 3,
+            'order_index' => 3,
+            'description' => 'Cảnh cuối chưa có khung hình.',
+            'duration_seconds' => 4,
+        ]);
+
+        return compact('user', 'wallet', 'project', 'episode', 'storyboard', 'shot1', 'shot2', 'shot3');
+    }
+
+    public function test_video_preflight_batch_generation_partial_refund_and_clip_key_dedup(): void
+    {
+        Storage::fake('public');
+        config([
+            'services.heygen.api_key' => 'test-heygen-key',
+            'services.heygen.base_url' => 'https://api.heygen.com',
+            'cloudinary.url' => '',
+        ]);
+
+        // Shot 1 succeeds; Shot 2 fails on HeyGen -> Shot 1 commits 10 credits, Shot 2 refunds 10 credits!
+        Http::fake([
+            'https://api.heygen.com/v2/video/generate' => Http::sequence()
+                ->push(['data' => ['video_id' => 'hg-vid-1']], 200)
+                ->push(['error' => ['message' => 'HeyGen temporary 500']], 500),
+            'https://api.heygen.com/v1/video_status.get*' => Http::response([
+                'data' => [
+                    'status' => 'completed',
+                    'video_url' => 'https://cdn.heygen.com/vid-1.mp4',
+                ],
+            ], 200),
+            'https://cdn.heygen.com/vid-1.mp4' => Http::response('fake-mp4-binary', 200, ['Content-Type' => 'video/mp4']),
+        ]);
+
+        $data = $this->seedVideoWorkspace(25);
+        Sanctum::actingAs($data['user']);
+
+        // Rejects shot 3 directly because it lacks Keyframe Anchor from Step 6
+        $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [
+            'shot_numbers' => [3],
+        ])->assertStatus(422);
+
+        // Batch generate all eligible shots (shot 1 + shot 2 = 20 credits reserved from 25)
+        $res = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [])
+            ->assertStatus(202)
+            ->assertJsonPath('data.allowed_shots', 2)
+            ->assertJsonPath('data.reserved_credits', 20)
+            ->assertJsonPath('data.skipped_missing_frame.0', 3);
+
+        $jobId = $res->json('data.job_id');
+        $this->assertNotEmpty($jobId);
+
+        // Poll AiJob -> shot 1 succeeded (10 committed), shot 2 failed (10 refunded) -> 15 credits available!
+        $poll = $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$jobId}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'COMPLETED')
+            ->assertJsonPath('data.progress', 100)
+            ->assertJsonPath('data.result_json.generated_count', 1)
+            ->assertJsonPath('data.result_json.credits_committed', 10)
+            ->assertJsonPath('data.result_json.credits_refunded', 10)
+            ->assertJsonPath('data.wallet.plan_credits', 15)
+            ->assertJsonPath('data.wallet.held_plan_credits', 0);
+
+        $variant1 = ShotVideoVariant::where('shot_id', $data['shot1']->id)->firstOrFail();
+        $this->assertSame(10, (int) $variant1->credits_consumed);
+        // Verify prompt sanitizer downgraded 'fast whip pan' -> 'smooth slow horizontal pan' & added camera
+        $this->assertStringContainsString('smooth slow horizontal pan', $variant1->motion_prompt_used);
+        $this->assertStringContainsString('Slow cinematic dolly in', $variant1->motion_prompt_used);
+        $this->assertStringContainsString('modern neon', $variant1->motion_prompt_used);
+        $this->assertNotNull($variant1->clip_key);
+
+        // Calling batch again skips shot 1 (clip_key matches) and only queues shot 2 (10 credits)!
+        Queue::fake();
+        $res2 = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [])
+            ->assertStatus(202)
+            ->assertJsonPath('data.allowed_shots', 1)
+            ->assertJsonPath('data.skipped_up_to_date.0', 1)
+            ->assertJsonPath('data.reserved_credits', 10);
+
+        Queue::assertPushed(GenerateShotVideosJob::class, 1);
+
+        // Simulate failed() hook on the queued job -> refunds the 10 reserved credits back to 15!
+        $job2 = new GenerateShotVideosJob($res2->json('data.job_id'));
+        $job2->failed(new \RuntimeException('Video worker crashed'));
+        $this->assertDatabaseHas('credit_wallets', [
+            'user_id' => $data['user']->id,
+            'plan_credits' => 15,
+            'held_plan_credits' => 0,
+        ]);
+    }
+
+    public function test_script_assistant_prompt_passes_full_events_instead_of_truncating_900_chars(): void
+    {
+        config(['services.gemini.api_key' => 'test-gemini-key']);
+        $this->seed(PlanSeeder::class);
+        $plan = Plan::where('code', 'free')->firstOrFail();
+        $user = User::factory()->create();
+        UserQuota::create([
+            'user_id' => $user->id,
+            'current_plan_id' => $plan->id,
+            'cycle_start_date' => now()->toDateString(),
+            'cycle_end_date' => now()->addDays(30)->toDateString(),
+            'last_daily_reset' => now()->toDateString(),
+        ]);
+
+        $visualStyle = VisualStyle::create(['name' => 'Anime', 'style_prompt' => 'anime', 'sort_order' => 1, 'is_active' => true]);
+        $storyStyle = StorytellingStyle::create(['name' => 'Cinematic', 'narration_prompt' => 'cinematic', 'sort_order' => 1, 'is_active' => true]);
+        $project = Project::create([
+            'user_id' => $user->id,
+            'project_type' => 'Novel',
+            'title' => 'Truyện Dài',
+            'genre' => 'Trinh thám',
+            'visual_style_id' => $visualStyle->id,
+            'storytelling_style_id' => $storyStyle->id,
+            'target_language' => 'vi',
+            'aspect_ratio' => '9:16',
+            'status' => 'draft',
+        ]);
+
+        $chapter = Chapter::create([
+            'project_id' => $project->id,
+            'chapter_number' => 1,
+            'title' => 'Chương 1',
+            'content' => str_repeat('Đoạn đầu chương. ', 100) . 'NÚT THẮT CUỐI CHƯƠNG ĐƯỢC BẢO TOÀN.',
+            'summary' => 'Tóm tắt trọn vẹn từ đầu tới cuối chương.',
+            'word_count' => 400,
+        ]);
+        Event::create([
+            'chapter_id' => $chapter->id,
+            'event_order' => 1,
+            'description' => 'Sự kiện mở màn.',
+            'hook_level' => 'high',
+            'pacing' => 'fast',
+            'estimated_seconds' => 10,
+        ]);
+        Event::create([
+            'chapter_id' => $chapter->id,
+            'event_order' => 2,
+            'description' => 'Nút thắt cuối chương được giữ nguyên.',
+            'hook_level' => 'high',
+            'pacing' => 'fast',
+            'estimated_seconds' => 12,
+        ]);
+
+        Sanctum::actingAs($user);
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [[
+                        'text' => json_encode(['reply' => 'OK']),
+                    ]]],
+                ]],
+            ], 200),
+        ]);
+
+        $this->postJson("/api/v1/projects/{$project->id}/script-assistant/messages", [
+            'message' => 'Lên khung truyện giúp tôi',
+        ])->assertOk();
+
+        Http::assertSent(function ($request) {
+            $sysText = $request->data()['system_instruction']['parts'][0]['text'] ?? '';
+
+            return str_contains($sysText, 'Tóm tắt trọn vẹn từ đầu tới cuối chương.')
+                && str_contains($sysText, 'Nút thắt cuối chương được giữ nguyên.');
+        });
+    }
+}

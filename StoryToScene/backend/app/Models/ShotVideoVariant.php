@@ -22,6 +22,7 @@ class ShotVideoVariant extends Model
         'motion_prompt_used',
         'duration_seconds',
         'credits_consumed',
+        'clip_key',
         'ai_job_id',
     ];
 

@@ -15,6 +15,7 @@ use App\Http\Controllers\Project\ScriptAssistantController;
 use App\Http\Controllers\Project\ScriptController;
 use App\Http\Controllers\Project\StoryController;
 use App\Http\Controllers\Project\StoryboardController;
+use App\Http\Controllers\Project\VideoController;
 use App\Http\Controllers\Project\VoiceController;
 use App\Http\Controllers\StorytellingStyleController;
 use App\Http\Controllers\VisualStyleController;
@@ -110,6 +111,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/{project}/voice/workspace', [VoiceController::class, 'workspace']);
         Route::put('/{project}/voice/settings', [VoiceController::class, 'updateSetting']);
         Route::post('/{project}/episodes/{episode}/voice/generate', [VoiceController::class, 'generate']);
+
+        Route::post('/{project}/episodes/{episode}/video/generate', [VideoController::class, 'generate']);
 
         Route::get('/{project}/ai-jobs/{aiJob}', [AiJobController::class, 'show'])->whereUuid('aiJob');
     });

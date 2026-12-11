@@ -65,6 +65,7 @@ export const clipKey = (shot: Shot) => hash(`${shot.description}|${shot.size}|${
 
 export function clipStatus(shot: Shot, now = Date.now()): ClipStatus {
   if (!shot.clip) return 'none'
+  if (shot.clip.videoUrl) return 'ready'
   if (now < shot.clip.startedAt) return 'queued'
   if (now < shot.clip.startedAt + shot.clip.durationMs) return 'generating'
   if (shot.clip.fails) return 'failed'

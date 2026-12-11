@@ -138,6 +138,7 @@ class StoryboardTest extends TestCase
                                         'scene_order' => 1,
                                         'description' => 'Toàn cảnh tiệm sách dưới cơn mưa đêm.',
                                         'visual_prompt' => 'Wide shot of old bookstore at rainy night',
+                                        'motion_prompt' => 'Raindrops streak down the glass window, smooth slow horizontal pan',
                                         'shot_size' => 'Toàn cảnh',
                                         'camera_movement' => 'Lia máy',
                                         'dialogue_kind' => null,
@@ -151,6 +152,7 @@ class StoryboardTest extends TestCase
                                         'scene_order' => 1,
                                         'description' => 'Linh khẽ nói bên quầy sách.',
                                         'visual_prompt' => 'Close up of Linh speaking softly',
+                                        'motion_prompt' => 'Linh turns slightly toward camera, static locked-off shot',
                                         'shot_size' => 'Cận cảnh',
                                         'camera_movement' => 'Đứng yên',
                                         'dialogue_kind' => 'dialogue',
@@ -190,6 +192,7 @@ class StoryboardTest extends TestCase
             ->assertJsonPath('data.storyboard.total_scenes', 1)
             ->assertJsonPath('data.storyboard.total_shots', 2)
             ->assertJsonPath('data.storyboard.total_duration_seconds', 7)
+            ->assertJsonPath('data.storyboard.shots.0.motion_prompt', 'Raindrops streak down the glass window, smooth slow horizontal pan')
             ->assertJsonPath('data.storyboard.shots.1.speaker_asset_id', (string) $linh->id)
             ->assertJsonPath('data.quota.used_ai_chats', 1);
 

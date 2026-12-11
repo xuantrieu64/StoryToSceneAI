@@ -38,6 +38,7 @@ class StoryboardService
                 'storyboard.shots.scene',
                 'storyboard.shots.assets',
                 'storyboard.shots.activeImageVariant',
+                'storyboard.shots.activeVideoVariant',
                 'storyboard.shots.activeAudio.voice',
             ])
             ->orderBy('episode_number')
@@ -74,6 +75,7 @@ class StoryboardService
                 'shots.scene',
                 'shots.assets',
                 'shots.activeImageVariant',
+                'shots.activeVideoVariant',
             'shots.activeAudio.voice',
             ])
             ->first();
@@ -191,6 +193,7 @@ class StoryboardService
                     'order_index' => (float) ($idx + 1),
                     'description' => trim((string) ($item['description'] ?? "Cú máy {$shotNumber}")),
                     'visual_prompt' => isset($item['visual_prompt']) ? trim((string) $item['visual_prompt']) : null,
+                    'motion_prompt' => isset($item['motion_prompt']) ? trim((string) $item['motion_prompt']) : null,
                     'shot_size' => isset($item['shot_size']) ? mb_substr(trim((string) $item['shot_size']), 0, 30) : 'Trung cảnh',
                     'camera_movement' => isset($item['camera_movement']) ? mb_substr(trim((string) $item['camera_movement']), 0, 100) : 'Đứng yên',
                     'dialogue_kind' => $dialogueKind,
@@ -250,6 +253,7 @@ class StoryboardService
             'shots.scene',
             'shots.assets',
             'shots.activeImageVariant',
+            'shots.activeVideoVariant',
             'shots.activeAudio.voice',
         ]);
 
@@ -288,6 +292,7 @@ class StoryboardService
             $updates = array_intersect_key($data, array_flip([
                 'description',
                 'visual_prompt',
+                'motion_prompt',
                 'shot_size',
                 'camera_movement',
                 'dialogue_kind',
@@ -323,6 +328,7 @@ class StoryboardService
             'shots.scene',
             'shots.assets',
             'shots.activeImageVariant',
+            'shots.activeVideoVariant',
             'shots.activeAudio.voice',
         ]);
     }
@@ -378,6 +384,7 @@ class StoryboardService
                     $fields = array_intersect_key($update, array_flip([
                         'description',
                         'visual_prompt',
+                        'motion_prompt',
                         'shot_size',
                         'camera_movement',
                         'dialogue_kind',
@@ -442,9 +449,21 @@ class StoryboardService
 
     private function buildGenerateSystemPrompt(Project $project, Episode $episode, Collection $scenes, Collection $characterAssets): string
     {
-        $project->loadMissing(['visualStyle', 'context']);
+        $project->loadMissing(['visualStyle', 'storytellingStyle', 'context']);
         $styleName = $project->visualStyle?->name ?? 'Điện ảnh';
-        $charsList = $characterAssets->map(fn (ProjectAsset $a) => "- {$a->name}: {$a->description}")->implode("\n");
+        $stylePrompt = $project->visualStyle?->style_prompt ?? '';
+        $storytellingName = $project->storytellingStyle?->name ?? 'Tự sự giàu cảm xúc';
+        $era = $project->context?->era ?? '';
+        $place = $project->context?->place ?? '';
+        $costume = $project->context?->costume ?? '';
+        $architecture = $project->context?->architecture ?? '';
+        $negativePrompt = $project->context?->negative_prompt ?? '';
+
+        $charsList = $characterAssets->map(function (ProjectAsset $a) {
+            $visual = $a->visual_prompt ? " | Visual: {$a->visual_prompt}" : '';
+
+            return "- {$a->name}: {$a->description}{$visual}";
+        })->implode("\n");
 
         $scenesText = $scenes->map(function (Scene $scene) {
             $lines = $scene->lines->map(function ($line) {
@@ -461,16 +480,31 @@ class StoryboardService
 
         return <<<PROMPT
 Bạn là Đạo diễn hình ảnh (Storyboard Director) của nền tảng StoryToScene.
-Nhiệm vụ: Chuyển thể kịch bản Tập {$episode->episode_number} ("{$episode->title}") thành bảng phân cảnh chi tiết gồm các cú máy (shots).
+Nhiệm vụ: Chuyển thể kịch bản Tập {$episode->episode_number} ("{$episode->title}") thành bảng phân cảnh chi tiết gồm các cú máy (shots) tối ưu cho cả Tạo Ảnh (Bước 6) và Tạo Video Image-to-Video (Bước 8).
 
-THÔNG TIN DỰ ÁN:
+THÔNG TIN NGỮ CẢNH 4 TẦNG CỦA DỰ ÁN:
 - Tỷ lệ khung hình: {$project->aspect_ratio}
-- Phong cách hình ảnh: {$styleName}
-- Nhân vật đã tạo:
+- Phong cách hình ảnh: {$styleName} ({$stylePrompt})
+- Phong cách kể chuyện: {$storytellingName}
+- Bối cảnh: Thời đại "{$era}", Địa điểm "{$place}", Trang phục "{$costume}", Kiến trúc "{$architecture}"
+- Tránh các lỗi (negative_prompt): {$negativePrompt}
+- Nhân vật đã thiết lập:
 {$charsList}
 
 NỘI DUNG KỊCH BẢN:
 {$scenesText}
+
+QUY TẮC PHÂN LOẠI CÚ MÁY & TÁCH BẠCH 2 LỚP PROMPT (BẮT BUỘC):
+1. Phân loại cú máy để tránh lỗi AI Video (biến dạng miệng/tay):
+   - Lời dẫn (dialogue_kind = "narration"): dùng Toàn cảnh / Trung cảnh giàu không khí + chuyển động máy chậm; nhân vật không mấp máy môi (đọc voice-over).
+   - Thoại dài (dialogue_kind = "dialogue"): ưu tiên góc máy qua vai / góc nghiêng khi đọc câu dài; chỉ dùng "Cận cảnh" cho 1-2 câu thoại đắt giá nhất cảnh.
+   - Hành động (dialogue_kind = null): giới hạn 1 chuyển động đơn giản trong 3-5 giây, tránh đám đông hỗn loạn hoặc thao tác tay phức tạp.
+2. visual_prompt (tiếng Anh thuần, dùng cho Tạo Ảnh Key-frame tĩnh):
+   - CHỈ mô tả 1 khoảnh khắc tĩnh (pose, biểu cảm, ánh sáng, góc máy, trang phục, kiến trúc, phong cách).
+   - TUYỆT ĐỐI KHÔNG chứa động từ chuyển động nối tiếp nhiều giai đoạn ("runs to door then turns back").
+3. motion_prompt (tiếng Anh thuần, dùng cho Video Image-to-Video lấy ảnh Key-frame làm khung đầu):
+   - KHÔNG lặp lại mô tả trang phục hay màu tường đã có sẵn trong ảnh.
+   - CHỈ tập trung vào 3 yếu tố ngắn gọn: (a) 1 chuyển động chủ thể liên tục (Subject Motion), (b) chuyển động vật lý môi trường (Environment Physics như mưa rơi, tóc bay, ánh nến), và (c) 1 quỹ đạo máy quay duy nhất khớp với camera_movement (Đẩy chậm vào -> Slow cinematic dolly in; Kéo ra -> Slow cinematic pull back; Lia máy -> Smooth slow horizontal pan; Máy cầm tay -> Gentle natural handheld sway; Đứng yên -> Static locked-off tripod shot).
 
 YÊU CẦU ĐẦU RA JSON HỢP LỆ (chỉ trả JSON, không bọc markdown):
 {
@@ -485,7 +519,8 @@ YÊU CẦU ĐẦU RA JSON HỢP LỆ (chỉ trả JSON, không bọc markdown):
     {
       "scene_order": 1,
       "description": "Mô tả hình ảnh, hành động rõ ràng bằng tiếng Việt",
-      "visual_prompt": "Detailed cinematic prompt in English for image generation",
+      "visual_prompt": "Pure English static keyframe prompt: shot size, pose, expression, lighting, setting, costume, visual style",
+      "motion_prompt": "Pure English I2V motion prompt: single subject motion, environment physics, single camera trajectory",
       "shot_size": "Viễn cảnh | Toàn cảnh | Trung cảnh | Cận cảnh | Đặc tả",
       "camera_movement": "Đứng yên | Đẩy chậm vào | Kéo ra | Lia máy | Máy cầm tay",
       "dialogue_kind": "dialogue | narration | null",
@@ -509,6 +544,8 @@ PROMPT;
                 'shot_size' => $s->shot_size,
                 'camera_movement' => $s->camera_movement,
                 'description' => $s->description,
+                'visual_prompt' => $s->visual_prompt,
+                'motion_prompt' => $s->motion_prompt,
                 'duration_seconds' => (float) $s->duration_seconds,
                 'sound_fx_description' => $s->sound_fx_description,
             ])->toJson(JSON_UNESCAPED_UNICODE)
@@ -519,7 +556,7 @@ Bạn là Trợ lý Đạo diễn cho Tập {$episode->episode_number} ("{$episo
 Bảng phân cảnh hiện tại (shots):
 {$shotsJson}
 
-Nếu người dùng yêu cầu chỉnh sửa cú máy cụ thể (cỡ cảnh, chuyển động máy, mô tả, thời lượng, âm thanh...), hãy trả về JSON:
+Nếu người dùng yêu cầu chỉnh sửa cú máy cụ thể (cỡ cảnh, chuyển động máy, mô tả, visual_prompt, motion_prompt, thời lượng, âm thanh...), hãy trả về JSON:
 {
   "reply": "Câu trả lời xác nhận đã chỉnh sửa hoặc tư vấn đạo diễn.",
   "shot_updates": [
@@ -528,6 +565,8 @@ Nếu người dùng yêu cầu chỉnh sửa cú máy cụ thể (cỡ cảnh, 
       "shot_size": "Cận cảnh",
       "camera_movement": "Lia máy",
       "description": "...",
+      "visual_prompt": "English static keyframe prompt if changed",
+      "motion_prompt": "English I2V motion prompt if changed",
       "duration_seconds": 5
     }
   ]

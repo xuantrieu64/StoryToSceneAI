@@ -198,20 +198,33 @@ class FrameService
                 continue;
             }
 
-            $referenceImageIds = $shot->assets
+            $referenceImages = $shot->assets
                 ->filter(fn ($asset) => $asset->approved_image_id !== null)
-                ->take(4)
+                ->take(4);
+
+            $referenceImageIds = $referenceImages
                 ->pluck('approved_image_id')
                 ->map(fn ($id) => (int) $id)
                 ->values()
                 ->all();
 
+            $referenceImageUrls = $referenceImages
+                ->map(fn ($asset) => $asset->approvedImage?->image_url)
+                ->filter(fn ($url) => is_string($url) && $url !== '')
+                ->values()
+                ->all();
+
             $promptUsed = $this->buildFramePrompt($project, $shot);
+            $negativePrompt = $this->resolveNegativePrompt($project);
             $attemptNumber++;
             $startedAtHr = hrtime(true);
 
             try {
-                $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier);
+                $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, [
+                    'aspect_ratio' => $project->aspect_ratio ?: '16:9',
+                    'negative_prompt' => $negativePrompt,
+                    'reference_image_urls' => $referenceImageUrls,
+                ]);
                 $stored = $this->storeFrameImage($project, $shot, $generated['base64'], $generated['mime_type']);
                 $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
 
@@ -395,6 +408,7 @@ class FrameService
             'shots.scene',
             'shots.assets',
             'shots.activeImageVariant',
+            'shots.activeVideoVariant',
             'shots.activeAudio.voice',
         ]);
     }
@@ -403,49 +417,81 @@ class FrameService
     {
         $parts = [];
 
-        if ($shot->visual_prompt) {
-            $parts[] = $shot->visual_prompt;
-        } else {
-            $parts[] = $shot->description;
-        }
+        $shotSizeEnglish = match (trim((string) $shot->shot_size)) {
+            'Viễn cảnh' => 'Extreme wide establishing shot',
+            'Toàn cảnh' => 'Wide full shot',
+            'Trung cảnh' => 'Medium shot',
+            'Cận cảnh' => 'Close-up portrait shot',
+            'Đặc tả' => 'Extreme close-up detail shot',
+            default => 'Cinematic medium shot',
+        };
+        $parts[] = "{$shotSizeEnglish}, static single-moment film keyframe.";
 
-        if ($shot->scene?->title) {
-            $parts[] = "Scene setting: {$shot->scene->title}.";
-        }
-        if ($shot->shot_size) {
-            $parts[] = "Shot size: {$shot->shot_size}.";
-        }
-        if ($shot->camera_movement) {
-            $parts[] = "Camera: {$shot->camera_movement}.";
+        $visualPrompt = trim((string) $shot->visual_prompt);
+        if ($visualPrompt !== '' && !$this->containsVietnameseDiacritics($visualPrompt)) {
+            $parts[] = rtrim($visualPrompt, '.') . '.';
+        } else {
+            // Fallback khi shot chưa có visual_prompt tiếng Anh thuần: giữ từ khóa nhân vật & bối cảnh chuẩn tiếng Anh
+            $fallbackDesc = trim((string) ($visualPrompt !== '' ? $visualPrompt : $shot->description));
+            if ($fallbackDesc !== '' && !$this->containsVietnameseDiacritics($fallbackDesc)) {
+                $parts[] = rtrim($fallbackDesc, '.') . '.';
+            } else {
+                $parts[] = 'Characters frozen in a dramatic storytelling pose, natural facial expression, cohesive scene staging.';
+            }
         }
 
         $charDescriptions = $shot->assets
             ->take(4)
-            ->map(fn ($asset) => "{$asset->name} ({$asset->description})")
+            ->map(function ($asset) {
+                $visual = trim((string) ($asset->visual_prompt ?? ''));
+                if ($visual !== '' && !$this->containsVietnameseDiacritics($visual)) {
+                    return "{$asset->name} ({$visual})";
+                }
+                $desc = trim((string) ($asset->description ?? ''));
+                if ($desc !== '' && !$this->containsVietnameseDiacritics($desc)) {
+                    return "{$asset->name} ({$desc})";
+                }
+
+                return "{$asset->name} (consistent character appearance matching approved reference)";
+            })
             ->implode('; ');
         if ($charDescriptions !== '') {
-            $parts[] = "Characters: {$charDescriptions}.";
+            $parts[] = "Subject consistency: {$charDescriptions}.";
         }
 
         if ($project->visualStyle?->style_prompt) {
-            $parts[] = "Visual style: {$project->visualStyle->style_prompt}.";
+            $parts[] = 'Visual style: ' . rtrim(trim($project->visualStyle->style_prompt), '.') . '.';
         } elseif ($project->visualStyle?->name) {
             $parts[] = "Visual style: {$project->visualStyle->name}.";
         }
 
-        if ($project->context?->era) {
-            $parts[] = "Era: {$project->context->era}.";
-        }
-        if ($project->context?->place) {
-            $parts[] = "Location: {$project->context->place}.";
-        }
-        if ($project->context?->negative_prompt) {
-            $parts[] = "Avoid: {$project->context->negative_prompt}.";
+        $contextDetails = array_filter([
+            $project->context?->era ? "era: {$project->context->era}" : null,
+            $project->context?->place ? "setting: {$project->context->place}" : null,
+            $project->context?->costume ? "costume: {$project->context->costume}" : null,
+            $project->context?->architecture ? "architecture: {$project->context->architecture}" : null,
+        ]);
+        if (!empty($contextDetails)) {
+            $parts[] = 'Production context: ' . implode(', ', $contextDetails) . '.';
         }
 
-        $parts[] = "Aspect ratio {$project->aspect_ratio}, cinematic film still, no text or subtitles.";
+        $negative = $this->resolveNegativePrompt($project);
+        $parts[] = "Aspect ratio {$project->aspect_ratio}, single frozen moment, sharp focus, no text, no watermark, no subtitles. Avoid: {$negative}.";
 
         return implode(' ', $parts);
+    }
+
+    private function resolveNegativePrompt(Project $project): string
+    {
+        $defaultGuard = 'deformed hands, extra fingers, distorted face, morphing, motion blur, double exposure, text, watermark, subtitle, blurry';
+        $custom = trim((string) ($project->context?->negative_prompt ?? ''));
+
+        return $custom !== '' ? "{$custom}, {$defaultGuard}" : $defaultGuard;
+    }
+
+    private function containsVietnameseDiacritics(string $text): bool
+    {
+        return (bool) preg_match('/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/iu', $text);
     }
 
     /**

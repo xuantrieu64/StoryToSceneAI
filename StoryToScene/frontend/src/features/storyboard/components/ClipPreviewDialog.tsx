@@ -73,14 +73,26 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
           <div className="min-h-0 overflow-y-auto p-5">
             {/* Khung xem */}
             <div className="relative overflow-hidden rounded-xl bg-black">
-              <div className="origin-center will-change-transform" style={{ transform: cameraTransform(shot.movement, t, shot.number) }}>
-                <ShotFrame className="rounded-none [&>span]:hidden" heading={heading} shot={shot} />
-              </div>
-              {caption && (
-                <p className="absolute inset-x-6 bottom-5 m-0 rounded bg-black/60 px-3 py-1.5 text-center text-sm leading-6 text-white">{caption}</p>
+              {shot.clip?.videoUrl ? (
+                <video
+                  className="aspect-video w-full bg-black object-contain"
+                  controls
+                  playsInline
+                  poster={shot.image}
+                  src={shot.clip.videoUrl}
+                />
+              ) : (
+                <>
+                  <div className="origin-center will-change-transform" style={{ transform: cameraTransform(shot.movement, t, shot.number) }}>
+                    <ShotFrame className="rounded-none [&>span]:hidden" heading={heading} shot={shot} />
+                  </div>
+                  {caption && (
+                    <p className="absolute inset-x-6 bottom-5 m-0 rounded bg-black/60 px-3 py-1.5 text-center text-sm leading-6 text-white">{caption}</p>
+                  )}
+                </>
               )}
               <span className="absolute left-3 top-3 rounded bg-black/55 px-1.5 py-0.5 text-[11px] font-medium text-white">
-                Xem thử · {shot.clip?.resolution ?? '1080p'}
+                {shot.clip?.videoUrl ? 'Video AI' : `Xem thử · ${shot.clip?.resolution ?? '1080p'}`}
               </span>
             </div>
 
@@ -140,12 +152,16 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
                 <>
                   <dt className="text-[#6b7280]">Clip</dt>
                   <dd className="m-0 text-[#111827]">
-                    {shot.clip.resolution} · seed {shot.clip.seed}
+                    {shot.clip.videoUrl
+                      ? `${shot.clip.durationSeconds ?? shot.duration} giây · ${shot.clip.creditsConsumed ?? 10} Điểm`
+                      : `${shot.clip.resolution} · seed ${shot.clip.seed}`}
                   </dd>
                 </>
               )}
             </dl>
-            <p className="mb-0 mt-3 text-[11px] text-[#9ca3af]">Bản xem thử mô phỏng từ khung hình và chuyển động máy – chưa phải video AI.</p>
+            {!shot.clip?.videoUrl && (
+              <p className="mb-0 mt-3 text-[11px] text-[#9ca3af]">Bản xem thử mô phỏng từ khung hình và chuyển động máy – chưa phải video AI.</p>
+            )}
           </div>
 
           <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-[#f1f5f9] bg-[#f9fafb] px-5 py-3">

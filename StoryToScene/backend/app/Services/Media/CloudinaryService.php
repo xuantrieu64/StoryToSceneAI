@@ -128,4 +128,28 @@ class CloudinaryService
                 'resource_type' => 'video',
             ]);
     }
+
+    /**
+     * Upload generated MP4 video file to Cloudinary.
+     */
+    public function uploadVideo(
+        string $filePath,
+        string $folder = 'storytoscene/videos'
+    ): array {
+        if ($this->cloudinary === null) {
+            throw new \RuntimeException('Cloudinary chưa được cấu hình.');
+        }
+
+        $result = $this->cloudinary
+            ->uploadApi()
+            ->upload($filePath, [
+                'folder' => $folder,
+                'resource_type' => 'video',
+            ]);
+
+        return [
+            'url' => $result['secure_url'],
+            'public_id' => $result['public_id'],
+        ];
+    }
 }

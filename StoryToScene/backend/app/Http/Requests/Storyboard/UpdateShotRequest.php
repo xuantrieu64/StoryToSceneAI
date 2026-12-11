@@ -16,6 +16,7 @@ class UpdateShotRequest extends FormRequest
         return [
             'description' => ['sometimes', 'required', 'string', 'max:2000'],
             'visual_prompt' => ['nullable', 'string', 'max:2000'],
+            'motion_prompt' => ['nullable', 'string', 'max:2000'],
             'shot_size' => ['nullable', 'string', 'max:30'],
             'camera_movement' => ['nullable', 'string', 'max:100'],
             'dialogue_kind' => ['nullable', 'string', 'in:dialogue,narration'],

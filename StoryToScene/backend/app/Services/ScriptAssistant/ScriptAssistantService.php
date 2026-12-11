@@ -562,11 +562,23 @@ class ScriptAssistantService
         ]);
 
         $chaptersSummary = $project->chapters->map(function ($chapter) {
-            $eventsText = $chapter->events->map(fn ($e) => "  - [{$e->hook_level}] {$e->description}")->implode("\n");
-            $excerpt = mb_substr(trim($chapter->content), 0, 900);
+            $eventsText = $chapter->events->map(function ($e) {
+                $chars = is_array($e->characters_json) && !empty($e->characters_json)
+                    ? ' | Nhân vật: ' . implode(', ', $e->characters_json)
+                    : '';
+                $loc = $e->location_setting ? " @ {$e->location_setting}" : '';
+                $sec = $e->estimated_seconds ? " (~{$e->estimated_seconds}s)" : '';
+
+                return "  - #{$e->event_order} [{$e->hook_level}]{$sec}{$loc}: {$e->description}{$chars}";
+            })->implode("\n");
+
+            $fallbackExcerpt = $eventsText === ''
+                ? "\n  Trích đoạn (chưa bóc tách sự kiện): " . $this->buildSmartChapterExcerpt((string) $chapter->content)
+                : '';
+
             return "Chương {$chapter->chapter_number}" . ($chapter->title ? ": {$chapter->title}" : '')
-                . ($chapter->summary ? "\n  Tóm tắt: {$chapter->summary}" : '')
-                . ($eventsText ? "\n  Sự kiện:\n{$eventsText}" : "\n  Trích đoạn: {$excerpt}");
+                . ($chapter->summary ? "\n  Tóm tắt toàn chương: {$chapter->summary}" : '')
+                . ($eventsText !== '' ? "\n  Chuỗi sự kiện đầy đủ từ đầu đến cuối chương:\n{$eventsText}" : $fallbackExcerpt);
         })->implode("\n\n");
 
         $lang = $project->target_language === 'en' ? 'Tiếng Anh (English)' : 'Tiếng Việt';
@@ -575,6 +587,10 @@ class ScriptAssistantService
         $narrationPrompt = $project->storytellingStyle?->narration_prompt ?? '';
         $place = $project->context?->place ?? '';
         $era = $project->context?->era ?? '';
+        $costume = $project->context?->costume ?? '';
+        $architecture = $project->context?->architecture ?? '';
+        $lifeDetails = $project->context?->life_details ?? '';
+        $negativePrompt = $project->context?->negative_prompt ?? '';
 
         return <<<PROMPT
 Bạn là Trợ lý Biên kịch AI chuyên nghiệp của nền tảng StoryToScene (hệ thống 8 công đoạn chuyển thể truyện thành video: 1. Truyện -> 2. Trợ lý kịch bản -> 3. Kịch bản -> 4. Nhân vật -> 5. Phân cảnh -> 6. Khung hình -> 7. Lồng tiếng -> 8. Video).
@@ -586,14 +602,20 @@ THÔNG TIN DỰ ÁN:
 - Ngôn ngữ đầu ra: {$lang}
 - Phong cách hình ảnh: {$styleName}
 - Phong cách kể chuyện: {$storytellingName} ({$narrationPrompt})
-- Bối cảnh: Thời đại "{$era}", Địa điểm "{$place}"
+- Bối cảnh: Thời đại "{$era}", Địa điểm "{$place}", Trang phục "{$costume}", Kiến trúc "{$architecture}", Chi tiết đời sống "{$lifeDetails}"
+- Yếu tố cần tránh: {$negativePrompt}
 - Tóm tắt hiện tại: {$project->logline}
 
-DỮ LIỆU TRUYỆN & SỰ KIỆN TỪ CÔNG ĐOẠN 1:
+DỮ LIỆU TRUYỆN & CHUỖI SỰ KIỆN TỪ CÔNG ĐOẠN 1:
 {$chaptersSummary}
 
+NGUYÊN TẮC CẤU TRÚC NHỊP PHIM NGẮN (MICRO-ARC 60–90 GIÂY / TẬP):
+1. 0–5 giây đầu (Hook): Bắt buộc mở bằng xung đột thị giác, câu hỏi bỏ ngỏ hoặc cao trào (ưu tiên sự kiện hook_level = high); KHÔNG mở đầu bằng cảnh nhân vật thức dậy hay giới thiệu lê thê.
+2. 15–45 giây (Escalation): Đẩy nhanh nhịp cắt cảnh (mỗi cú máy 3–5 giây), chuyển nội tâm thành hành động thị giác cụ thể, xen kẽ lời dẫn ngắn (narration) và đối thoại súc tích (dưới 15–20 từ/câu).
+3. 5 giây cuối (Cliffhanger): Dừng ngay tại khoảnh khắc lật mở bất ngờ (episodes.cliffhanger) để giữ chân người xem sang tập kế tiếp.
+
 NHIỆM VỤ:
-Hãy trò chuyện với người dùng để xây dựng và tinh chỉnh kịch bản cuốn hút, giàu hình ảnh, có cao trào và móc cuối tập (cliffhanger) phục vụ trực tiếp cho các bước Phân cảnh, Khung hình và Lồng tiếng phía sau.
+Hãy trò chuyện với người dùng để xây dựng và tinh chỉnh kịch bản cuốn hút, bám sát đầy đủ chuỗi sự kiện từ đầu đến cuối chương, giàu tính thị giác để phục vụ trực tiếp cho các bước Phân cảnh, Khung hình, Lồng tiếng và Tạo Video phía sau.
 
 BẮT BUỘC TRẢ VỀ JSON HỢP LỆ THEO ĐÚNG CẤU TRÚC SAU (chỉ trả JSON, không bọc markdown):
 {
@@ -628,7 +650,7 @@ BẮT BUỘC TRẢ VỀ JSON HỢP LỆ THEO ĐÚNG CẤU TRÚC SAU (chỉ trả
           "description": "Mô tả ngắn bối cảnh",
           "lines": [
             { "line_type": "action", "content": "Mô tả hành động, hình ảnh trực quan (dùng cho phân cảnh & tạo ảnh)" },
-            { "line_type": "dialogue", "speaker_name": "Tên nhân vật", "delivery": "khẽ", "content": "Lời thoại tự nhiên, ngắn gọn" },
+            { "line_type": "dialogue", "speaker_name": "Tên nhân vật", "delivery": "khẽ", "content": "Lời thoại tự nhiên, ngắn gọn dưới 20 từ" },
             { "line_type": "narration", "content": "Lời dẫn chuyện (nếu cần)" }
           ]
         }
@@ -638,6 +660,21 @@ BẮT BUỘC TRẢ VỀ JSON HỢP LỆ THEO ĐÚNG CẤU TRÚC SAU (chỉ trả
 }
 Lưu ý: Nếu người dùng chỉ hỏi hoặc chỉ yêu cầu sửa một phần (ví dụ chỉ sửa Khung truyện hoặc chỉ viết thêm Tập 2), bạn có thể chỉ trả về trường cần cập nhật (nhưng luôn phải có "reply").
 PROMPT;
+    }
+
+    private function buildSmartChapterExcerpt(string $content): string
+    {
+        $clean = trim($content);
+        if (mb_strlen($clean, 'UTF-8') <= 3000) {
+            return $clean;
+        }
+
+        $head = rtrim(mb_substr($clean, 0, 1200, 'UTF-8'));
+        $midStart = max(1200, (int) floor(mb_strlen($clean, 'UTF-8') / 2) - 450);
+        $mid = trim(mb_substr($clean, $midStart, 900, 'UTF-8'));
+        $tail = ltrim(mb_substr($clean, -900, null, 'UTF-8'));
+
+        return "{$head}\n[...]\n{$mid}\n[...]\n{$tail}";
     }
 
     private function authorizeProject(User $user, Project $project): void

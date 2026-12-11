@@ -76,6 +76,9 @@ type StoryboardPanelProps = {
     onShotCharactersChange: (shotNumber: number, names: string[]) => boolean
   }
   video: {
+    generating?: boolean
+    progress?: number | null
+    generatingShotNumbers?: number[]
     onGenerateClips: (shotNumbers: number[]) => void
     onStartExport: (settings: ExportSettings) => void
     onVideoSettingsChange: (settings: VideoSettings) => void
@@ -320,12 +323,15 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
               <VideoWorkspace
                 episodeLabel={scriptHeading(episode)}
                 exportOpen={exportOpen}
+                generating={props.video.generating}
+                generatingShotNumbers={props.video.generatingShotNumbers}
                 key={episode.id}
                 now={frames.now}
                 onExportOpenChange={setExportOpen}
                 onGenerateClips={props.video.onGenerateClips}
                 onStartExport={props.video.onStartExport}
                 onVideoSettingsChange={props.video.onVideoSettingsChange}
+                progress={props.video.progress}
                 projectId={props.projectId}
                 storyboard={storyboard}
               />
