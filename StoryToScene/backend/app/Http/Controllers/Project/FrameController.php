@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Project;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Storyboard\GenerateFramesRequest;
-use App\Http\Resources\ShotImageVariantResource;
 use App\Http\Resources\StoryboardResource;
 use App\Models\Episode;
 use App\Models\Project;
@@ -25,25 +24,25 @@ class FrameController extends Controller
         Episode $episode
     ): JsonResponse {
         try {
-            $result = $this->frameService->generateFrames(
+            $aiJob = $this->frameService->dispatchGenerateFrames(
                 $request->user(),
                 $project,
                 $episode,
                 $request->validated('shot_numbers', []),
                 $request->validated('tier')
             );
-
-            $count = $result['variants']->count();
+            $aiJob = $aiJob->fresh() ?? $aiJob;
 
             return response()->json([
-                'message' => "Đã tạo {$count} khung hình bằng Cloudflare AI.",
+                'message' => 'Đã đưa tác vụ tạo khung hình vào hàng đợi xử lý.',
                 'data' => [
-                    'storyboard' => new StoryboardResource($result['storyboard']),
-                    'variants' => ShotImageVariantResource::collection($result['variants']),
-                    'quota' => $result['quota'],
-                    'skipped_due_to_quota' => $result['skipped_due_to_quota'],
+                    'job_id' => (string) $aiJob->id,
+                    'id' => (string) $aiJob->id,
+                    'job_type' => $aiJob->job_type,
+                    'status' => $aiJob->status,
+                    'progress' => (int) $aiJob->progress,
                 ],
-            ], 201);
+            ], 202);
         } catch (RuntimeException $e) {
             return response()->json([
                 'code' => 'cloudflare_image_error',

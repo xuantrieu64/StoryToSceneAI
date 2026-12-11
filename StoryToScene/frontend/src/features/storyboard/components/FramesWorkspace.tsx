@@ -19,6 +19,7 @@ type FramesWorkspaceProps = {
   characterAssets?: ApiProjectAsset[]
   charactersLoading?: boolean
   generating?: boolean
+  progress?: number | null
   onTierChange: (tier: GenerationTierId) => void
   onCharacterAssetsChange?: (assets: ApiProjectAsset[]) => void
   onQuotaChange?: (quota: ImageQuotaSummary) => void
@@ -36,12 +37,14 @@ type FramesWorkspaceProps = {
  * Bước 6 – Khung hình (dùng chung cho tab "Khung hình" ở mục 5 và mục 6 trên Sidebar):
  * chọn chất lượng · nhân vật & ảnh mẫu · tiến độ · thẻ khung hình theo cảnh / cú máy của bảng phân cảnh.
  */
-export function FramesWorkspace({ projectId, storyboard, now, tier, quota, characterAssets, charactersLoading = false, generating = false, onTierChange, onCharacterAssetsChange, onQuotaChange, onGenerate, onEditShot, onCharactersChanged, onShotCharactersChange }: FramesWorkspaceProps) {
+export function FramesWorkspace({ projectId, storyboard, now, tier, quota, characterAssets, charactersLoading = false, generating = false, progress = null, onTierChange, onCharacterAssetsChange, onQuotaChange, onGenerate, onEditShot, onCharactersChanged, onShotCharactersChange }: FramesWorkspaceProps) {
   const stats = frameStats(storyboard, now)
   const tierLabel = generationTierLabel(tier).toLocaleLowerCase('vi')
   const remaining = quota ? quota[tier].remaining : remainingToday(tier)
   const limit = quota ? quota[tier].limit : generationTierLimit(tier)
   const missing = shotsMissingFrames(storyboard, now)
+  const jobPercent = progress !== null ? Math.min(100, Math.max(0, progress)) : null
+  const progressBarPercent = generating && jobPercent !== null ? jobPercent : (stats.ready / Math.max(1, stats.total)) * 100
   /** Thứ tự trong hàng chờ (nhãn "Chờ tạo · thứ k"). */
   const queue = allShots(storyboard)
     .filter((shot) => frameStatus(shot, now) === 'queued')
@@ -76,7 +79,7 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, quota, chara
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 items-start gap-3">
             <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#ecf8eb] text-[#39b536]">
-              {stats.pending > 0 ? <LoaderCircle aria-hidden="true" className="size-[18px] animate-spin" /> : <ImageIcon aria-hidden="true" className="size-[18px]" />}
+              {generating || stats.pending > 0 ? <LoaderCircle aria-hidden="true" className="size-[18px] animate-spin" /> : <ImageIcon aria-hidden="true" className="size-[18px]" />}
             </span>
             <div className="min-w-0">
               <p className="m-0 text-[15px] text-[#111827]">
@@ -84,7 +87,10 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, quota, chara
                   {stats.ready}/{stats.total}
                 </b>{' '}
                 cú máy có ảnh
-                {stats.pending > 0 && <span className="text-[13px] text-[#6b7280]"> · đang tạo {stats.pending} ảnh, khoảng {stats.secondsLeft} giây</span>}
+                {generating && jobPercent !== null && (
+                  <span className="text-[13px] font-medium text-[#198c22]"> · đang tạo khung hình ({jobPercent}%)</span>
+                )}
+                {!generating && stats.pending > 0 && <span className="text-[13px] text-[#6b7280]"> · đang tạo {stats.pending} ảnh, khoảng {stats.secondsLeft} giây</span>}
               </p>
               <p className="mb-0 mt-0.5 text-xs leading-5 text-[#6b7280]">
                 Mỗi ảnh dùng 1 lượt {tierLabel} · hôm nay còn{' '}
@@ -103,18 +109,24 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, quota, chara
             type="button"
           >
             <ImagePlus aria-hidden="true" className="size-4" />
-            {generating ? 'Đang tạo khung hình bằng Cloudflare AI…' : missing.length > 0 ? `Tạo ảnh cho ${missing.length} cú máy còn thiếu · ${tierLabel}` : stats.pending > 0 ? 'Đang tạo các ảnh còn lại…' : 'Mọi cú máy đã có ảnh'}
+            {generating
+              ? `Đang tạo khung hình… ${jobPercent ?? 0}%`
+              : missing.length > 0
+                ? `Tạo ảnh cho ${missing.length} cú máy còn thiếu · ${tierLabel}`
+                : stats.pending > 0
+                  ? 'Đang tạo các ảnh còn lại…'
+                  : 'Mọi cú máy đã có ảnh'}
           </button>
         </div>
         <div
-          aria-label={`${stats.ready}/${stats.total} cú máy có ảnh`}
-          aria-valuemax={stats.total}
+          aria-label={generating && jobPercent !== null ? `Tiến độ tạo khung hình ${jobPercent}%` : `${stats.ready}/${stats.total} cú máy có ảnh`}
+          aria-valuemax={generating && jobPercent !== null ? 100 : stats.total}
           aria-valuemin={0}
-          aria-valuenow={stats.ready}
+          aria-valuenow={generating && jobPercent !== null ? jobPercent : stats.ready}
           className="mt-3.5 h-1.5 overflow-hidden rounded-full bg-[#eef2ee]"
           role="progressbar"
         >
-          <div className="h-full rounded-full bg-[#39b536] transition-[width] duration-500" style={{ width: `${(stats.ready / Math.max(1, stats.total)) * 100}%` }} />
+          <div className="h-full rounded-full bg-[#39b536] transition-[width] duration-500" style={{ width: `${progressBarPercent}%` }} />
         </div>
       </section>
 

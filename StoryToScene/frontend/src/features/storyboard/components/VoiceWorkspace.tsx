@@ -26,6 +26,8 @@ type VoiceWorkspaceProps = {
   characterAssets?: ApiProjectAsset[]
   generating: boolean
   generatingShotNumbers: number[]
+  progress?: number | null
+  activeJobId?: string | null
   /** Đọc (hoặc đọc lại) các câu. */
   onRead: (lines: VoiceLine[]) => void
   /** Sửa lời của một câu (ghi vào cú máy của bảng phân cảnh); false = không lưu được. */
@@ -66,6 +68,8 @@ export function VoiceWorkspace({
   characterAssets = [],
   generating,
   generatingShotNumbers,
+  progress = null,
+  activeJobId = null,
   onRead,
   onSaveLineText,
   onUpdateSetting,
@@ -95,10 +99,14 @@ export function VoiceWorkspace({
   }
 
   const allLines = voiceLines(storyboard)
-  const statuses = allLines.map((line) => {
-    const isLineGenerating = generating && (generatingShotNumbers.length === 0 || generatingShotNumbers.includes(line.shot.number))
-    return voiceStatusFromBackend(line, speakerSettingFor(line.speaker), isLineGenerating)
-  })
+  const isLineCurrentlyGenerating = (line: VoiceLine) => {
+    if (!generating) return false
+    if (activeJobId && lineRender(line)?.aiJobId === activeJobId) return false
+    return generatingShotNumbers.length === 0 || generatingShotNumbers.includes(line.shot.number)
+  }
+  const statuses = allLines.map((line) =>
+    voiceStatusFromBackend(line, speakerSettingFor(line.speaker), isLineCurrentlyGenerating(line)),
+  )
 
   const readyCount = statuses.filter((s) => s === 'ready').length
   const outdatedCount = statuses.filter((s) => s === 'outdated').length
@@ -151,9 +159,10 @@ export function VoiceWorkspace({
     }
   }
 
+  const jobPercent = progress !== null ? Math.min(100, Math.max(0, progress)) : null
   const title =
     pendingCount > 0 || generating
-      ? `Đang lồng tiếng bằng ElevenLabs…`
+      ? `Đang lồng tiếng bằng Resona…${jobPercent !== null ? ` (${jobPercent}%)` : ''}`
       : readyCount === 0 && outdatedCount === 0
         ? 'Chưa có giọng nào'
         : toRead.length > 0
@@ -212,7 +221,7 @@ export function VoiceWorkspace({
           >
             {generating ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Mic aria-hidden="true" className="size-4" />}
             {generating
-              ? 'Đang lồng tiếng…'
+              ? `Đang lồng tiếng… ${jobPercent ?? 0}%`
               : toRead.length > 0
                 ? readyCount > 0 || outdatedCount > 0
                   ? `Đọc ${toRead.length} câu còn thiếu · ${formatNumber(toReadChars)} ký tự`
@@ -221,14 +230,17 @@ export function VoiceWorkspace({
           </button>
         </div>
         <div
-          aria-label={`${readyCount}/${allLines.length} câu đã có giọng`}
-          aria-valuemax={allLines.length}
+          aria-label={generating && jobPercent !== null ? `Tiến độ lồng tiếng ${jobPercent}%` : `${readyCount}/${allLines.length} câu đã có giọng`}
+          aria-valuemax={generating && jobPercent !== null ? 100 : allLines.length}
           aria-valuemin={0}
-          aria-valuenow={readyCount}
+          aria-valuenow={generating && jobPercent !== null ? jobPercent : readyCount}
           className="mt-3.5 h-1.5 overflow-hidden rounded-full bg-[#eef2ee]"
           role="progressbar"
         >
-          <div className="h-full rounded-full bg-[#39b536] transition-[width] duration-500" style={{ width: `${(readyCount / Math.max(1, allLines.length)) * 100}%` }} />
+          <div
+            className="h-full rounded-full bg-[#39b536] transition-[width] duration-500"
+            style={{ width: `${generating && jobPercent !== null ? jobPercent : (readyCount / Math.max(1, allLines.length)) * 100}%` }}
+          />
         </div>
       </section>
 
@@ -334,8 +346,7 @@ export function VoiceWorkspace({
             <ul className="m-0 list-none space-y-2 p-0">
               {lines.map((line) => {
                 const setting = speakerSettingFor(line.speaker)
-                const isLineGenerating =
-                  generating && (generatingShotNumbers.length === 0 || generatingShotNumbers.includes(line.shot.number))
+                const isLineGenerating = isLineCurrentlyGenerating(line)
                 const status = voiceStatusFromBackend(line, setting, isLineGenerating)
                 return (
                   <VoiceLineRow
@@ -479,7 +490,9 @@ function VoiceLineRow({ line, status, setting, disabled, onRead, onSaveText }: V
 
   async function handleDownload() {
     if (!audioUrl || downloading) return
-    const fileName = `cu-may-${line.shot.number}-${line.kind === 'narration' ? 'loi-dan' : 'thoai'}.mp3`
+    const extMatch = audioUrl.split('?')[0].match(/\.(wav|mp3|ogg|m4a)$/i)
+    const ext = extMatch ? extMatch[1].toLowerCase() : 'mp3'
+    const fileName = `cu-may-${line.shot.number}-${line.kind === 'narration' ? 'loi-dan' : 'thoai'}.${ext}`
     setDownloading(true)
     try {
       const response = await fetch(audioUrl)
@@ -589,7 +602,7 @@ function VoiceLineRow({ line, status, setting, disabled, onRead, onSaveText }: V
               className="grid size-8 place-items-center rounded-md border border-[#e5e7eb] bg-white text-[#111827] shadow-2xs transition-colors hover:border-[#39b536] hover:bg-[#f3faf2] hover:text-[#198c22] focus-visible:outline-2 focus-visible:outline-[#39b536] disabled:cursor-wait disabled:opacity-60"
               disabled={downloading}
               onClick={() => void handleDownload()}
-              title={`Tải giọng câu cú máy ${line.shot.number} (.mp3)`}
+              title={`Tải giọng câu cú máy ${line.shot.number}`}
               type="button"
             >
               {downloading ? <LoaderCircle className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}

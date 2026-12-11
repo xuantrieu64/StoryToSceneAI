@@ -2,6 +2,12 @@
 
 namespace App\Services\Storyboard;
 
+use App\Exceptions\QuotaExceededException;
+use App\Jobs\GenerateShotVoicesJob;
+use App\Models\AiJob;
+use App\Models\AiJobAttempt;
+use App\Models\AiModel;
+use App\Models\AiProvider;
 use App\Models\Episode;
 use App\Models\Project;
 use App\Models\ProjectAsset;
@@ -11,18 +17,31 @@ use App\Models\Storyboard;
 use App\Models\TtsVoice;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
-use App\Services\Ai\ElevenLabsService;
+use App\Services\Ai\ResonaService;
 use App\Services\Media\CloudinaryService;
-use Database\Seeders\TtsVoiceSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class VoiceService
 {
+    /** Các voice_id mẫu cũ của ElevenLabs; giữ bản ghi DB để bảo toàn khóa ngoại, chỉ ẩn khi chuyển sang Resona. */
+    private const LEGACY_ELEVENLABS_VOICE_IDS = [
+        'N2lVS1w4EtoT3dr4eOWO',
+        '21m00Tcm4TlvDq8ikWAM',
+        'EXAVITQu4vr4xnSDxMaL',
+        '9BWtsMINqrJLrRacOk9x',
+        'XB0fDUnXU5powFXDhCwa',
+        'pNInz6obpgDQGcFmaJgB',
+        'ErXwobaYiN019PkySvjV',
+        'TxGEqnHWrfWFTfGW9XjX',
+        'VR6AewLTigWG4xSOukaG',
+    ];
+
     public function __construct(
-        private ElevenLabsService $elevenLabsService,
+        private ResonaService $resonaService,
         private CloudinaryService $cloudinaryService,
         private AiQuotaService $aiQuotaService,
     ) {
@@ -32,41 +51,57 @@ class VoiceService
     {
         $this->authorizeProject($user, $project);
 
-        if (TtsVoice::count() === 0) {
-            (new TtsVoiceSeeder())->run();
-        }
+        $this->ensureResonaVoicesSynced();
 
         $targetLanguage = $project->target_language ?: 'vi';
 
-        $voices = TtsVoice::query()
-            ->where('is_active', true)
+        $voicesQuery = TtsVoice::query()->where('is_active', true);
+        if ($this->resonaService->isConfigured()) {
+            $voicesQuery->whereNotIn('provider_voice_id', self::LEGACY_ELEVENLABS_VOICE_IDS);
+        }
+
+        $voices = $voicesQuery
             ->orderByRaw('CASE WHEN language = ? THEN 0 ELSE 1 END', [$targetLanguage])
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get();
 
+        $activeVoiceIds = $voices->pluck('id')->map(fn ($id) => (int) $id)->all();
+
         $characters = $project->assets()
             ->where('asset_type', 'character')
             ->orderBy('id')
             ->get()
-            ->map(fn (ProjectAsset $asset) => [
-                'asset_id' => (string) $asset->id,
-                'name' => $asset->name,
-                'tts_voice_id' => $asset->tts_voice_id !== null ? (int) $asset->tts_voice_id : null,
-                'voice_speed' => $asset->voice_speed ?: 'normal',
-            ])
+            ->map(function (ProjectAsset $asset) use ($activeVoiceIds) {
+                $voiceId = $asset->tts_voice_id !== null ? (int) $asset->tts_voice_id : null;
+                if ($voiceId !== null && !in_array($voiceId, $activeVoiceIds, true)) {
+                    $voiceId = null;
+                }
+
+                return [
+                    'asset_id' => (string) $asset->id,
+                    'name' => $asset->name,
+                    'tts_voice_id' => $voiceId,
+                    'voice_speed' => $asset->voice_speed ?: 'normal',
+                ];
+            })
             ->values();
+
+        $narratorVoiceId = $project->narrator_tts_voice_id !== null ? (int) $project->narrator_tts_voice_id : null;
+        if ($narratorVoiceId !== null && !in_array($narratorVoiceId, $activeVoiceIds, true)) {
+            $narratorVoiceId = null;
+        }
 
         return [
             'voices' => $voices,
             'target_language' => $targetLanguage,
             'narrator' => [
-                'tts_voice_id' => $project->narrator_tts_voice_id !== null ? (int) $project->narrator_tts_voice_id : null,
+                'tts_voice_id' => $narratorVoiceId,
                 'voice_speed' => $project->narrator_voice_speed ?: 'normal',
             ],
             'characters' => $characters,
             'quota' => $this->aiQuotaService->formatVoiceQuotaSummary($user),
-            'elevenlabs_configured' => $this->elevenLabsService->isConfigured(),
+            'resona_configured' => $this->resonaService->isConfigured(),
         ];
     }
 
@@ -119,17 +154,18 @@ class VoiceService
         return $this->getWorkspaceData($user, $project->fresh());
     }
 
-    public function generateVoices(
+    /**
+     * Pha 1: Kiểm tra quyền, danh sách câu thoại, chống bấm trùng, kiểm tra quota và đẩy Job lồng tiếng vào hàng đợi.
+     */
+    public function dispatchGenerateVoices(
         User $user,
         Project $project,
         Episode $episode,
         array $shotNumbers = []
-    ): array {
+    ): AiJob {
         $this->authorizeEpisode($user, $project, $episode);
 
-        if (TtsVoice::count() === 0) {
-            (new TtsVoiceSeeder())->run();
-        }
+        $this->ensureResonaVoicesSynced();
 
         /** @var Storyboard|null $storyboard */
         $storyboard = $episode->storyboard()
@@ -143,8 +179,6 @@ class VoiceService
             throw new \RuntimeException('Tập này chưa có bảng phân cảnh trong hệ thống. Vui lòng lập bảng phân cảnh trước khi lồng tiếng.');
         }
 
-        $project->loadMissing('assets');
-
         $allSpeakableShots = $storyboard->shots->filter(
             fn (Shot $shot) => trim((string) $shot->dialogue_text) !== ''
         )->values();
@@ -153,10 +187,12 @@ class VoiceService
             throw new \RuntimeException('Tập này chưa có lời thoại hay lời dẫn để lồng tiếng.');
         }
 
-        $targets = empty($shotNumbers)
+        $normalizedShotNumbers = array_values(array_unique(array_map('intval', $shotNumbers)));
+
+        $targets = empty($normalizedShotNumbers)
             ? $allSpeakableShots
             : $allSpeakableShots->filter(
-                fn (Shot $shot) => in_array((int) $shot->shot_number, $shotNumbers, true)
+                fn (Shot $shot) => in_array((int) $shot->shot_number, $normalizedShotNumbers, true)
             )->values();
 
         if ($targets->isEmpty()) {
@@ -168,13 +204,152 @@ class VoiceService
             throw new \RuntimeException('Hệ thống chưa có danh mục giọng đọc khả dụng.');
         }
 
+        $existingJob = AiJob::query()
+            ->where('project_id', $project->id)
+            ->where('job_type', 'generate_voices')
+            ->where('subject_type', 'episode')
+            ->where('subject_id', $episode->id)
+            ->whereIn('status', ['QUEUED', 'RUNNING'])
+            ->latest('created_at')
+            ->first();
+
+        if ($existingJob) {
+            return $existingJob;
+        }
+
+        $this->aiQuotaService->ensureCanGenerateVoice($user, 1);
+
+        $model = $this->resolveResonaModel();
+
+        return DB::transaction(function () use ($user, $project, $episode, $model, $normalizedShotNumbers) {
+            $aiJob = AiJob::create([
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'ai_model_id' => $model->id,
+                'job_type' => 'generate_voices',
+                'subject_type' => 'episode',
+                'subject_id' => $episode->id,
+                'status' => 'QUEUED',
+                'progress' => 0,
+                'payload_json' => [
+                    'episode_id' => $episode->id,
+                    'shot_numbers' => $normalizedShotNumbers,
+                ],
+            ]);
+
+            GenerateShotVoicesJob::dispatch($aiJob->id)->afterCommit();
+
+            return $aiJob;
+        });
+    }
+
+    /**
+     * Pha 2: Thực thi tuần tự từng câu thoại trong Laravel Queue worker, ghi log attempt, cập nhật tiến độ và lưu DB.
+     */
+    public function processGenerateVoicesJob(AiJob $aiJob): void
+    {
+        $aiJob->update([
+            'status' => 'RUNNING',
+            'started_at' => $aiJob->started_at ?? now(),
+            'error_message' => null,
+        ]);
+
+        $payload = is_array($aiJob->payload_json) ? $aiJob->payload_json : [];
+        $episodeId = (int) ($payload['episode_id'] ?? $aiJob->subject_id);
+        $shotNumbers = array_values(array_unique(array_map('intval', $payload['shot_numbers'] ?? [])));
+
+        $user = User::findOrFail($aiJob->user_id);
+        $project = Project::with('assets')->findOrFail($aiJob->project_id);
+        $episode = Episode::findOrFail($episodeId);
+
+        $this->ensureResonaVoicesSynced();
+
+        /** @var Storyboard|null $storyboard */
+        $storyboard = $episode->storyboard()
+            ->with([
+                'shots' => fn ($q) => $q->orderBy('order_index'),
+                'shots.activeAudio',
+            ])
+            ->first();
+
+        if (!$storyboard || $storyboard->shots->isEmpty()) {
+            $aiJob->update([
+                'status' => 'FAILED',
+                'progress' => 100,
+                'error_message' => 'Tập này chưa có bảng phân cảnh trong hệ thống.',
+                'finished_at' => now(),
+            ]);
+
+            return;
+        }
+
+        $allSpeakableShots = $storyboard->shots->filter(
+            fn (Shot $shot) => trim((string) $shot->dialogue_text) !== ''
+        )->values();
+
+        $targets = empty($shotNumbers)
+            ? $allSpeakableShots
+            : $allSpeakableShots->filter(
+                fn (Shot $shot) => in_array((int) $shot->shot_number, $shotNumbers, true)
+            )->values();
+
+        if ($targets->isEmpty()) {
+            $aiJob->update([
+                'status' => 'COMPLETED',
+                'progress' => 100,
+                'result_json' => [
+                    'generated_count' => 0,
+                    'audio_ids' => [],
+                    'failed_shots' => [],
+                    'skipped_due_to_quota' => 0,
+                    'skipped_up_to_date' => 0,
+                ],
+                'finished_at' => now(),
+            ]);
+
+            return;
+        }
+
+        $defaultVoice = $this->resolveDefaultVoice($project->target_language ?: 'vi');
+        if (!$defaultVoice) {
+            $aiJob->update([
+                'status' => 'FAILED',
+                'progress' => 100,
+                'error_message' => 'Hệ thống chưa có danh mục giọng đọc khả dụng.',
+                'finished_at' => now(),
+            ]);
+
+            return;
+        }
+
         $quotaInfo = $this->aiQuotaService->ensureCanGenerateVoice($user, 1);
         $remainingChars = $quotaInfo['remaining'];
-        $generatedAudios = [];
+        $providerId = $aiJob->model?->provider_id
+            ?? AiProvider::firstOrCreate(['provider_name' => 'resona'], ['is_active' => true])->id;
+
+        $totalTargets = $targets->count();
+        $processedCount = 0;
+        $generatedAudioIds = [];
+        $failedShots = [];
         $skippedDueToQuota = 0;
+        $skippedUpToDate = 0;
+        $attemptNumber = (int) ($aiJob->attempts()->max('attempt_number') ?? 0);
 
         foreach ($targets as $shot) {
             /** @var Shot $shot */
+            $existingAudio = ShotAudio::where('ai_job_id', $aiJob->id)
+                ->where('shot_id', $shot->id)
+                ->first();
+
+            if ($existingAudio) {
+                $generatedAudioIds[] = $existingAudio->id;
+                $processedCount++;
+                $aiJob->update([
+                    'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
+                ]);
+                continue;
+            }
+
             $text = trim((string) $shot->dialogue_text);
             $charCount = mb_strlen($text, 'UTF-8');
             $sourceTextHash = hash('sha256', $text);
@@ -189,101 +364,305 @@ class VoiceService
                     && (int) $active->tts_voice_id === (int) $voice->id
                     && $active->speed_rate === $speedRate
                 ) {
+                    $skippedUpToDate++;
+                    $processedCount++;
+                    $aiJob->update([
+                        'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
+                    ]);
                     continue;
                 }
             }
 
             if ($charCount > $remainingChars) {
                 $skippedDueToQuota++;
+                $processedCount++;
+                $aiJob->update([
+                    'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
+                ]);
                 continue;
             }
 
-            $ttsResult = $this->elevenLabsService->synthesize(
-                $voice->provider_voice_id,
-                $text,
-                $speedRate,
-                $project->target_language ?: 'vi'
-            );
+            $attemptNumber++;
+            $startedAtHr = hrtime(true);
 
-            $stored = $this->storeAudioFile(
-                $project,
-                $shot,
-                $ttsResult['audio_bytes'],
-                $ttsResult['extension']
-            );
-
-            $previousAudio = $shot->activeAudio;
-
-            $shotAudio = DB::transaction(function () use (
-                $user,
-                $project,
-                $shot,
-                $stored,
-                $voice,
-                $speedRate,
-                $sourceTextHash,
-                $charCount,
-                $ttsResult
-            ) {
-                $audio = ShotAudio::create([
-                    'shot_id' => $shot->id,
-                    'audio_url' => $stored['url'],
-                    'cloudinary_public_id' => $stored['public_id'],
-                    'tts_voice_id' => $voice->id,
-                    'speed_rate' => $speedRate,
-                    'source_text_hash' => $sourceTextHash,
-                    'char_count' => $charCount,
-                    'audio_duration_seconds' => $ttsResult['duration_seconds'],
-                    'ai_job_id' => null,
-                ]);
-
-                $shot->update([
-                    'active_audio_id' => $audio->id,
-                ]);
-
-                $this->aiQuotaService->consumeVoiceChars(
-                    $user,
-                    $charCount,
-                    $project->id,
-                    "tts_shot_audio_{$audio->id}"
+            try {
+                $ttsResult = $this->resonaService->synthesize(
+                    $voice->provider_voice_id,
+                    $text,
+                    $project->target_language ?: 'vi'
                 );
 
-                return $audio;
-            });
+                $stored = $this->storeAudioFile(
+                    $project,
+                    $shot,
+                    $ttsResult['audio_bytes'],
+                    $ttsResult['extension']
+                );
+                $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
 
-            if ($previousAudio && $previousAudio->id !== $shotAudio->id) {
-                if ($previousAudio->cloudinary_public_id && !str_starts_with($previousAudio->cloudinary_public_id, 'local:')) {
-                    try {
-                        $this->cloudinaryService->deleteAudio($previousAudio->cloudinary_public_id);
-                    } catch (\Throwable) {
-                        // Bỏ qua lỗi dọn file cũ để không làm gián đoạn luồng chính
+                AiJobAttempt::create([
+                    'job_id' => $aiJob->id,
+                    'attempt_number' => $attemptNumber,
+                    'provider_id' => $providerId,
+                    'response_code' => '200',
+                    'error_message' => null,
+                    'execution_time_ms' => $elapsedMs,
+                ]);
+
+                $previousAudio = $shot->activeAudio;
+
+                $shotAudio = DB::transaction(function () use (
+                    $aiJob,
+                    $user,
+                    $project,
+                    $shot,
+                    $stored,
+                    $voice,
+                    $speedRate,
+                    $sourceTextHash,
+                    $charCount,
+                    $ttsResult
+                ) {
+                    $audio = ShotAudio::create([
+                        'shot_id' => $shot->id,
+                        'audio_url' => $stored['url'],
+                        'cloudinary_public_id' => $stored['public_id'],
+                        'tts_voice_id' => $voice->id,
+                        'speed_rate' => $speedRate,
+                        'source_text_hash' => $sourceTextHash,
+                        'char_count' => $charCount,
+                        'audio_duration_seconds' => $ttsResult['duration_seconds'],
+                        'ai_job_id' => $aiJob->id,
+                    ]);
+
+                    $shot->update([
+                        'active_audio_id' => $audio->id,
+                    ]);
+
+                    $this->aiQuotaService->consumeVoiceChars(
+                        $user,
+                        $charCount,
+                        $project->id,
+                        "tts_shot_audio_{$audio->id}",
+                        $aiJob->id
+                    );
+
+                    return $audio;
+                });
+
+                if ($previousAudio && $previousAudio->id !== $shotAudio->id) {
+                    if ($previousAudio->cloudinary_public_id && !str_starts_with($previousAudio->cloudinary_public_id, 'local:')) {
+                        try {
+                            $this->cloudinaryService->deleteAudio($previousAudio->cloudinary_public_id);
+                        } catch (\Throwable) {
+                            // Bỏ qua lỗi dọn file cũ để không làm gián đoạn luồng chính
+                        }
                     }
+                    $previousAudio->delete();
                 }
-                $previousAudio->delete();
+
+                $remainingChars -= $charCount;
+                $generatedAudioIds[] = $shotAudio->id;
+            } catch (QuotaExceededException $e) {
+                $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
+                AiJobAttempt::create([
+                    'job_id' => $aiJob->id,
+                    'attempt_number' => $attemptNumber,
+                    'provider_id' => $providerId,
+                    'response_code' => '403',
+                    'error_message' => $e->getMessage(),
+                    'execution_time_ms' => $elapsedMs,
+                ]);
+
+                $skippedDueToQuota++;
+            } catch (\Throwable $e) {
+                $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
+                AiJobAttempt::create([
+                    'job_id' => $aiJob->id,
+                    'attempt_number' => $attemptNumber,
+                    'provider_id' => $providerId,
+                    'response_code' => $this->extractErrorCode($e),
+                    'error_message' => $e->getMessage(),
+                    'execution_time_ms' => $elapsedMs,
+                ]);
+
+                $failedShots[] = [
+                    'shot_number' => (int) $shot->shot_number,
+                    'error' => $e->getMessage(),
+                ];
             }
 
-            $remainingChars -= $charCount;
-            $generatedAudios[] = $shotAudio->load('voice');
+            $processedCount++;
+            $aiJob->update([
+                'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
+            ]);
         }
 
-        if (empty($generatedAudios) && $skippedDueToQuota > 0) {
-            throw new \RuntimeException('Số ký tự còn lại trong chu kỳ không đủ để đọc các câu đã chọn.');
+        $allFailed = empty($generatedAudioIds) && !empty($failedShots);
+        $quotaExhaustedAll = empty($generatedAudioIds) && $skippedDueToQuota > 0 && $skippedUpToDate === 0;
+        $isFailed = $allFailed || $quotaExhaustedAll;
+
+        $errorMessage = null;
+        if ($allFailed) {
+            $errorMessage = $failedShots[0]['error'] ?? 'Không thể tạo giọng đọc bằng Resona.';
+        } elseif ($quotaExhaustedAll) {
+            $errorMessage = 'Số ký tự còn lại trong chu kỳ không đủ để đọc các câu đã chọn.';
+        } elseif (!empty($failedShots)) {
+            $errorMessage = $failedShots[0]['error'] ?? null;
         }
 
-        $storyboard->load([
-            'shots' => fn ($q) => $q->orderBy('order_index'),
-            'shots.scene',
-            'shots.assets',
-            'shots.activeImageVariant',
-            'shots.activeAudio.voice',
+        $aiJob->update([
+            'status' => $isFailed ? 'FAILED' : 'COMPLETED',
+            'progress' => 100,
+            'error_message' => $errorMessage,
+            'result_json' => [
+                'generated_count' => count($generatedAudioIds),
+                'audio_ids' => $generatedAudioIds,
+                'failed_shots' => $failedShots,
+                'skipped_due_to_quota' => $skippedDueToQuota,
+                'skipped_up_to_date' => $skippedUpToDate,
+            ],
+            'finished_at' => now(),
         ]);
 
-        return [
-            'storyboard' => $storyboard,
-            'audios' => collect($generatedAudios),
-            'quota' => $this->aiQuotaService->formatVoiceQuotaSummary($user),
-            'skipped_due_to_quota' => $skippedDueToQuota,
-        ];
+        DB::table('activity_logs')->insert([
+            'user_id' => $user->id,
+            'project_id' => $project->id,
+            'action' => 'GENERATE_SHOT_VOICES',
+            'entity_name' => 'shot_audios',
+            'entity_id' => (string) $storyboard->id,
+            'meta_json' => json_encode([
+                'ai_job_id' => $aiJob->id,
+                'episode_id' => $episode->id,
+                'generated_count' => count($generatedAudioIds),
+                'failed_count' => count($failedShots),
+                'skipped_due_to_quota' => $skippedDueToQuota,
+            ]),
+            'created_at' => now(),
+        ]);
+    }
+
+    private function resolveResonaModel(): AiModel
+    {
+        $provider = AiProvider::firstOrCreate(
+            ['provider_name' => 'resona'],
+            ['is_active' => true]
+        );
+
+        return AiModel::firstOrCreate(
+            [
+                'provider_id' => $provider->id,
+                'model_code' => 'resona-tts-v2',
+            ],
+            [
+                'display_name' => 'Resona TTS v2',
+                'model_type' => 'tts',
+                'tier' => null,
+                'credits_per_unit' => 1,
+                'is_active' => true,
+            ]
+        );
+    }
+
+    private function extractErrorCode(\Throwable $e): string
+    {
+        if (preg_match('/\((\d{3})\)/', $e->getMessage(), $matches)) {
+            return $matches[1];
+        }
+
+        return '500';
+    }
+
+    /**
+     * Đồng bộ danh sách giọng đọc từ Resona API v2 về bảng `tts_voices` (không xóa bản ghi cũ để giữ toàn vẹn khóa ngoại).
+     */
+    private function ensureResonaVoicesSynced(): void
+    {
+        if (!$this->resonaService->isConfigured()) {
+            return;
+        }
+
+        $hasActiveResonaVoice = TtsVoice::query()
+            ->where('is_active', true)
+            ->whereNotIn('provider_voice_id', self::LEGACY_ELEVENLABS_VOICE_IDS)
+            ->exists();
+
+        if ($hasActiveResonaVoice) {
+            return;
+        }
+
+        try {
+            $remoteVoices = $this->resonaService->listVoices(100);
+            if (empty($remoteVoices)) {
+                return;
+            }
+
+            DB::transaction(function () use ($remoteVoices) {
+                TtsVoice::query()
+                    ->whereIn('provider_voice_id', self::LEGACY_ELEVENLABS_VOICE_IDS)
+                    ->update(['is_active' => false]);
+
+                foreach ($remoteVoices as $index => $remote) {
+                    $voiceId = trim((string) ($remote['voice_id'] ?? ''));
+                    if ($voiceId === '') {
+                        continue;
+                    }
+
+                    $name = trim((string) ($remote['name'] ?? $voiceId));
+                    $accent = trim((string) ($remote['accent'] ?? ''));
+                    $label = $accent !== '' ? "{$name} ({$accent})" : $name;
+
+                    $gender = in_array($remote['gender'] ?? '', ['male', 'female', 'neutral'], true)
+                        ? (string) $remote['gender']
+                        : null;
+
+                    $language = $this->inferResonaLanguage($remote);
+                    $previewUrl = is_string($remote['preview_url'] ?? null) && trim($remote['preview_url']) !== ''
+                        ? mb_substr(trim($remote['preview_url']), 0, 500)
+                        : null;
+
+                    TtsVoice::updateOrCreate(
+                        ['provider_voice_id' => mb_substr($voiceId, 0, 100)],
+                        [
+                            'label' => mb_substr($label, 0, 100),
+                            'gender' => $gender,
+                            'language' => $language,
+                            'preview_url' => $previewUrl,
+                            'sort_order' => $index + 1,
+                            'is_active' => true,
+                        ]
+                    );
+                }
+            });
+        } catch (\Throwable $e) {
+            Log::warning('Không thể đồng bộ danh sách giọng từ Resona API v2.', [
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    private function inferResonaLanguage(array $remote): string
+    {
+        $haystack = mb_strtolower(
+            implode(' ', array_filter([
+                (string) ($remote['accent'] ?? ''),
+                (string) ($remote['name'] ?? ''),
+                is_array($remote['tags'] ?? null) ? implode(' ', $remote['tags']) : '',
+            ])),
+            'UTF-8'
+        );
+
+        foreach (['vietnam', 'vietnamese', 'tiếng việt', 'hà nội', 'sài gòn', 'miền bắc', 'miền nam', 'miền trung'] as $kw) {
+            if (str_contains($haystack, $kw)) {
+                return 'vi';
+            }
+        }
+
+        if (str_contains($haystack, 'american') || str_contains($haystack, 'british') || str_contains($haystack, 'english')) {
+            return 'en';
+        }
+
+        return (string) config('services.resona.default_language', 'vi');
     }
 
     /**
@@ -293,7 +672,7 @@ class VoiceService
     {
         if ($shot->dialogue_kind === 'narration') {
             $voice = $project->narrator_tts_voice_id
-                ? TtsVoice::find($project->narrator_tts_voice_id)
+                ? TtsVoice::where('id', $project->narrator_tts_voice_id)->where('is_active', true)->first()
                 : null;
             $speed = $project->narrator_voice_speed ?: 'normal';
 
@@ -313,7 +692,9 @@ class VoiceService
             );
         }
 
-        $voice = ($asset && $asset->tts_voice_id) ? TtsVoice::find($asset->tts_voice_id) : null;
+        $voice = ($asset && $asset->tts_voice_id)
+            ? TtsVoice::where('id', $asset->tts_voice_id)->where('is_active', true)->first()
+            : null;
         $speed = $asset?->voice_speed ?: 'normal';
 
         return [$voice ?? $fallbackVoice, $speed];
@@ -321,8 +702,12 @@ class VoiceService
 
     private function resolveDefaultVoice(string $targetLanguage): ?TtsVoice
     {
-        return TtsVoice::query()
-            ->where('is_active', true)
+        $query = TtsVoice::query()->where('is_active', true);
+        if ($this->resonaService->isConfigured()) {
+            $query->whereNotIn('provider_voice_id', self::LEGACY_ELEVENLABS_VOICE_IDS);
+        }
+
+        return $query
             ->orderByRaw('CASE WHEN language = ? THEN 0 ELSE 1 END', [$targetLanguage])
             ->orderBy('sort_order')
             ->orderBy('id')

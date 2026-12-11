@@ -173,9 +173,22 @@ class AiQuotaService
         ];
     }
 
-    public function consumeImageTurn(User $user, string $tier, ?int $projectId = null, array $meta = []): array
-    {
-        return DB::transaction(function () use ($user, $tier, $projectId, $meta) {
+    public function consumeImageTurn(
+        User $user,
+        string $tier,
+        ?int $projectId = null,
+        array $meta = [],
+        ?string $uniqueKey = null,
+        ?string $aiJobId = null
+    ): array {
+        return DB::transaction(function () use ($user, $tier, $projectId, $uniqueKey, $aiJobId) {
+            $resolvedKey = $uniqueKey ?: (string) \Illuminate\Support\Str::uuid();
+
+            // Chống trừ trùng nếu job chạy lại với cùng unique_key
+            if (UsageLog::where('unique_key', $resolvedKey)->exists()) {
+                return $this->formatImageQuotaSummary($user);
+            }
+
             $info = $this->ensureCanGenerateImage($user, $tier);
             /** @var UserQuota $quota */
             $quota = UserQuota::where('id', $info['quota']->id)->lockForUpdate()->firstOrFail();
@@ -193,8 +206,8 @@ class AiQuotaService
                 'project_id' => $projectId,
                 'resource_type' => $tier === 'premium' ? 'prem_image' : 'std_image',
                 'amount' => 1,
-                'unique_key' => (string) \Illuminate\Support\Str::uuid(),
-                'meta_json' => $meta,
+                'ai_job_id' => $aiJobId,
+                'unique_key' => $resolvedKey,
                 'created_at' => now(),
             ]);
 

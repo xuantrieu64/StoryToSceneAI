@@ -2,6 +2,12 @@
 
 namespace App\Services\Storyboard;
 
+use App\Exceptions\QuotaExceededException;
+use App\Jobs\GenerateShotFramesJob;
+use App\Models\AiJob;
+use App\Models\AiJobAttempt;
+use App\Models\AiModel;
+use App\Models\AiProvider;
 use App\Models\Episode;
 use App\Models\Project;
 use App\Models\Shot;
@@ -19,6 +25,8 @@ use Illuminate\Validation\ValidationException;
 
 class FrameService
 {
+    private const DEFAULT_MODEL_CODE = '@cf/black-forest-labs/flux-1-schnell';
+
     public function __construct(
         private CloudflareImageService $cloudflareImageService,
         private AiQuotaService $aiQuotaService,
@@ -26,14 +34,99 @@ class FrameService
     ) {
     }
 
-    public function generateFrames(
+    /**
+     * Pha 1: Kiểm tra quyền, tính hợp lệ, chống bấm trùng, kiểm tra quota và đẩy Job tạo khung hình vào hàng đợi.
+     */
+    public function dispatchGenerateFrames(
         User $user,
         Project $project,
         Episode $episode,
         array $shotNumbers,
         string $tier
-    ): array {
+    ): AiJob {
         $this->authorizeEpisode($user, $project, $episode);
+
+        /** @var Storyboard|null $storyboard */
+        $storyboard = $episode->storyboard()
+            ->with([
+                'shots' => fn ($q) => $q->orderBy('order_index'),
+            ])
+            ->first();
+
+        if (!$storyboard || $storyboard->shots->isEmpty()) {
+            throw new \RuntimeException('Tập này chưa có bảng phân cảnh trong hệ thống. Vui lòng bấm “Lập bảng phân cảnh” trước khi tạo ảnh.');
+        }
+
+        $normalizedShotNumbers = array_values(array_unique(array_map('intval', $shotNumbers)));
+
+        $targets = empty($normalizedShotNumbers)
+            ? $storyboard->shots->filter(fn (Shot $s) => $s->active_image_variant_id === null)->values()
+            : $storyboard->shots->filter(fn (Shot $s) => in_array((int) $s->shot_number, $normalizedShotNumbers, true))->values();
+
+        if ($targets->isEmpty()) {
+            throw new \RuntimeException('Không tìm thấy cú máy phù hợp trong bảng phân cảnh của tập này. Vui lòng tải lại trang hoặc lập lại bảng phân cảnh.');
+        }
+
+        $existingJob = AiJob::query()
+            ->where('project_id', $project->id)
+            ->where('job_type', 'generate_frames')
+            ->where('subject_type', 'episode')
+            ->where('subject_id', $episode->id)
+            ->whereIn('status', ['QUEUED', 'RUNNING'])
+            ->latest('created_at')
+            ->first();
+
+        if ($existingJob) {
+            return $existingJob;
+        }
+
+        $this->aiQuotaService->ensureCanGenerateImage($user, $tier);
+
+        $model = $this->resolveCloudflareModel($tier);
+        $targetShotNumbers = $targets->pluck('shot_number')->map(fn ($n) => (int) $n)->values()->all();
+
+        return DB::transaction(function () use ($user, $project, $episode, $model, $targetShotNumbers, $tier) {
+            $aiJob = AiJob::create([
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'ai_model_id' => $model->id,
+                'job_type' => 'generate_frames',
+                'subject_type' => 'episode',
+                'subject_id' => $episode->id,
+                'status' => 'QUEUED',
+                'progress' => 0,
+                'payload_json' => [
+                    'episode_id' => $episode->id,
+                    'shot_numbers' => $targetShotNumbers,
+                    'tier' => $tier,
+                ],
+            ]);
+
+            GenerateShotFramesJob::dispatch($aiJob->id)->afterCommit();
+
+            return $aiJob;
+        });
+    }
+
+    /**
+     * Pha 2: Thực thi tuần tự từng cú máy trong Laravel Queue worker, ghi log attempt, cập nhật tiến độ và lưu DB.
+     */
+    public function processGenerateFramesJob(AiJob $aiJob): void
+    {
+        $aiJob->update([
+            'status' => 'RUNNING',
+            'started_at' => $aiJob->started_at ?? now(),
+            'error_message' => null,
+        ]);
+
+        $payload = is_array($aiJob->payload_json) ? $aiJob->payload_json : [];
+        $episodeId = (int) ($payload['episode_id'] ?? $aiJob->subject_id);
+        $shotNumbers = array_values(array_unique(array_map('intval', $payload['shot_numbers'] ?? [])));
+        $tier = (string) ($payload['tier'] ?? 'standard');
+
+        $user = User::findOrFail($aiJob->user_id);
+        $project = Project::with(['visualStyle', 'context'])->findOrFail($aiJob->project_id);
+        $episode = Episode::findOrFail($episodeId);
 
         /** @var Storyboard|null $storyboard */
         $storyboard = $episode->storyboard()
@@ -45,7 +138,14 @@ class FrameService
             ->first();
 
         if (!$storyboard || $storyboard->shots->isEmpty()) {
-            throw new \RuntimeException('Tập này chưa có bảng phân cảnh trong hệ thống. Vui lòng bấm “Lập bảng phân cảnh” trước khi tạo ảnh.');
+            $aiJob->update([
+                'status' => 'FAILED',
+                'progress' => 100,
+                'error_message' => 'Tập này chưa có bảng phân cảnh trong hệ thống.',
+                'finished_at' => now(),
+            ]);
+
+            return;
         }
 
         $targets = empty($shotNumbers)
@@ -53,18 +153,51 @@ class FrameService
             : $storyboard->shots->filter(fn (Shot $s) => in_array((int) $s->shot_number, $shotNumbers, true))->values();
 
         if ($targets->isEmpty()) {
-            throw new \RuntimeException('Không tìm thấy cú máy phù hợp trong bảng phân cảnh của tập này. Vui lòng tải lại trang hoặc lập lại bảng phân cảnh.');
+            $aiJob->update([
+                'status' => 'COMPLETED',
+                'progress' => 100,
+                'result_json' => [
+                    'generated_count' => 0,
+                    'variant_ids' => [],
+                    'failed_shots' => [],
+                    'skipped_due_to_quota' => 0,
+                    'tier' => $tier,
+                ],
+                'finished_at' => now(),
+            ]);
+
+            return;
         }
 
         $quotaInfo = $this->aiQuotaService->ensureCanGenerateImage($user, $tier);
         $allowedCount = min($targets->count(), $quotaInfo['remaining']);
         $targetsToRun = $targets->take($allowedCount);
+        $skippedDueToQuota = max(0, $targets->count() - $targetsToRun->count());
 
-        $project->loadMissing(['visualStyle', 'context']);
-        $generatedVariants = [];
+        $providerId = $aiJob->model?->provider_id
+            ?? AiProvider::firstOrCreate(['provider_name' => 'cloudflare'], ['is_active' => true])->id;
+
+        $totalToRun = $targetsToRun->count();
+        $processedCount = 0;
+        $generatedVariantIds = [];
+        $failedShots = [];
+        $attemptNumber = (int) ($aiJob->attempts()->max('attempt_number') ?? 0);
 
         foreach ($targetsToRun as $shot) {
             /** @var Shot $shot */
+            $existingVariant = ShotImageVariant::where('ai_job_id', $aiJob->id)
+                ->where('shot_id', $shot->id)
+                ->first();
+
+            if ($existingVariant) {
+                $generatedVariantIds[] = $existingVariant->id;
+                $processedCount++;
+                $aiJob->update([
+                    'progress' => min(99, (int) floor(($processedCount / max(1, $totalToRun)) * 100)),
+                ]);
+                continue;
+            }
+
             $referenceImageIds = $shot->assets
                 ->filter(fn ($asset) => $asset->approved_image_id !== null)
                 ->take(4)
@@ -74,36 +207,108 @@ class FrameService
                 ->all();
 
             $promptUsed = $this->buildFramePrompt($project, $shot);
-            $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier);
-            $stored = $this->storeFrameImage($project, $shot, $generated['base64'], $generated['mime_type']);
+            $attemptNumber++;
+            $startedAtHr = hrtime(true);
 
-            $variant = DB::transaction(function () use ($user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds) {
-                $variant = ShotImageVariant::create([
-                    'shot_id' => $shot->id,
-                    'image_url' => $stored['url'],
-                    'cloudinary_public_id' => $stored['public_id'],
-                    'prompt_used' => $promptUsed,
-                    'tier' => $tier,
-                    'reference_image_ids_json' => $referenceImageIds,
-                    'ai_job_id' => null,
+            try {
+                $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier);
+                $stored = $this->storeFrameImage($project, $shot, $generated['base64'], $generated['mime_type']);
+                $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
+
+                AiJobAttempt::create([
+                    'job_id' => $aiJob->id,
+                    'attempt_number' => $attemptNumber,
+                    'provider_id' => $providerId,
+                    'response_code' => '200',
+                    'error_message' => null,
+                    'execution_time_ms' => $elapsedMs,
                 ]);
 
-                $shot->update([
-                    'active_image_variant_id' => $variant->id,
+                $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds) {
+                    $variant = ShotImageVariant::create([
+                        'shot_id' => $shot->id,
+                        'image_url' => $stored['url'],
+                        'cloudinary_public_id' => $stored['public_id'],
+                        'prompt_used' => $promptUsed,
+                        'tier' => $tier,
+                        'reference_image_ids_json' => $referenceImageIds,
+                        'ai_job_id' => $aiJob->id,
+                    ]);
+
+                    $shot->update([
+                        'active_image_variant_id' => $variant->id,
+                    ]);
+
+                    $this->aiQuotaService->consumeImageTurn(
+                        $user,
+                        $tier,
+                        $project->id,
+                        [
+                            'feature' => 'shot_frame',
+                            'shot_id' => $shot->id,
+                            'variant_id' => $variant->id,
+                            'model' => config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE,
+                        ],
+                        "frame_job_{$aiJob->id}_shot_{$shot->id}",
+                        $aiJob->id
+                    );
+
+                    return $variant;
+                });
+
+                $generatedVariantIds[] = $variant->id;
+            } catch (QuotaExceededException $e) {
+                $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
+                AiJobAttempt::create([
+                    'job_id' => $aiJob->id,
+                    'attempt_number' => $attemptNumber,
+                    'provider_id' => $providerId,
+                    'response_code' => '403',
+                    'error_message' => $e->getMessage(),
+                    'execution_time_ms' => $elapsedMs,
                 ]);
 
-                $this->aiQuotaService->consumeImageTurn($user, $tier, $project->id, [
-                    'feature' => 'shot_frame',
-                    'shot_id' => $shot->id,
-                    'variant_id' => $variant->id,
-                    'model' => config('services.cloudflare.image_model') ?: '@cf/black-forest-labs/flux-1-schnell',
+                $skippedDueToQuota += max(1, $totalToRun - $processedCount);
+                break;
+            } catch (\Throwable $e) {
+                $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
+                AiJobAttempt::create([
+                    'job_id' => $aiJob->id,
+                    'attempt_number' => $attemptNumber,
+                    'provider_id' => $providerId,
+                    'response_code' => $this->extractErrorCode($e),
+                    'error_message' => $e->getMessage(),
+                    'execution_time_ms' => $elapsedMs,
                 ]);
 
-                return $variant;
-            });
+                $failedShots[] = [
+                    'shot_number' => (int) $shot->shot_number,
+                    'error' => $e->getMessage(),
+                ];
+            }
 
-            $generatedVariants[] = $variant;
+            $processedCount++;
+            $aiJob->update([
+                'progress' => min(99, (int) floor(($processedCount / max(1, $totalToRun)) * 100)),
+            ]);
         }
+
+        $allFailed = empty($generatedVariantIds) && !empty($failedShots);
+        $resultJson = [
+            'generated_count' => count($generatedVariantIds),
+            'variant_ids' => $generatedVariantIds,
+            'failed_shots' => $failedShots,
+            'skipped_due_to_quota' => $skippedDueToQuota,
+            'tier' => $tier,
+        ];
+
+        $aiJob->update([
+            'status' => $allFailed ? 'FAILED' : 'COMPLETED',
+            'progress' => 100,
+            'error_message' => $allFailed ? ($failedShots[0]['error'] ?? 'Không thể tạo khung hình.') : (!empty($failedShots) ? ($failedShots[0]['error'] ?? null) : null),
+            'result_json' => $resultJson,
+            'finished_at' => now(),
+        ]);
 
         DB::table('activity_logs')->insert([
             'user_id' => $user->id,
@@ -112,27 +317,49 @@ class FrameService
             'entity_name' => 'shot_image_variants',
             'entity_id' => (string) $storyboard->id,
             'meta_json' => json_encode([
+                'ai_job_id' => $aiJob->id,
                 'episode_id' => $episode->id,
-                'generated_count' => count($generatedVariants),
+                'generated_count' => count($generatedVariantIds),
+                'failed_count' => count($failedShots),
                 'tier' => $tier,
             ]),
             'created_at' => now(),
         ]);
+    }
 
-        $storyboard->refresh()->load([
-            'shots' => fn ($q) => $q->orderBy('order_index'),
-            'shots.scene',
-            'shots.assets',
-            'shots.activeImageVariant',
-            'shots.activeAudio.voice',
-        ]);
+    private function resolveCloudflareModel(string $tier): AiModel
+    {
+        $provider = AiProvider::firstOrCreate(
+            ['provider_name' => 'cloudflare'],
+            ['is_active' => true]
+        );
 
-        return [
-            'storyboard' => $storyboard,
-            'variants' => collect($generatedVariants),
-            'quota' => $this->aiQuotaService->formatImageQuotaSummary($user),
-            'skipped_due_to_quota' => max(0, $targets->count() - $targetsToRun->count()),
-        ];
+        $modelCode = trim((string) (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE));
+
+        return AiModel::firstOrCreate(
+            [
+                'provider_id' => $provider->id,
+                'model_code' => $modelCode,
+            ],
+            [
+                'display_name' => $modelCode === self::DEFAULT_MODEL_CODE
+                    ? 'Cloudflare Flux 1 Schnell'
+                    : $modelCode,
+                'model_type' => 'image',
+                'tier' => $tier,
+                'credits_per_unit' => 1,
+                'is_active' => true,
+            ]
+        );
+    }
+
+    private function extractErrorCode(\Throwable $e): string
+    {
+        if (preg_match('/\((\d{3})\)/', $e->getMessage(), $matches)) {
+            return $matches[1];
+        }
+
+        return '500';
     }
 
     public function selectVariant(

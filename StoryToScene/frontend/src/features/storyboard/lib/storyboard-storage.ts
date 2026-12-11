@@ -46,6 +46,7 @@ export type VoiceRender = {
   sourceTextHash?: string
   charCount?: number
   durationSeconds?: number
+  aiJobId?: string | null
   startedAt: number
   durationMs: number
   /** Băm (lời + giọng + tốc độ) lúc đọc; khác hiện tại = cần đọc lại. */

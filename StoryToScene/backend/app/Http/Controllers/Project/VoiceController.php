@@ -3,8 +3,6 @@
 namespace App\Http\Controllers\Project;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\ShotAudioResource;
-use App\Http\Resources\StoryboardResource;
 use App\Http\Resources\TtsVoiceResource;
 use App\Models\Episode;
 use App\Models\Project;
@@ -31,7 +29,8 @@ class VoiceController extends Controller
                 'narrator' => $data['narrator'],
                 'characters' => $data['characters'],
                 'quota' => $data['quota'],
-                'elevenlabs_configured' => $data['elevenlabs_configured'],
+                'resona_configured' => $data['resona_configured'],
+                'elevenlabs_configured' => $data['resona_configured'],
             ],
         ]);
     }
@@ -56,7 +55,8 @@ class VoiceController extends Controller
                 'narrator' => $data['narrator'],
                 'characters' => $data['characters'],
                 'quota' => $data['quota'],
-                'elevenlabs_configured' => $data['elevenlabs_configured'],
+                'resona_configured' => $data['resona_configured'],
+                'elevenlabs_configured' => $data['resona_configured'],
             ],
         ]);
     }
@@ -69,29 +69,27 @@ class VoiceController extends Controller
         ]);
 
         try {
-            $result = $this->voiceService->generateVoices(
+            $aiJob = $this->voiceService->dispatchGenerateVoices(
                 $request->user(),
                 $project,
                 $episode,
                 $validated['shot_numbers'] ?? []
             );
-
-            $count = $result['audios']->count();
+            $aiJob = $aiJob->fresh() ?? $aiJob;
 
             return response()->json([
-                'message' => $count > 0
-                    ? "Đã tạo {$count} đoạn giọng đọc bằng ElevenLabs."
-                    : 'Tất cả câu thoại đã có giọng đọc mới nhất.',
+                'message' => 'Đã đưa tác vụ lồng tiếng vào hàng đợi xử lý.',
                 'data' => [
-                    'storyboard' => new StoryboardResource($result['storyboard']),
-                    'audios' => ShotAudioResource::collection($result['audios']),
-                    'quota' => $result['quota'],
-                    'skipped_due_to_quota' => $result['skipped_due_to_quota'],
+                    'job_id' => (string) $aiJob->id,
+                    'id' => (string) $aiJob->id,
+                    'job_type' => $aiJob->job_type,
+                    'status' => $aiJob->status,
+                    'progress' => (int) $aiJob->progress,
                 ],
-            ], 201);
+            ], 202);
         } catch (RuntimeException $e) {
             return response()->json([
-                'code' => 'elevenlabs_tts_error',
+                'code' => 'resona_tts_error',
                 'message' => $e->getMessage(),
             ], 422);
         }

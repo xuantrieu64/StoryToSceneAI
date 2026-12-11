@@ -67,6 +67,7 @@ type StoryboardPanelProps = {
     characterAssets?: ApiProjectAsset[]
     charactersLoading?: boolean
     generating?: boolean
+    progress?: number | null
     onTierChange: (tier: GenerationTierId) => void
     onCharacterAssetsChange?: (assets: ApiProjectAsset[]) => void
     onQuotaChange?: (quota: ImageQuotaSummary) => void
@@ -83,6 +84,8 @@ type StoryboardPanelProps = {
     workspace: VoiceWorkspaceData | null
     generating: boolean
     generatingShotNumbers: number[]
+    progress?: number | null
+    activeJobId?: string | null
     onRead: (lines: VoiceLine[]) => void
     onSaveLineText: (line: VoiceLine, text: string) => boolean
     onUpdateSetting: (payload: {
@@ -292,6 +295,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
                 onQuotaChange={frames.onQuotaChange}
                 onShotCharactersChange={frames.onShotCharactersChange}
                 onTierChange={frames.onTierChange}
+                progress={frames.progress}
                 projectId={props.projectId}
                 quota={frames.quota}
                 storyboard={storyboard}
@@ -300,12 +304,14 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
             )}
             {tab === 'voice' && (
               <VoiceWorkspace
+                activeJobId={voice.activeJobId}
                 characterAssets={frames.characterAssets}
                 generating={voice.generating}
                 generatingShotNumbers={voice.generatingShotNumbers}
                 onRead={voice.onRead}
                 onSaveLineText={voice.onSaveLineText}
                 onUpdateSetting={voice.onUpdateSetting}
+                progress={voice.progress}
                 storyboard={storyboard}
                 voiceWorkspace={voice.workspace}
               />

@@ -57,4 +57,15 @@ return [
         'tts_model' => env('ELEVENLABS_TTS_MODEL'),
         'output_format' => env('ELEVENLABS_OUTPUT_FORMAT'),
     ],
+
+    'resona' => [
+        'base_url' => env('RESONA_API_URL', 'https://resona.live'),
+        'api_key' => env('RESONA_API_KEY'),
+        'default_language' => env('RESONA_DEFAULT_LANGUAGE', 'vi'),
+    ],
+
+    'heygen' => [
+        'api_key' => env('HEYGEN_API_KEY'),
+        'base_url' => env('HEYGEN_BASE_URL', 'https://api.heygen.com'),
+    ],
 ];

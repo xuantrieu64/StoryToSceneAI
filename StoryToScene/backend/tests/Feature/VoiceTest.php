@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\GenerateShotVoicesJob;
+use App\Models\AiJob;
 use App\Models\Episode;
 use App\Models\Plan;
 use App\Models\Project;
@@ -13,12 +15,13 @@ use App\Models\ShotAudio;
 use App\Models\Storyboard;
 use App\Models\StorytellingStyle;
 use App\Models\TtsVoice;
-use App\Models\UsageLog;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VisualStyle;
+use Database\Seeders\AiCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -146,20 +149,49 @@ class VoiceTest extends TestCase
         return compact('plan', 'user', 'voice', 'project', 'linh', 'episode', 'shot');
     }
 
-    public function test_voice_workspace_settings_and_tts_generation_persist_in_shot_audios(): void
+    public function test_voice_workspace_settings_and_async_tts_generation_persist_in_shot_audios(): void
     {
+        $this->seed(AiCatalogSeeder::class);
+
+        $this->assertDatabaseHas('ai_providers', ['provider_name' => 'resona', 'is_active' => true]);
+        $this->assertDatabaseHas('ai_models', [
+            'model_code' => 'resona-tts-v2',
+            'model_type' => 'tts',
+        ]);
+
         Storage::fake('public');
         config([
-            'services.elevenlabs.api_key' => 'test-elevenlabs-key',
-            'services.elevenlabs.tts_model' => 'eleven_multilingual_v2',
-            'services.elevenlabs.output_format' => 'mp3_44100_128',
+            'services.resona.base_url' => 'https://resona.live',
+            'services.resona.api_key' => 'test-resona-key',
+            'services.resona.default_language' => 'vi',
             'cloudinary.url' => '',
         ]);
 
         Http::fake([
-            'https://api.elevenlabs.io/v1/text-to-speech/*' => Http::response(str_repeat("\xFF\xFB\x90\x00", 4000), 200, [
-                'Content-Type' => 'audio/mpeg',
-            ]),
+            'https://resona.live/api/v2/voices*' => Http::response([
+                'voices' => [
+                    [
+                        'voice_id' => 'resona-vi-female-1',
+                        'name' => 'Mai Phương',
+                        'accent' => 'Miền Bắc',
+                        'gender' => 'female',
+                        'preview_url' => 'https://resona.live/previews/mai-phuong.mp3',
+                    ],
+                ],
+                'has_more' => false,
+            ], 200),
+            'https://resona.live/api/v2/text-to-speech' => Http::response([
+                'request_id' => 'req-123',
+            ], 200),
+            'https://resona.live/api/v2/text-to-speech/req-123' => Http::response([
+                'status' => 'completed',
+                'audio_urls' => ['https://resona.live/audio/req-123.mp3'],
+            ], 200),
+            'https://resona.live/audio/req-123.mp3' => Http::response(
+                str_repeat("\xFF\xFB\x90\x00", 4000),
+                200,
+                ['Content-Type' => 'audio/mpeg']
+            ),
         ]);
 
         $data = $this->seedWorkspace();
@@ -171,12 +203,14 @@ class VoiceTest extends TestCase
             ->assertJsonPath('data.target_language', 'vi')
             ->assertJsonPath('data.quota.voice_chars_per_cycle', 120000);
 
+        $syncedVoiceId = (int) $wsRes->json('data.voices.0.id');
+
         // 2. Update speaker setting
         $setRes = $this->putJson("/api/v1/projects/{$data['project']->id}/voice/settings", [
             'speaker_type' => 'character',
             'asset_id' => $data['linh']->id,
             'speaker_name' => 'Linh',
-            'tts_voice_id' => $data['voice']->id,
+            'tts_voice_id' => $syncedVoiceId,
             'speed_rate' => 'fast',
         ]);
         $setRes->assertOk();
@@ -185,19 +219,30 @@ class VoiceTest extends TestCase
             'voice_speed' => 'fast',
         ]);
 
-        // 3. Generate TTS & verify shot_audios + shots.active_audio_id + user_quotas + usage_logs
+        // 3. Dispatch TTS -> 202 Accepted & poll AiJob
         $genRes = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/voice/generate", [
             'shot_numbers' => [1],
         ]);
-        $genRes->assertCreated();
+        $genRes->assertStatus(202)
+            ->assertJsonPath('data.job_type', 'generate_voices');
+
+        $jobId = $genRes->json('data.job_id');
+        $this->assertNotEmpty($jobId);
+
+        $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$jobId}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'COMPLETED')
+            ->assertJsonPath('data.progress', 100)
+            ->assertJsonPath('data.storyboard.shots.0.active_audio.ai_job_id', $jobId);
 
         $expectedChars = mb_strlen('Xin chào, hôm nay trời mưa to quá.', 'UTF-8');
         $this->assertSame('shot_audios', (new ShotAudio())->getTable());
         $this->assertDatabaseHas('shot_audios', [
             'shot_id' => $data['shot']->id,
-            'tts_voice_id' => $data['voice']->id,
+            'tts_voice_id' => $syncedVoiceId,
             'speed_rate' => 'fast',
             'char_count' => $expectedChars,
+            'ai_job_id' => $jobId,
         ]);
 
         $audio = ShotAudio::where('shot_id', $data['shot']->id)->firstOrFail();
@@ -214,7 +259,39 @@ class VoiceTest extends TestCase
             'project_id' => $data['project']->id,
             'resource_type' => 'voice_chars',
             'amount' => $expectedChars,
+            'ai_job_id' => $jobId,
             'unique_key' => "tts_shot_audio_{$audio->id}",
+        ]);
+        $this->assertDatabaseHas('ai_job_attempts', [
+            'job_id' => $jobId,
+            'response_code' => '200',
+        ]);
+
+        // 4. Idempotency & failed() hook
+        Queue::fake();
+        $queued1 = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/voice/generate", [
+            'shot_numbers' => [1],
+        ])->assertStatus(202)
+            ->assertJsonPath('data.status', 'QUEUED');
+
+        $queuedJobId = $queued1->json('data.job_id');
+        Queue::assertPushed(GenerateShotVoicesJob::class, 1);
+
+        $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/voice/generate", [
+            'shot_numbers' => [1],
+        ])->assertStatus(202)
+            ->assertJsonPath('data.job_id', $queuedJobId);
+
+        Queue::assertPushed(GenerateShotVoicesJob::class, 1);
+        $this->assertSame(2, AiJob::where('project_id', $data['project']->id)->count());
+
+        $jobInstance = new GenerateShotVoicesJob($queuedJobId);
+        $jobInstance->failed(new \RuntimeException('Voice worker timeout'));
+        $this->assertDatabaseHas('ai_jobs', [
+            'id' => $queuedJobId,
+            'status' => 'FAILED',
+            'progress' => 100,
+            'error_message' => 'Voice worker timeout',
         ]);
     }
 }

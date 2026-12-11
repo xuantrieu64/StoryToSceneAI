@@ -1,11 +1,18 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { isApiError } from '@/lib/api'
 import { publishAiChatQuota } from '@/lib/ai-quota-store'
 import { characterService, type ApiProjectAsset, type ImageQuotaSummary } from '@/services/characterService'
-import { mapApiStoryboardToFrontend, storyboardService, type VoiceWorkspaceData } from '@/services/storyboardService'
+import {
+  mapApiStoryboardToFrontend,
+  storyboardService,
+  type ApiAiJob,
+  type ApiAiJobStatus,
+  type VoiceQuotaSummary,
+  type VoiceWorkspaceData,
+} from '@/services/storyboardService'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import { saveCharacters } from '@/features/characters/lib/character-storage'
 import { generationTierLabel, loadSelectedTier, saveSelectedTier } from '@/features/characters/lib/generation-usage'
@@ -44,8 +51,9 @@ import { StoryboardToolRail } from './StoryboardToolRail'
 /** Thanh công cụ dọc (60px + viền) và thanh kéo (1px) – phần chiều rộng không thuộc 2 cột. */
 const RESERVED_WIDTH = 62
 
-/** Thời gian giả lập cho các bước chưa nối API (frames/voice/video). */
+/** Thời gian giả lập cho các bước chưa nối API (video). */
 const REPLY_MS = 700
+const POLL_INTERVAL_MS = 2500
 
 type StoryboardWorkspaceProps = {
   projectId: string
@@ -75,12 +83,29 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const [characterAssets, setCharacterAssets] = useState<ApiProjectAsset[]>([])
   const [charactersLoading, setCharactersLoading] = useState(true)
   const [generatingFrames, setGeneratingFrames] = useState(false)
+  const [framesProgress, setFramesProgress] = useState<number | null>(null)
   const [voiceWorkspace, setVoiceWorkspace] = useState<VoiceWorkspaceData | null>(null)
   const [generatingVoices, setGeneratingVoices] = useState(false)
   const [generatingVoiceShots, setGeneratingVoiceShots] = useState<number[]>([])
+  const [voicesProgress, setVoicesProgress] = useState<number | null>(null)
+  const [activeVoiceJobId, setActiveVoiceJobId] = useState<string | null>(null)
+  const unmountedRef = useRef(false)
+  const pollTimersRef = useRef<Set<number>>(new Set())
   const { containerRef: splitRef, width: chatWidth, resizing: chatResizing, handleProps: splitHandleProps } = useChatSplit(RESERVED_WIDTH)
   /** Tăng sau mỗi lần lưu để đọc lại bảng phân cảnh từ bộ nhớ. */
   const [, setVersion] = useState(0)
+
+  useEffect(() => {
+    unmountedRef.current = false
+    const timers = pollTimersRef.current
+    return () => {
+      unmountedRef.current = true
+      for (const timer of timers) {
+        window.clearTimeout(timer)
+      }
+      timers.clear()
+    }
+  }, [projectId])
 
   useEffect(() => {
     let cancelled = false
@@ -187,6 +212,40 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     onStoryboardsChange()
   }
 
+  function waitPollInterval(ms = POLL_INTERVAL_MS): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        pollTimersRef.current.delete(timer)
+        resolve()
+      }, ms)
+      pollTimersRef.current.add(timer)
+    })
+  }
+
+  async function pollAiJob<TQuota>(
+    jobId: string,
+    initialStatus: ApiAiJobStatus,
+    onTick: (job: ApiAiJob<TQuota>) => void,
+  ): Promise<ApiAiJob<TQuota>> {
+    if (initialStatus === 'QUEUED' || initialStatus === 'RUNNING') {
+      await waitPollInterval(POLL_INTERVAL_MS)
+    }
+
+    while (!unmountedRef.current) {
+      const job = await storyboardService.getAiJob<TQuota>(projectId, jobId)
+      if (unmountedRef.current) {
+        throw new Error('POLL_CANCELLED')
+      }
+      onTick(job)
+      if (job.status === 'COMPLETED' || job.status === 'FAILED') {
+        return job
+      }
+      await waitPollInterval(POLL_INTERVAL_MS)
+    }
+
+    throw new Error('POLL_CANCELLED')
+  }
+
   /* ------------------------------ Lập bảng phân cảnh ------------------------------ */
 
   async function runGeneration(script: Script) {
@@ -291,6 +350,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
     const label = generationTierLabel(tier).toLocaleLowerCase('vi')
     setGeneratingFrames(true)
+    setFramesProgress(0)
     say(
       shotNumbers.length === 1
         ? `Đang tạo khung hình ${label} bằng Cloudflare AI cho cú máy ${shotNumbers[0]}…`
@@ -298,24 +358,52 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     )
 
     try {
-      const res = await storyboardService.generateFrames(projectId, script.id, shotNumbers, tier)
-      const updatedBoard = mapApiStoryboardToFrontend(res.storyboard, board.aspectRatio, board)
-      saveStoryboard(projectId, updatedBoard)
-      setImageQuota(res.quota)
-      persistChange()
-      const createdCount = res.variants.length
-      const skippedNote =
-        res.skipped_due_to_quota > 0
-          ? ` (${res.skipped_due_to_quota} cú máy bỏ qua do hết lượt hôm nay)`
-          : ''
-      say(`Đã tạo xong ${createdCount} khung hình cho ${scriptHeading(script)} và lưu lên Cloudinary.${skippedNote}`)
+      const dispatched = await storyboardService.generateFrames(projectId, script.id, shotNumbers, tier)
+      setFramesProgress(dispatched.progress)
+
+      const finalJob = await pollAiJob<ImageQuotaSummary>(dispatched.job_id, dispatched.status, (job) => {
+        setFramesProgress(job.progress)
+        if (job.storyboard) {
+          const latestBoard = loadStoryboards(projectId)[script.id] ?? board
+          const updatedBoard = mapApiStoryboardToFrontend(job.storyboard, latestBoard.aspectRatio, latestBoard)
+          saveStoryboard(projectId, updatedBoard)
+          persistChange()
+        }
+        if (job.quota) {
+          setImageQuota(job.quota)
+        }
+      })
+
+      if (finalJob.status === 'FAILED') {
+        const msg = finalJob.error_message || 'Không thể tạo khung hình bằng Cloudflare AI.'
+        say(msg, 'error')
+        toast.error(msg)
+        return
+      }
+
+      const createdCount = finalJob.result_json?.generated_count ?? 0
+      const skippedDueToQuota = finalJob.result_json?.skipped_due_to_quota ?? 0
+      const failedCount = finalJob.result_json?.failed_shots?.length ?? 0
+      const notes: string[] = []
+      if (skippedDueToQuota > 0) {
+        notes.push(`${skippedDueToQuota} cú máy bỏ qua do hết lượt hôm nay`)
+      }
+      if (failedCount > 0) {
+        notes.push(`${failedCount} cú máy lỗi`)
+      }
+      const noteText = notes.length > 0 ? ` (${notes.join(', ')})` : ''
+      say(`Đã tạo xong ${createdCount} khung hình cho ${scriptHeading(script)} và lưu lên Cloudinary.${noteText}`)
       toast.success(`Đã tạo ${createdCount} khung hình`)
     } catch (error) {
+      if (error instanceof Error && error.message === 'POLL_CANCELLED') {
+        return
+      }
       const msg = isApiError(error) ? error.message : 'Không thể tạo khung hình bằng Cloudflare AI.'
       say(msg, 'error')
       toast.error(msg)
     } finally {
       setGeneratingFrames(false)
+      setFramesProgress(null)
     }
   }
 
@@ -357,7 +445,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       return
     }
     if (generatingVoices) {
-      toast.info('Đang lồng tiếng bằng ElevenLabs…')
+      toast.info('Đang lồng tiếng bằng Resona…')
       return
     }
 
@@ -369,33 +457,72 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
     setGeneratingVoices(true)
     setGeneratingVoiceShots(shotNumbers)
+    setVoicesProgress(0)
     const totalChars = lines.reduce((sum, line) => sum + line.chars, 0)
     say(
       shotNumbers.length === 1
-        ? `Đang tạo giọng đọc ElevenLabs cho cú máy ${shotNumbers[0]} (${totalChars.toLocaleString('vi-VN')} ký tự)…`
-        : `Đang lồng tiếng ${lines.length} câu (${totalChars.toLocaleString('vi-VN')} ký tự) bằng ElevenLabs cho ${scriptHeading(script)}…`,
+        ? `Đang tạo giọng đọc Resona cho cú máy ${shotNumbers[0]} (${totalChars.toLocaleString('vi-VN')} ký tự)…`
+        : `Đang lồng tiếng ${lines.length} câu (${totalChars.toLocaleString('vi-VN')} ký tự) bằng Resona cho ${scriptHeading(script)}…`,
     )
 
     try {
-      const res = await storyboardService.generateVoices(projectId, script.id, shotNumbers)
-      const updatedBoard = mapApiStoryboardToFrontend(res.storyboard, board.aspectRatio, board)
-      saveStoryboard(projectId, updatedBoard)
-      setVoiceWorkspace((prev) => (prev ? { ...prev, quota: res.quota } : prev))
-      persistChange()
-      const createdCount = res.audios.length
-      const skippedNote =
-        res.skipped_due_to_quota > 0
-          ? ` (${res.skipped_due_to_quota} câu bỏ qua do không đủ ký tự trong chu kỳ)`
-          : ''
-      say(`Đã tạo xong ${createdCount} đoạn giọng đọc cho ${scriptHeading(script)} và lưu lên Cloudinary.${skippedNote}`)
+      const dispatched = await storyboardService.generateVoices(projectId, script.id, shotNumbers)
+      setVoicesProgress(dispatched.progress)
+      setActiveVoiceJobId(dispatched.job_id)
+
+      const finalJob = await pollAiJob<VoiceQuotaSummary>(dispatched.job_id, dispatched.status, (job) => {
+        setVoicesProgress(job.progress)
+        if (job.storyboard) {
+          const latestBoard = loadStoryboards(projectId)[script.id] ?? board
+          const updatedBoard = mapApiStoryboardToFrontend(job.storyboard, latestBoard.aspectRatio, latestBoard)
+          saveStoryboard(projectId, updatedBoard)
+          persistChange()
+        }
+        if (job.quota) {
+          setVoiceWorkspace((prev) => (prev ? { ...prev, quota: job.quota! } : prev))
+        }
+      })
+
+      if (finalJob.status === 'FAILED') {
+        const msg = finalJob.error_message || 'Không thể tạo giọng đọc bằng Resona.'
+        say(msg, 'error')
+        toast.error(msg)
+        return
+      }
+
+      const createdCount = finalJob.result_json?.generated_count ?? 0
+      const skippedDueToQuota = finalJob.result_json?.skipped_due_to_quota ?? 0
+      const skippedUpToDate = finalJob.result_json?.skipped_up_to_date ?? 0
+      const failedCount = finalJob.result_json?.failed_shots?.length ?? 0
+
+      if (createdCount === 0 && skippedUpToDate > 0 && failedCount === 0 && skippedDueToQuota === 0) {
+        say('Tất cả câu thoại đã có giọng đọc mới nhất.')
+        toast.info('Tất cả câu thoại đã có giọng đọc mới nhất')
+        return
+      }
+
+      const notes: string[] = []
+      if (skippedDueToQuota > 0) {
+        notes.push(`${skippedDueToQuota} câu bỏ qua do không đủ ký tự trong chu kỳ`)
+      }
+      if (failedCount > 0) {
+        notes.push(`${failedCount} câu lỗi`)
+      }
+      const noteText = notes.length > 0 ? ` (${notes.join(', ')})` : ''
+      say(`Đã tạo xong ${createdCount} đoạn giọng đọc cho ${scriptHeading(script)} và lưu lên Cloudinary.${noteText}`)
       toast.success(`Đã tạo ${createdCount} đoạn giọng đọc`)
     } catch (error) {
-      const msg = isApiError(error) ? error.message : 'Không thể tạo giọng đọc bằng ElevenLabs.'
+      if (error instanceof Error && error.message === 'POLL_CANCELLED') {
+        return
+      }
+      const msg = isApiError(error) ? error.message : 'Không thể tạo giọng đọc bằng Resona.'
       say(msg, 'error')
       toast.error(msg)
     } finally {
       setGeneratingVoices(false)
       setGeneratingVoiceShots([])
+      setVoicesProgress(null)
+      setActiveVoiceJobId(null)
     }
   }
 
@@ -675,6 +802,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
             characterAssets,
             charactersLoading,
             generating: generatingFrames,
+            progress: framesProgress,
             onTierChange: (next) => {
               setTier(next)
               saveSelectedTier(next)
@@ -704,6 +832,8 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
             workspace: voiceWorkspace,
             generating: generatingVoices,
             generatingShotNumbers: generatingVoiceShots,
+            progress: voicesProgress,
+            activeJobId: activeVoiceJobId,
             onRead: (lines) => void readVoices(episode, lines),
             onSaveLineText: saveLineText,
             onUpdateSetting: updateVoiceSetting,

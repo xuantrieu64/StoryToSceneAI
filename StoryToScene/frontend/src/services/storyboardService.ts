@@ -87,7 +87,8 @@ export type VoiceWorkspaceData = {
     voice_speed: 'slow' | 'normal' | 'fast'
   }>
   quota: VoiceQuotaSummary
-  elevenlabs_configured: boolean
+  resona_configured?: boolean
+  elevenlabs_configured?: boolean
 }
 
 export type ApiShot = {
@@ -144,6 +145,37 @@ export type ApiDirectorMessage = {
   message_text: string
   structured_data_json: Record<string, unknown> | null
   created_at: string | null
+}
+
+export type ApiAiJobStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+
+export type ApiAiJobDispatchResponse = {
+  job_id: string
+  id: string
+  job_type: 'generate_frames' | 'generate_voices' | string
+  status: ApiAiJobStatus
+  progress: number
+}
+
+export type ApiAiJobResult = {
+  generated_count?: number
+  variant_ids?: number[]
+  audio_ids?: number[]
+  failed_shots?: Array<{ shot_number: number; error: string }>
+  skipped_due_to_quota?: number
+  skipped_up_to_date?: number
+  tier?: string
+}
+
+export type ApiAiJob<TQuota = ImageQuotaSummary | VoiceQuotaSummary | null> = {
+  id: string
+  job_type: 'generate_frames' | 'generate_voices' | string
+  status: ApiAiJobStatus
+  progress: number
+  result_json: ApiAiJobResult | null
+  error_message: string | null
+  storyboard: ApiStoryboard | null
+  quota: TQuota
 }
 
 export type StoryboardWorkspaceResponse = {
@@ -232,6 +264,7 @@ export function mapApiStoryboardToFrontend(
                 sourceTextHash: apiShot.active_audio.source_text_hash,
                 charCount: apiShot.active_audio.char_count,
                 durationSeconds: apiShot.active_audio.audio_duration_seconds,
+                aiJobId: apiShot.active_audio.ai_job_id,
                 startedAt: 0,
                 durationMs: 0,
                 key: apiShot.active_audio.source_text_hash,
@@ -342,24 +375,23 @@ export const storyboardService = {
     episodeId: string | number,
     shotNumbers: number[],
     tier: GenerationTierId,
-  ): Promise<{
-    storyboard: ApiStoryboard
-    variants: ApiShotImageVariant[]
-    quota: ImageQuotaSummary
-    skipped_due_to_quota: number
-  }> {
+  ): Promise<ApiAiJobDispatchResponse> {
     const { data } = await api.post<{
       message: string
-      data: {
-        storyboard: ApiStoryboard
-        variants: ApiShotImageVariant[]
-        quota: ImageQuotaSummary
-        skipped_due_to_quota: number
-      }
+      data: ApiAiJobDispatchResponse
     }>(
       `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/frames/generate`,
       { shot_numbers: shotNumbers, tier },
-      { timeout: 180_000 },
+    )
+    return data.data
+  },
+
+  async getAiJob<TQuota = ImageQuotaSummary | VoiceQuotaSummary | null>(
+    projectId: string | number,
+    jobId: string,
+  ): Promise<ApiAiJob<TQuota>> {
+    const { data } = await api.get<{ data: ApiAiJob<TQuota> }>(
+      `/projects/${encodeURIComponent(String(projectId))}/ai-jobs/${encodeURIComponent(jobId)}`,
     )
     return data.data
   },
@@ -392,24 +424,13 @@ export const storyboardService = {
     projectId: string | number,
     episodeId: string | number,
     shotNumbers: number[] = [],
-  ): Promise<{
-    storyboard: ApiStoryboard
-    audios: ApiShotAudio[]
-    quota: VoiceQuotaSummary
-    skipped_due_to_quota: number
-  }> {
+  ): Promise<ApiAiJobDispatchResponse> {
     const { data } = await api.post<{
       message: string
-      data: {
-        storyboard: ApiStoryboard
-        audios: ApiShotAudio[]
-        quota: VoiceQuotaSummary
-        skipped_due_to_quota: number
-      }
+      data: ApiAiJobDispatchResponse
     }>(
       `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/voice/generate`,
       { shot_numbers: shotNumbers },
-      { timeout: 180_000 },
     )
     return data.data
   },
