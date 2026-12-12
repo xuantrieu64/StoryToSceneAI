@@ -1,14 +1,16 @@
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { AdminPost } from '../api/admin-api'
 
 /** Nhãn trạng thái: Đã xuất bản / Hẹn giờ (xuất bản nhưng chưa tới giờ đăng) / Bản nháp. */
 export function PostStatusBadge({ post }: { post: Pick<AdminPost, 'status' | 'is_live'> }) {
+  const s = useT().admin.status
   const [label, tone] =
     post.status === 'draft'
-      ? ['Bản nháp', 'bg-slate-100 text-slate-600']
+      ? [s.draft, 'bg-slate-100 text-slate-600']
       : post.is_live
-        ? ['Đã xuất bản', 'bg-jade-50 text-jade-700 ring-1 ring-jade-100']
-        : ['Hẹn giờ', 'bg-amber-50 text-amber-700 ring-1 ring-amber-100']
+        ? [s.published, 'bg-jade-50 text-jade-700 ring-1 ring-jade-100']
+        : [s.scheduled, 'bg-amber-50 text-amber-700 ring-1 ring-amber-100']
 
   return <span className={cn('inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-xs leading-5 font-semibold whitespace-nowrap', tone)}>{label}</span>
 }

@@ -5,6 +5,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { LogoMark } from '@/features/home/components/shared/Logo'
 import { adminKeys, login } from '@/features/admin/api/admin-api'
 import { apiErrorMessage, setAuthToken } from '@/lib/api'
+import { useT } from '@/i18n'
 
 /** Chỉ cho chuyển hướng về đường dẫn nội bộ trong khu quản trị (chống open redirect). */
 function safeNext(value: string | null): string {
@@ -13,6 +14,8 @@ function safeNext(value: string | null): string {
 
 /** Đăng nhập quản trị – /admin/login */
 function AdminLogin() {
+  const t = useT()
+  const l = t.admin.login
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
@@ -30,13 +33,13 @@ function AdminLogin() {
       const user = await login(email.trim(), password)
       if (!user.is_admin) {
         setAuthToken(null)
-        setError('Tài khoản này không có quyền quản trị.')
+        setError(l.notAdmin)
         return
       }
       queryClient.setQueryData(adminKeys.me, user)
       navigate(safeNext(searchParams.get('next')), { replace: true })
     } catch (err) {
-      setError(apiErrorMessage(err, 'Đăng nhập không thành công.'))
+      setError(apiErrorMessage(err, l.failed))
     } finally {
       setSubmitting(false)
     }
@@ -48,7 +51,7 @@ function AdminLogin() {
   return (
     <div className="grid min-h-svh place-items-center bg-gradient-to-b from-jade-50 to-white px-4 py-10 font-sans">
       <meta name="robots" content="noindex, nofollow" />
-      <title>Đăng nhập quản trị | StoryToScene</title>
+      <title>{l.docTitle}</title>
       <div className="w-full max-w-sm">
         <Link to="/" className="mx-auto flex w-fit items-center gap-2.5">
           <LogoMark className="h-10" />
@@ -58,8 +61,8 @@ function AdminLogin() {
           <span className="grid size-11 place-items-center rounded-xl bg-jade-50 text-jade-600">
             <LockKeyhole aria-hidden="true" className="size-5" />
           </span>
-          <h1 className="mt-4 text-xl leading-7 font-bold text-slate-900">Đăng nhập quản trị</h1>
-          <p className="mt-1 text-sm leading-5 text-slate-500">Khu vực quản lý bài viết Blog.</p>
+          <h1 className="mt-4 text-xl leading-7 font-bold text-slate-900">{l.title}</h1>
+          <p className="mt-1 text-sm leading-5 text-slate-500">{l.description}</p>
 
           <label htmlFor="admin-email" className="mt-6 block text-sm leading-5 font-medium text-slate-700">
             Email
@@ -67,7 +70,7 @@ function AdminLogin() {
           <input id="admin-email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} className={`mt-1.5 ${input}`} />
 
           <label htmlFor="admin-password" className="mt-4 block text-sm leading-5 font-medium text-slate-700">
-            Mật khẩu
+            {l.password}
           </label>
           <div className="relative mt-1.5">
             <input
@@ -82,7 +85,7 @@ function AdminLogin() {
             <button
               type="button"
               onClick={() => setShowPassword((v) => !v)}
-              aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              aria-label={showPassword ? t.auth.form.hidePassword : t.auth.form.showPassword}
               className="absolute inset-y-0 right-0 grid w-11 place-items-center text-slate-400 hover:text-slate-700"
             >
               {showPassword ? <EyeOff aria-hidden="true" className="size-4" /> : <Eye aria-hidden="true" className="size-4" />}
@@ -101,7 +104,7 @@ function AdminLogin() {
             className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-jade-600 text-[15px] font-semibold text-white transition-colors hover:bg-jade-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting && <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />}
-            Đăng nhập
+            {l.submit}
           </button>
         </form>
       </div>
