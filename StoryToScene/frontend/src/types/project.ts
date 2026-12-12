@@ -1,3 +1,5 @@
+import type { AiChatQuota } from '@/types/auth'
+
 export type ProjectType = 'Novel' | 'Script'
 export type AspectRatio = '16:9' | '9:16'
 export type ProjectLanguage = 'vi' | 'en'
@@ -114,6 +116,12 @@ export type ProjectEnvelope = {
   message?: string
   data: Project
   quota?: ProjectQuota | null
+}
+
+export type SuggestContextResponse = {
+  message?: string
+  data: ProjectContext
+  quota?: AiChatQuota | null
 }
 
 // Visual Style

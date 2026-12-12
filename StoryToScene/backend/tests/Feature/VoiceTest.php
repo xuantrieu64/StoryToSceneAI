@@ -246,9 +246,11 @@ class VoiceTest extends TestCase
         ]);
 
         $audio = ShotAudio::where('shot_id', $data['shot']->id)->firstOrFail();
+        $expectedSyncedDuration = min(60.0, max(5.0, (float) ceil((float) $audio->audio_duration_seconds + 0.4)));
         $this->assertDatabaseHas('shots', [
             'id' => $data['shot']->id,
             'active_audio_id' => $audio->id,
+            'duration_seconds' => $expectedSyncedDuration,
         ]);
         $this->assertDatabaseHas('user_quotas', [
             'user_id' => $data['user']->id,

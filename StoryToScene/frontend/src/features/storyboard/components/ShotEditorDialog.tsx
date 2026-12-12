@@ -53,6 +53,7 @@ export function ShotEditorDialog({ open, shot, sceneTitle, heading, onClose, onS
       movement: draft.movement,
       duration,
       description: draft.description.trim(),
+      motionPrompt: draft.motionPrompt.trim(),
       characters: [...new Set(splitNames(draft.characters))],
       character: draft.dialogue.trim() ? draft.character.trim() || 'Nhân vật' : '',
       dialogue: draft.dialogue.trim(),
@@ -139,6 +140,14 @@ export function ShotEditorDialog({ open, shot, sceneTitle, heading, onClose, onS
         <Field error={draft.description.trim() ? undefined : 'Cần mô tả hình ảnh của cú máy.'} label="Mô tả hành động, bối cảnh, hình ảnh">
           <textarea className={textareaClass} onChange={(event) => set('description', event.target.value)} value={draft.description} />
         </Field>
+        <Field label="Mô tả chuyển động Video (tiếng Anh · dùng cho Bước 8 I2V)">
+          <textarea
+            className={textareaClass}
+            onChange={(event) => set('motionPrompt', event.target.value)}
+            placeholder="vd. The woman slowly turns her head toward the rain-streaked window. Camera: Slow cinematic dolly in."
+            value={draft.motionPrompt}
+          />
+        </Field>
         <div className="grid grid-cols-[180px_1fr] gap-3.5 max-[560px]:grid-cols-1">
           <Field label="Người nói">
             <input className={scriptInputClass} onChange={(event) => set('character', event.target.value)} placeholder="vd. Linh" value={draft.character} />
@@ -163,6 +172,7 @@ type Draft = {
   movement: CameraMove
   duration: string
   description: string
+  motionPrompt: string
   characters: string
   character: string
   dialogue: string
@@ -180,6 +190,7 @@ function toDraft(shot: Shot | null): Draft {
     movement: shot?.movement ?? 'Đứng yên',
     duration: String(shot?.duration ?? 3),
     description: shot?.description ?? '',
+    motionPrompt: shot?.motionPrompt ?? '',
     characters: shot?.characters.join(', ') ?? '',
     character: shot?.character ?? '',
     dialogue: shot?.dialogue ?? '',

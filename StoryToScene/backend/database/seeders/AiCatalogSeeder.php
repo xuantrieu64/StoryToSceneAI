@@ -50,5 +50,24 @@ class AiCatalogSeeder extends Seeder
                 'is_active' => true,
             ]
         );
+
+        $heygen = AiProvider::updateOrCreate(
+            ['provider_name' => 'heygen'],
+            ['is_active' => true]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $heygen->id,
+                'model_code' => 'heygen-v2',
+            ],
+            [
+                'display_name' => 'HeyGen Image-to-Video v2',
+                'model_type' => 'video',
+                'tier' => 'standard',
+                'credits_per_unit' => 10,
+                'is_active' => true,
+            ]
+        );
     }
 }

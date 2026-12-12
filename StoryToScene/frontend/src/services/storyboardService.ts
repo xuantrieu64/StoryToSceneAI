@@ -1,5 +1,6 @@
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import type { ImageQuotaSummary } from '@/services/characterService'
+import type { CreditWallet } from '@/types/auth'
 import { api } from '@/lib/api'
 import {
   CAMERA_MOVES,
@@ -91,6 +92,20 @@ export type VoiceWorkspaceData = {
   elevenlabs_configured?: boolean
 }
 
+export type ApiShotVideoVariant = {
+  id: string
+  shot_id: string
+  source_image_variant_id: string | null
+  video_url: string
+  cloudinary_public_id: string
+  motion_prompt_used: string | null
+  duration_seconds: number
+  credits_consumed: number
+  clip_key: string | null
+  ai_job_id: string | null
+  created_at: string | null
+}
+
 export type ApiShot = {
   id: string
   storyboard_id: string
@@ -99,6 +114,7 @@ export type ApiShot = {
   order_index: number
   description: string
   visual_prompt: string | null
+  motion_prompt?: string | null
   shot_size: string | null
   camera_movement: string | null
   dialogue_kind: 'dialogue' | 'narration' | null
@@ -112,6 +128,7 @@ export type ApiShot = {
   active_video_variant_id: string | null
   active_audio_id: string | null
   active_image_variant?: ApiShotImageVariant | null
+  active_video_variant?: ApiShotVideoVariant | null
   active_audio?: ApiShotAudio | null
   scene?: ApiShotScene
   assets?: ApiShotAsset[]
@@ -152,9 +169,25 @@ export type ApiAiJobStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED'
 export type ApiAiJobDispatchResponse = {
   job_id: string
   id: string
-  job_type: 'generate_frames' | 'generate_voices' | string
+  job_type: 'generate_frames' | 'generate_voices' | 'generate_videos' | string
   status: ApiAiJobStatus
   progress: number
+}
+
+export type ApiVideoDispatchResponse = {
+  job_id: string | null
+  id: string | null
+  job_type: 'generate_videos'
+  status: ApiAiJobStatus
+  progress: number
+  already_up_to_date: boolean
+  allowed_shots: number
+  skipped_due_to_credits: number
+  skipped_missing_frame: number[]
+  skipped_up_to_date: number[]
+  reserved_credits: number
+  warnings: string[]
+  wallet?: CreditWallet | null
 }
 
 export type ApiAiJobResult = {
@@ -163,19 +196,23 @@ export type ApiAiJobResult = {
   audio_ids?: number[]
   failed_shots?: Array<{ shot_number: number; error: string }>
   skipped_due_to_quota?: number
+  skipped_due_to_credits?: number
   skipped_up_to_date?: number
+  credits_committed?: number
+  credits_refunded?: number
   tier?: string
 }
 
 export type ApiAiJob<TQuota = ImageQuotaSummary | VoiceQuotaSummary | null> = {
   id: string
-  job_type: 'generate_frames' | 'generate_voices' | string
+  job_type: 'generate_frames' | 'generate_voices' | 'generate_videos' | string
   status: ApiAiJobStatus
   progress: number
   result_json: ApiAiJobResult | null
   error_message: string | null
   storyboard: ApiStoryboard | null
   quota: TQuota
+  wallet?: CreditWallet | null
 }
 
 export type StoryboardWorkspaceResponse = {
@@ -237,6 +274,7 @@ export function mapApiStoryboardToFrontend(
       size,
       movement,
       description: apiShot.description,
+      ...(apiShot.motion_prompt ? { motionPrompt: apiShot.motion_prompt } : {}),
       characters,
       ...(apiShot.speaker_name ? { character: apiShot.speaker_name } : {}),
       ...(apiShot.dialogue_kind === 'narration' && apiShot.dialogue_text
@@ -273,7 +311,29 @@ export function mapApiStoryboardToFrontend(
             },
           }
         : {}),
-      ...(prev?.clip ? { clip: prev.clip } : {}),
+      ...(apiShot.active_video_variant?.video_url
+        ? {
+            clip: {
+              id: apiShot.active_video_variant.id,
+              videoUrl: apiShot.active_video_variant.video_url,
+              sourceImageVariantId: apiShot.active_video_variant.source_image_variant_id,
+              motionPromptUsed: apiShot.active_video_variant.motion_prompt_used,
+              durationSeconds: apiShot.active_video_variant.duration_seconds,
+              creditsConsumed: apiShot.active_video_variant.credits_consumed,
+              clipKey: apiShot.active_video_variant.clip_key,
+              aiJobId: apiShot.active_video_variant.ai_job_id,
+              startedAt: 0,
+              durationMs: 0,
+              seed: 0,
+              resolution: '720p',
+              key: apiShot.active_video_variant.clip_key ?? apiShot.active_video_variant.id,
+              model: 'heygen-v2',
+              length: Math.max(5, Math.round(apiShot.active_video_variant.duration_seconds)),
+            },
+          }
+        : prev?.clip
+          ? { clip: prev.clip }
+          : {}),
       ...(prev?.transition ? { transition: prev.transition } : {}),
     }
 
@@ -298,6 +358,7 @@ export function mapShotPatchToApiPayload(patch: ShotPatch): Record<string, unkno
   const payload: Record<string, unknown> = {}
 
   if (patch.description !== undefined) payload.description = patch.description
+  if (patch.motionPrompt !== undefined) payload.motion_prompt = patch.motionPrompt.trim() || null
   if (patch.size !== undefined) payload.shot_size = patch.size
   if (patch.movement !== undefined) payload.camera_movement = patch.movement
   if (patch.duration !== undefined) payload.duration_seconds = patch.duration
@@ -433,5 +494,20 @@ export const storyboardService = {
       { shot_numbers: shotNumbers },
     )
     return data.data
+  },
+
+  async generateVideos(
+    projectId: string | number,
+    episodeId: string | number,
+    shotNumbers: number[] = [],
+  ): Promise<{ message: string; data: ApiVideoDispatchResponse }> {
+    const { data } = await api.post<{
+      message: string
+      data: ApiVideoDispatchResponse
+    }>(
+      `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/video/generate`,
+      { shot_numbers: shotNumbers },
+    )
+    return data
   },
 }

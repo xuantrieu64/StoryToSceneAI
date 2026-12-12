@@ -135,7 +135,7 @@ class StoryAnalysisService
                 'hook_level' => $hook['level'],
                 'hook_note' => $hook['note'],
                 'pacing' => $pacing,
-                'estimated_seconds' => max(5, (int) round($wordCount / 2.5)),
+                'estimated_seconds' => max(8, min(15, (int) round($wordCount / 10))),
                 'tags_json' => $tags,
             ];
         }

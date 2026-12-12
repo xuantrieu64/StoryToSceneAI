@@ -17,6 +17,7 @@ class ShotResource extends JsonResource
             'order_index' => (float) $this->order_index,
             'description' => $this->description,
             'visual_prompt' => $this->visual_prompt,
+            'motion_prompt' => $this->motion_prompt,
             'shot_size' => $this->shot_size,
             'camera_movement' => $this->camera_movement,
             'dialogue_kind' => $this->dialogue_kind,
@@ -30,6 +31,10 @@ class ShotResource extends JsonResource
             'active_video_variant_id' => $this->active_video_variant_id !== null ? (string) $this->active_video_variant_id : null,
             'active_audio_id' => $this->active_audio_id !== null ? (string) $this->active_audio_id : null,
             'active_image_variant' => new ShotImageVariantResource($this->whenLoaded('activeImageVariant')),
+            'active_video_variant' => $this->whenLoaded(
+                'activeVideoVariant',
+                fn () => $this->activeVideoVariant ? new ShotVideoVariantResource($this->activeVideoVariant) : null,
+            ),
             'active_audio' => $this->whenLoaded(
                 'activeAudio',
                 fn () => $this->activeAudio ? new ShotAudioResource($this->activeAudio) : null,

@@ -16,11 +16,12 @@ class CloudflareImageService
     }
 
     /**
-     * Gọi Cloudflare Workers AI để tạo ảnh nhân vật (hỗ trợ cả response JSON base64 và raw image binary).
+     * Gọi Cloudflare Workers AI để tạo ảnh nhân vật hoặc khung hình (hỗ trợ JSON base64 và raw image binary).
      *
+     * @param  array{aspect_ratio?: string, negative_prompt?: string|null, reference_image_urls?: array<int, string>}  $options
      * @return array{base64: string, mime_type: string}
      */
-    public function generateImage(string $prompt, string $tier = 'standard'): array
+    public function generateImage(string $prompt, string $tier = 'standard', array $options = []): array
     {
         $accountId = trim((string) config('services.cloudflare.account_id'));
         $apiToken = trim((string) config('services.cloudflare.api_token'));
@@ -33,14 +34,32 @@ class CloudflareImageService
         $url = "https://api.cloudflare.com/client/v4/accounts/{$accountId}/ai/run/{$model}";
 
         $qualityHint = $tier === 'premium'
-            ? 'high-detail cinematic character portrait, sharp focus, studio lighting, 8k'
-            : 'clean character concept art portrait, clear facial features, balanced lighting';
+            ? 'high-detail cinematic keyframe still, sharp focus, balanced studio lighting, crisp textures'
+            : 'clean cinematic concept keyframe still, clear facial features, balanced lighting';
 
-        $fullPrompt = "{$prompt} Style: {$qualityHint}.";
+        $fullPrompt = str_contains(strtolower($prompt), 'style:')
+            ? $prompt
+            : "{$prompt} Style: {$qualityHint}.";
 
         $payload = ['prompt' => $fullPrompt];
         if (str_contains(strtolower($model), 'flux')) {
             $payload['steps'] = $tier === 'premium' ? 8 : 4;
+        }
+
+        $negativePrompt = trim((string) ($options['negative_prompt'] ?? ''));
+        if ($negativePrompt !== '' && !str_contains(strtolower($model), 'flux-1-schnell')) {
+            $payload['negative_prompt'] = $negativePrompt;
+        }
+
+        $aspectRatio = (string) ($options['aspect_ratio'] ?? '');
+        if ($aspectRatio !== '' && !str_contains(strtolower($model), 'flux-1-schnell')) {
+            [$width, $height] = match ($aspectRatio) {
+                '9:16' => [768, 1344],
+                '1:1' => [1024, 1024],
+                default => [1344, 768],
+            };
+            $payload['width'] = $width;
+            $payload['height'] = $height;
         }
 
         $response = Http::timeout(90)

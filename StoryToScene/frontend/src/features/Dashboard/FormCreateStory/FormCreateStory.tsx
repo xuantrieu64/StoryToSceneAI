@@ -1,8 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Loader2, Sparkles } from 'lucide-react'
+import { toast } from 'sonner'
 import { isApiError } from '@/lib/api'
+import { publishAiChatQuota } from '@/lib/ai-quota-store'
 import { projectService } from '@/services/projectService'
-import type { StorytellingStyle, VisualStyle } from '@/types/project'
+import type { ProjectContext, StorytellingStyle, VisualStyle } from '@/types/project'
 import { settingFields } from '../data/project-setting-fields'
+import { toDashboardSetting } from '../lib/project-api'
 import type {
   AiLanguage,
   AspectRatio,
@@ -28,11 +32,14 @@ type CatalogOption<Id extends string | number> = {
 
 type FormCreateStoryProps = {
   isOpen: boolean
+  /** ID dự án đang chỉnh sửa (dùng cho tính năng AI đề xuất bối cảnh từ truyện). */
+  projectId?: string
   /** 'create' = tạo dự án mới; 'edit' = chỉnh sửa dự án có sẵn (cần `initialValues`). */
   mode?: ProjectFormMode
   /** Dữ liệu đã lưu để điền sẵn vào form (chế độ chỉnh sửa). */
   initialValues?: CreateProjectInput
   onClose: () => void
+  onContextSuggested?: (projectId: string, context: ProjectContext) => void
   onSubmit: (input: CreateProjectInput) => void | Promise<void>
 }
 
@@ -43,9 +50,26 @@ type TabName = 'style' | 'storytelling' | 'context'
  * nên mỗi lần mở lại form đều bắt đầu từ dữ liệu trống (tạo mới) hoặc
  * từ dữ liệu đã lưu (chỉnh sửa) – thay đổi chưa lưu sẽ bị bỏ khi đóng.
  */
-export function FormCreateStory({ isOpen, mode = 'create', initialValues, onClose, onSubmit }: FormCreateStoryProps) {
+export function FormCreateStory({
+  isOpen,
+  projectId,
+  mode = 'create',
+  initialValues,
+  onClose,
+  onContextSuggested,
+  onSubmit,
+}: FormCreateStoryProps) {
   if (!isOpen) return null
-  return <CreateStoryDialog initialValues={initialValues} mode={mode} onClose={onClose} onSubmit={onSubmit} />
+  return (
+    <CreateStoryDialog
+      initialValues={initialValues}
+      mode={mode}
+      onClose={onClose}
+      onContextSuggested={onContextSuggested}
+      onSubmit={onSubmit}
+      projectId={projectId}
+    />
+  )
 }
 
 /** Bỏ khoảng trắng; trả về null nếu rỗng. */
@@ -90,7 +114,9 @@ function CreateStoryDialog({
   initialValues,
   mode,
   onClose,
+  onContextSuggested,
   onSubmit,
+  projectId,
 }: Omit<FormCreateStoryProps, 'isOpen' | 'mode'> & { mode: ProjectFormMode }) {
   const isEdit = mode === 'edit'
   const [projectName, setProjectName] = useState(initialValues?.name ?? '')
@@ -110,6 +136,8 @@ function CreateStoryDialog({
   const [isCatalogLoading, setIsCatalogLoading] = useState(true)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const [isSuggestingContext, setIsSuggestingContext] = useState(false)
+  const [suggestContextError, setSuggestContextError] = useState<string | null>(null)
   const [summary, setSummary] = useState(initialValues?.summary ?? '')
 
   useEffect(() => {
@@ -340,8 +368,38 @@ function CreateStoryDialog({
 
               {activeTab === 'context' ? (
                 <ContextPanel
-                  values={setting}
+                  canSuggest={isEdit && Boolean(projectId)}
+                  isSuggesting={isSuggestingContext}
                   onChange={(key, value) => setSetting((current) => ({ ...current, [key]: value }))}
+                  onSuggest={() => {
+                    if (!isEdit || !projectId || isSuggestingContext || isSubmitting) return
+                    setIsSuggestingContext(true)
+                    setSuggestContextError(null)
+                    projectService
+                      .suggestContext(projectId)
+                      .then((res) => {
+                        if (res.quota) {
+                          publishAiChatQuota(res.quota)
+                        }
+                        setSetting(toSettingValues(toDashboardSetting(res.data)))
+                        onContextSuggested?.(projectId, res.data)
+                        toast.success(res.message ?? 'AI đã đề xuất bối cảnh từ truyện.')
+                      })
+                      .catch((error: unknown) => {
+                        const message = isApiError(error)
+                          ? error.message
+                          : error instanceof Error
+                            ? error.message
+                            : 'Không thể đề xuất bối cảnh từ truyện.'
+                        setSuggestContextError(message)
+                        toast.error('Không thể đề xuất bối cảnh', { description: message })
+                      })
+                      .finally(() => {
+                        setIsSuggestingContext(false)
+                      })
+                  }}
+                  suggestError={suggestContextError}
+                  values={setting}
                 />
               ) : isCatalogLoading ? (
                 <p className="m-0 flex-1 py-6 text-center text-xs text-[#64748b]" role="status">
@@ -593,11 +651,22 @@ function OptionCard({ onClick, option, selected }: OptionCardProps) {
 }
 
 type ContextPanelProps = {
+  canSuggest: boolean
+  isSuggesting: boolean
   onChange: (key: ProjectSettingKey, value: string) => void
+  onSuggest: () => void
+  suggestError: string | null
   values: Record<ProjectSettingKey, string>
 }
 
-function ContextPanel({ onChange, values }: ContextPanelProps) {
+function ContextPanel({
+  canSuggest,
+  isSuggesting,
+  onChange,
+  onSuggest,
+  suggestError,
+  values,
+}: ContextPanelProps) {
   return (
     <div
       aria-labelledby="create-story-tab-context"
@@ -605,13 +674,45 @@ function ContextPanel({ onChange, values }: ContextPanelProps) {
       id="create-story-options"
       role="tabpanel"
     >
-      <p className="mb-0 text-xs leading-[19.5px] text-[#4b5563]">
-        Truyện diễn ra ở đâu, thời nào, người và cảnh ra sao. Điền 8 ô ngắn (hoặc để AI đề xuất rồi sửa): kịch bản,
-        phân cảnh và mọi hình ảnh sẽ bám theo đúng bối cảnh này. Để trống = AI tự theo truyện, không gắn nước nào.
-      </p>
-      <p className="mb-0 mt-1 border-b border-transparent pb-[14px] text-xs leading-[19.5px] text-[#6b7280]">
-        Tạo dự án và nhập truyện xong, vào Sửa dự án để AI đề xuất bối cảnh từ truyện (trừ 1 lượt chữ).
-      </p>
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-3 border-b border-[#e2e8f0] pb-3">
+        <div className="min-w-[220px] flex-1">
+          <p className="mb-0 text-xs leading-[19.5px] text-[#4b5563]">
+            Truyện diễn ra ở đâu, thời nào, người và cảnh ra sao. Điền 8 ô ngắn (hoặc để AI đề xuất rồi sửa): kịch bản,
+            phân cảnh và mọi hình ảnh sẽ bám theo đúng bối cảnh này. Để trống = AI tự theo truyện, không gắn nước nào.
+          </p>
+          <p className="mb-0 mt-1 text-xs leading-[19.5px] text-[#6b7280]">
+            {canSuggest
+              ? 'Nhấn "Đề xuất từ truyện" để AI đọc truyện và sự kiện đã nhập rồi tự điền 8 ô bối cảnh (trừ 1 lượt chữ).'
+              : 'Tạo dự án và nhập truyện xong, vào Sửa dự án để AI đề xuất bối cảnh từ truyện (trừ 1 lượt chữ).'}
+          </p>
+        </div>
+
+        <button
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2 text-xs font-semibold text-[#15803d] transition-colors hover:bg-[#dcfce7] disabled:cursor-not-allowed disabled:border-[#e2e8f0] disabled:bg-[#f8fafc] disabled:text-[#94a3b8]"
+          disabled={!canSuggest || isSuggesting}
+          onClick={onSuggest}
+          title={
+            canSuggest
+              ? 'Dùng AI đọc truyện để điền nhanh 8 trường bối cảnh (trừ 1 lượt chữ)'
+              : 'Chỉ khả dụng sau khi tạo dự án và nhập truyện'
+          }
+          type="button"
+        >
+          {isSuggesting ? (
+            <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+          ) : (
+            <Sparkles aria-hidden="true" className="size-3.5" />
+          )}
+          <span>{isSuggesting ? 'Đang phân tích truyện...' : 'Đề xuất từ truyện'}</span>
+        </button>
+      </div>
+
+      {suggestError && (
+        <p className="mb-3 rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-xs leading-5 text-[#b91c1c]" role="alert">
+          {suggestError}
+        </p>
+      )}
+
       <div className="grid grid-cols-2 gap-x-4 gap-y-[14px] pt-1 max-[520px]:grid-cols-1">
         {settingFields.map((field) => (
           <TextField

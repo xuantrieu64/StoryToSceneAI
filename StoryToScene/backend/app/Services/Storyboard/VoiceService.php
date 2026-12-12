@@ -435,8 +435,14 @@ class VoiceService
                         'ai_job_id' => $aiJob->id,
                     ]);
 
+                    $syncedDuration = min(
+                        60.0,
+                        max((float) $shot->duration_seconds, (float) ceil((float) $ttsResult['duration_seconds'] + 0.4))
+                    );
+
                     $shot->update([
                         'active_audio_id' => $audio->id,
+                        'duration_seconds' => $syncedDuration,
                     ]);
 
                     $this->aiQuotaService->consumeVoiceChars(
@@ -496,6 +502,11 @@ class VoiceService
             $aiJob->update([
                 'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
             ]);
+        }
+
+        if (!empty($generatedAudioIds)) {
+            $totalDuration = (float) $storyboard->shots()->sum('duration_seconds');
+            $storyboard->update(['total_duration_seconds' => round($totalDuration, 2)]);
         }
 
         $allFailed = empty($generatedAudioIds) && !empty($failedShots);

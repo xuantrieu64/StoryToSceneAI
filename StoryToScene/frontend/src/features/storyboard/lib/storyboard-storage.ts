@@ -37,8 +37,16 @@ export type VoiceRender = {
   chars: number
 }
 
-/** Clip video (mô phỏng) của cú máy – trạng thái suy ra theo thời gian như khung hình / giọng. */
+/** Clip video (từ backend ShotVideoVariant hoặc mô phỏng). */
 export type ClipRender = {
+  id?: string
+  videoUrl?: string
+  sourceImageVariantId?: string | null
+  motionPromptUsed?: string | null
+  durationSeconds?: number
+  creditsConsumed?: number
+  clipKey?: string | null
+  aiJobId?: string | null
   startedAt: number
   durationMs: number
   seed: number
@@ -71,6 +79,7 @@ export type Shot = {
   size: ShotSize
   movement: CameraMove
   description: string
+  motionPrompt?: string
   characters: string[]
   character?: string
   dialogue?: string
@@ -122,6 +131,7 @@ function normalizeShot(value: unknown): Shot | null {
     size: SHOT_SIZES.includes(item.size as ShotSize) ? (item.size as ShotSize) : 'Trung cảnh',
     movement: CAMERA_MOVES.includes(movement as CameraMove) ? (movement as CameraMove) : 'Đứng yên',
     description: item.description,
+    ...optionalString('motionPrompt', item.motionPrompt),
     characters,
     ...optionalString('character', item.character),
     ...optionalString('dialogue', item.dialogue),
@@ -180,6 +190,18 @@ function normalizeClip(value: unknown): ClipRender | undefined {
   const item = value as Record<string, unknown>
   if (typeof item.startedAt !== 'number' || typeof item.durationMs !== 'number' || typeof item.seed !== 'number' || !isString(item.key)) return undefined
   return {
+    ...(isString(item.id) ? { id: item.id } : {}),
+    ...(isString(item.videoUrl) && item.videoUrl.trim() ? { videoUrl: item.videoUrl } : {}),
+    ...(isString(item.sourceImageVariantId) || item.sourceImageVariantId === null
+      ? { sourceImageVariantId: item.sourceImageVariantId as string | null }
+      : {}),
+    ...(isString(item.motionPromptUsed) || item.motionPromptUsed === null
+      ? { motionPromptUsed: item.motionPromptUsed as string | null }
+      : {}),
+    ...(typeof item.durationSeconds === 'number' ? { durationSeconds: item.durationSeconds } : {}),
+    ...(typeof item.creditsConsumed === 'number' ? { creditsConsumed: item.creditsConsumed } : {}),
+    ...(isString(item.clipKey) || item.clipKey === null ? { clipKey: item.clipKey as string | null } : {}),
+    ...(isString(item.aiJobId) || item.aiJobId === null ? { aiJobId: item.aiJobId as string | null } : {}),
     startedAt: item.startedAt,
     durationMs: item.durationMs,
     seed: item.seed,

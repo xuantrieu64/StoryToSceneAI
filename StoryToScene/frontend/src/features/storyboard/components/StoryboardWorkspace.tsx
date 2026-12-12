@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import { useAuth } from '@/auth/useAuth'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { isApiError } from '@/lib/api'
 import { publishAiChatQuota } from '@/lib/ai-quota-store'
@@ -22,22 +23,14 @@ import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDi
 import { hasScriptContent } from '../lib/build-storyboard'
 import { parseDirectorCommand } from '../lib/director-commands'
 import { pushMessage, resetConversation, updateSession, useDirectorSession } from '../lib/director-session'
-import { framesDeadline, hasFrameImage, pendingShots, shotsMissingFrames } from '../lib/frames'
+import { framesDeadline, pendingShots, shotsMissingFrames } from '../lib/frames'
 import { allShots, formatDuration, loadStoryboards, replaceStoryboards, saveStoryboard, totalDuration, updateShot, type ExportSettings, type ShotPatch, type Storyboard, type VideoSettings } from '../lib/storyboard-storage'
 import {
-  clipStats,
-  clipStatus,
   clipsDeadline,
-  consumeVideoCredits,
-  defaultExportSettings,
-  defaultVideoSettings,
   exportDeadline,
   exportStatus,
-  queueClips,
   shotsMissingClips,
   startExport,
-  VIDEO_DAILY_LIMIT,
-  videoModelById,
 } from '../lib/clips'
 import { linesToRead, voiceDeadline, voiceLines, type VoiceLine } from '../lib/voice'
 import { loadVoiceSettings, type VoiceSpeed } from '../lib/voice-settings'
@@ -73,6 +66,7 @@ type StoryboardWorkspaceProps = {
  */
 export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: StoryboardWorkspaceProps) {
   const navigate = useNavigate()
+  const { refreshCurrentUser } = useAuth()
   const session = useDirectorSession(projectId)
   const [replying, setReplying] = useState(false)
   const [highlight] = useState<{ scriptId: string; shot: number } | null>(null)
@@ -89,6 +83,9 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const [generatingVoiceShots, setGeneratingVoiceShots] = useState<number[]>([])
   const [voicesProgress, setVoicesProgress] = useState<number | null>(null)
   const [activeVoiceJobId, setActiveVoiceJobId] = useState<string | null>(null)
+  const [generatingVideos, setGeneratingVideos] = useState(false)
+  const [generatingVideoShots, setGeneratingVideoShots] = useState<number[]>([])
+  const [videosProgress, setVideosProgress] = useState<number | null>(null)
   const unmountedRef = useRef(false)
   const pollTimersRef = useRef<Set<number>>(new Set())
   const { containerRef: splitRef, width: chatWidth, resizing: chatResizing, handleProps: splitHandleProps } = useChatSplit(RESERVED_WIDTH)
@@ -546,74 +543,90 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
   /* ------------------------------------ Video (mục 8) ------------------------------------ */
 
-  function generateClips(script: Script | undefined, shotNumbers: number[]) {
+  async function generateClips(script: Script | undefined, shotNumbers: number[]) {
     if (!script) return
     const board = loadStoryboards(projectId)[script.id]
     if (!board) {
       say(`${scriptHeading(script)} chưa có bảng phân cảnh nên chưa có cú máy để dựng video. Lập bảng phân cảnh trước nhé.`)
       return
     }
-    const startAt = Date.now()
+    if (generatingVideos) {
+      toast.info('Đang tạo video bằng AI…')
+      return
+    }
     const shots = allShots(board)
     const unknown = shotNumbers.filter((number) => !shots.some((shot) => shot.number === number))
     if (unknown.length > 0) {
       say(`Không có cú máy ${unknown.join(', ')}. ${scriptHeading(script)} có ${shots.length} cú máy.`, 'error')
       return
     }
-    const targets = shotNumbers.filter((number) => {
-      const status = clipStatus(shots.find((shot) => shot.number === number)!, startAt)
-      return status !== 'queued' && status !== 'generating'
-    })
-    if (targets.length === 0) {
-      toast.info('Các cú máy này đang được tạo video')
-      return
-    }
-    const resolution = defaultExportSettings(board).resolution
-    const videoSettings = defaultVideoSettings(board)
-    const model = videoModelById(videoSettings.model)
-    // Clip lỗi đã trừ lượt ở lần trước → thử lại không tính lượt
-    const retries = targets.filter((number) => clipStatus(shots.find((shot) => shot.number === number)!, startAt) === 'failed')
-    const fresh = targets.filter((number) => !retries.includes(number))
-    let granted = 0
-    while (granted < fresh.length && consumeVideoCredits(model.credits)) granted += 1
-    if (granted === 0 && retries.length === 0) {
-      say(`Hôm nay đã hết lượt tạo video (${VIDEO_DAILY_LIMIT} lượt/ngày; model ${model.label} dùng ${model.credits} lượt mỗi clip). Thử model nhẹ hơn hoặc quay lại vào ngày mai.`, 'error')
-      toast.error('Hết lượt tạo video hôm nay')
-      return
-    }
-    const allowed = new Set([...retries, ...fresh.slice(0, granted)])
-    const batch = targets.filter((number) => allowed.has(number))
-    const queued = queueClips(board, batch, resolution, videoSettings, startAt)
-    if (!saveStoryboard(projectId, queued)) {
-      toast.error('Không lưu được yêu cầu tạo video', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
-      return
-    }
-    persistChange()
-    const seconds = Math.ceil((clipsDeadline(queued) - startAt) / 1000)
-    const withoutFrame = batch.filter((number) => !hasFrameImage(shots.find((shot) => shot.number === number)!, startAt)).length
-    const what = `clip ${videoSettings.clipLength} giây · ${model.label} · ${resolution}`
-    say(
-      (batch.length === 1 ? `Mình đang dựng ${what} cho cú máy ${batch[0]}, khoảng ${seconds} giây.` : `Mình đang dựng ${batch.length} ${what} cho ${scriptHeading(script)}, khoảng ${seconds} giây.`) +
-        (granted < fresh.length ? ` Chỉ còn đủ lượt cho ${batch.length}/${targets.length} cú máy.` : '') +
-        (retries.length > 0 ? ` ${retries.length} clip lỗi được thử lại không tính lượt.` : '') +
-        (withoutFrame > 0 ? ` ${withoutFrame} cú máy chưa có khung hình nên dùng khung tạm.` : ''),
-    )
 
-    const batchIds = new Set(allShots(queued).filter((shot) => batch.includes(shot.number)).map((shot) => shot.id))
-    later(() => {
-      const latest = loadStoryboards(projectId)[script.id]
-      if (!latest || !allShots(latest).some((shot) => batchIds.has(shot.id))) return
-      const stats = clipStats(latest)
-      if (stats.pending > 0) return
-      persistChange()
-      if (stats.failed > 0) {
-        say(`Xong lượt dựng ${scriptHeading(script)}: ${stats.ready}/${stats.total} cú máy có clip, ${stats.failed} clip bị lỗi. Bấm “Thử lại” trên cú máy lỗi (không tính lượt).`, 'error')
-        toast.warning(`${stats.failed} clip tạo thất bại`, { description: 'Thử lại không tính lượt.' })
-      } else {
-        say(`Xong video ${scriptHeading(script)}: ${stats.ready}/${stats.total} cú máy đã có clip. Bấm “Phát thử” ở Bản dựng nháp để xem cả tập.`)
-        toast.success('Đã tạo xong clip')
+    setGeneratingVideos(true)
+    setGeneratingVideoShots(shotNumbers)
+    setVideosProgress(0)
+
+    try {
+      const response = await storyboardService.generateVideos(projectId, script.id, shotNumbers)
+      const dispatched = response.data
+      void refreshCurrentUser().catch(() => undefined)
+
+      if (dispatched.warnings.length > 0) {
+        toast.warning(dispatched.warnings[0])
       }
-    }, clipsDeadline(queued) - startAt + 150)
+
+      if (dispatched.already_up_to_date || !dispatched.job_id) {
+        say(response.message || 'Tất cả cú máy đã có video mới nhất.')
+        toast.info('Tất cả cú máy đã có video mới nhất')
+        return
+      }
+
+      setVideosProgress(dispatched.progress)
+      say(response.message)
+
+      const finalJob = await pollAiJob<null>(dispatched.job_id, dispatched.status, (job) => {
+        setVideosProgress(job.progress)
+        if (job.storyboard) {
+          const latestBoard = loadStoryboards(projectId)[script.id] ?? board
+          const updatedBoard = mapApiStoryboardToFrontend(job.storyboard, latestBoard.aspectRatio, latestBoard)
+          saveStoryboard(projectId, updatedBoard)
+          persistChange()
+        }
+      })
+
+      void refreshCurrentUser().catch(() => undefined)
+
+      if (finalJob.status === 'FAILED') {
+        const msg = finalJob.error_message || 'Không thể tạo video AI.'
+        say(msg, 'error')
+        toast.error(msg)
+        return
+      }
+
+      const createdCount = finalJob.result_json?.generated_count ?? 0
+      const committed = finalJob.result_json?.credits_committed ?? 0
+      const refunded = finalJob.result_json?.credits_refunded ?? 0
+      const failedCount = finalJob.result_json?.failed_shots?.length ?? 0
+
+      const notes: string[] = []
+      if (committed > 0) notes.push(`đã dùng ${committed} Điểm`)
+      if (refunded > 0) notes.push(`đã hoàn trả ${refunded} Điểm do lỗi`)
+      if (failedCount > 0) notes.push(`${failedCount} cú máy lỗi`)
+      const noteText = notes.length > 0 ? ` (${notes.join(', ')})` : ''
+
+      say(`Đã tạo xong ${createdCount} video cho ${scriptHeading(script)}${noteText}.`)
+      toast.success(`Đã tạo ${createdCount} video AI`)
+    } catch (error) {
+      if (error instanceof Error && error.message === 'POLL_CANCELLED') {
+        return
+      }
+      const msg = isApiError(error) ? error.message : 'Không thể tạo video bằng AI.'
+      say(msg, 'error')
+      toast.error(msg)
+    } finally {
+      setGeneratingVideos(false)
+      setGeneratingVideoShots([])
+      setVideosProgress(null)
+    }
   }
 
   /** Lưu model / độ dài clip của tập (clip đã tạo giữ nguyên; tạo lại để áp dụng). */
@@ -680,11 +693,11 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
           }
         } else if (command.kind === 'clips') {
           const board = target ? loadStoryboards(projectId)[target.id] : undefined
-          if (command.shotNumber !== undefined) generateClips(target, [command.shotNumber])
-          else if (!board) generateClips(target, [])
+          if (command.shotNumber !== undefined) void generateClips(target, [command.shotNumber])
+          else if (!board) void generateClips(target, [])
           else {
             const missing = shotsMissingClips(board)
-            if (missing.length > 0) generateClips(target, missing)
+            if (missing.length > 0) void generateClips(target, missing)
             else say('Mọi cú máy của tập này đã có hoặc đang tạo clip. Muốn làm lại cú nào thì nhắn “tạo lại video cú máy 3”.')
           }
         } else if (command.kind === 'export') {
@@ -824,7 +837,10 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
           projectId={projectId}
           remainingRuns={remainingRuns}
           video={{
-            onGenerateClips: (shotNumbers) => generateClips(episode, shotNumbers),
+            generating: generatingVideos,
+            progress: videosProgress,
+            generatingShotNumbers: generatingVideoShots,
+            onGenerateClips: (shotNumbers) => void generateClips(episode, shotNumbers),
             onStartExport: (settings) => startExportFor(episode, settings),
             onVideoSettingsChange: saveVideoSettings,
           }}
