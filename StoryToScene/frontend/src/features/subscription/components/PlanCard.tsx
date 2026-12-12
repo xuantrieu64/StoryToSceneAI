@@ -2,8 +2,9 @@ import type { LucideIcon } from 'lucide-react'
 import { Box, Check, Crown, Star, X, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { homeButton } from '@/features/home/components/shared/button-styles'
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
-import { FEATURED_BADGE, planRank, priceFor, type BillingCycle, type PlanId, type SubscriptionPlan } from '../data/plans'
+import { planRank, priceFor, type BillingCycle, type PlanId, type SubscriptionPlan } from '../data/plans'
 import { formatNumber } from '../lib/format'
 
 const planVisual: Record<PlanId, { icon: LucideIcon; badge: string }> = {
@@ -25,11 +26,13 @@ type PlanCardProps = {
  * Nội dung chữ (tên, đối tượng, giá, mô tả, tính năng, nút) lấy từ Bảng giá trang chủ.
  */
 export function PlanCard({ plan, cycle, currentPlanId, onCheckoutUnavailable }: PlanCardProps) {
+  const t = useT()
+  const k = t.subscription.card
   const { content, featured } = plan
   const { icon: Icon, badge } = planVisual[plan.id]
   const price = priceFor(plan, cycle)
   const isFree = plan.monthlyPrice === 0
-  const unit = isFree ? 'mãi mãi' : cycle === 'monthly' ? 'tháng' : 'năm'
+  const unit = isFree ? k.unitForever : cycle === 'monthly' ? k.unitMonth : k.unitYear
   const isCurrent = plan.id === currentPlanId
   const isLower = planRank[plan.id] < planRank[currentPlanId]
   const checkoutHref = plan.checkoutHref?.[cycle]
@@ -50,7 +53,7 @@ export function PlanCard({ plan, cycle, currentPlanId, onCheckoutUnavailable }: 
       {featured && (
         <span className="absolute -top-3 right-4 inline-flex items-center gap-1 rounded-md bg-jade-500 px-2.5 py-1 text-xs leading-4 font-semibold text-white shadow-sm max-sm:static max-sm:mb-3 max-sm:self-start">
           <Star aria-hidden="true" className="size-3.5 fill-amber-300 text-amber-300" />
-          {FEATURED_BADGE}
+          {t.home.pricing.featuredBadge}
         </span>
       )}
 
@@ -67,11 +70,11 @@ export function PlanCard({ plan, cycle, currentPlanId, onCheckoutUnavailable }: 
       </div>
 
       <p className="mt-6 mb-0 flex flex-wrap items-baseline gap-x-2 max-sm:mt-4">
-        <span className="text-[32px] leading-10 font-bold tracking-[-0.02em] text-slate-900 tabular-nums max-sm:text-[28px] max-sm:leading-9">{formatNumber(price)} đ</span>
+        <span className="text-[32px] leading-10 font-bold tracking-[-0.02em] text-slate-900 tabular-nums max-sm:text-[28px] max-sm:leading-9">{formatNumber(price)} {k.currency}</span>
         <span className="text-base text-slate-500">/ {unit}</span>
       </p>
       {cycle === 'yearly' && !isFree && (
-        <p className="mt-1 mb-0 text-xs leading-4 text-jade-600">Tương đương {formatNumber(Math.round(price / 12))} đ / tháng</p>
+        <p className="mt-1 mb-0 text-xs leading-4 text-jade-600">{k.perMonthEquivalent(formatNumber(Math.round(price / 12)))}</p>
       )}
       <p className="mt-2 mb-0 text-[13px] leading-5 text-slate-500">{content.description}</p>
 
@@ -82,7 +85,7 @@ export function PlanCard({ plan, cycle, currentPlanId, onCheckoutUnavailable }: 
             <li className={cn('flex items-start gap-3 text-[15px] leading-6', included ? 'text-slate-700' : 'text-slate-400')} key={f.text + (f.strong ?? '')}>
               <FeatureIcon featured={featured} included={included} />
               <span>
-                {!included && <span className="sr-only">Không bao gồm: </span>}
+                {!included && <span className="sr-only">{k.notIncluded}</span>}
                 {f.strong && f.text.startsWith(' ') && <strong className="font-semibold text-slate-900">{f.strong}</strong>}
                 {f.text}
                 {f.strong && !f.text.startsWith(' ') && <strong className="font-semibold text-slate-900">{f.strong}</strong>}
@@ -99,7 +102,7 @@ export function PlanCard({ plan, cycle, currentPlanId, onCheckoutUnavailable }: 
             className={homeButton({ variant: 'soft', size: 'block', className: 'h-12 cursor-default border-transparent bg-slate-100 text-slate-500 hover:bg-slate-100' })}
           >
             {isCurrent && <Check aria-hidden="true" className="text-jade-500" strokeWidth={2.5} />}
-            {isCurrent ? 'Gói hiện tại' : 'Đã bao gồm trong gói của bạn'}
+            {isCurrent ? k.currentPlan : k.includedInYours}
           </span>
         ) : checkoutHref ? (
           <Link className={ctaClass} to={checkoutHref}>

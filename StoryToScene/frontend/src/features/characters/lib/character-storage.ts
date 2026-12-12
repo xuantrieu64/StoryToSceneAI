@@ -11,6 +11,7 @@
  * ============================================================================
  */
 import type { GenerationTierId } from '../data/generation-tiers'
+import { getT } from '@/i18n'
 
 export type EntityKind = 'character' | 'location' | 'prop'
 
@@ -215,4 +216,15 @@ export const activeVersion =(character: Character) => character.versions.find((v
 /** Đã duyệt = đã khóa ngoại hình và bản đang dùng đã tạo xong. */
 export const isApproved = (character: Character, now = Date.now()) => character.lockAppearance && versionStatus(activeVersion(character), now) === 'ready'
 
-export const KIND_LABELS: Record<EntityKind, string> = { character: 'Nhân vật', location: 'Địa điểm', prop: 'Đạo cụ' }
+/** Nhãn loại – getter nên luôn theo ngôn ngữ giao diện hiện tại. */
+export const KIND_LABELS: Record<EntityKind, string> = {
+  get character() {
+    return getT().characters.kinds.character
+  },
+  get location() {
+    return getT().characters.kinds.location
+  },
+  get prop() {
+    return getT().characters.kinds.prop
+  },
+}

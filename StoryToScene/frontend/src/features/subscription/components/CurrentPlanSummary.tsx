@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 import { Database, Film, SquarePlay } from 'lucide-react'
+import { useT } from '@/i18n'
 import type { CurrentSubscription } from '../data/current-subscription.sample'
 import type { SubscriptionPlan } from '../data/plans'
 import { formatExpiry, formatLimit } from '../lib/format'
@@ -11,6 +12,7 @@ type CurrentPlanSummaryProps = {
 
 /** Khối "Gói hiện tại" + 3 chỉ số sử dụng. */
 export function CurrentPlanSummary({ plan, subscription }: CurrentPlanSummaryProps) {
+  const c = useT().subscription.current
   const { usage } = subscription
   const storageLimit = plan.limits.storageMb
 
@@ -23,23 +25,23 @@ export function CurrentPlanSummary({ plan, subscription }: CurrentPlanSummaryPro
         <HexagonBadge />
         <div className="min-w-0">
           <h2 id="current-plan-title" className="m-0 flex flex-wrap items-center gap-2 text-xl leading-7 font-bold text-slate-900">
-            Gói hiện tại:
+            {c.title}
             <span className="rounded-full bg-jade-100 px-3 py-0.5 text-base leading-6 font-bold text-jade-600">
               {plan.name}
             </span>
           </h2>
           <p className="mt-1.5 mb-0 text-sm leading-5 text-slate-600">
-            Hạn sử dụng: <span className="font-medium text-slate-800">{formatExpiry(subscription.expiresAt)}</span>
+            {c.expiry} <span className="font-medium text-slate-800">{formatExpiry(subscription.expiresAt)}</span>
           </p>
         </div>
       </div>
 
       <dl className="m-0 grid grid-cols-3 gap-4 max-md:grid-cols-1 max-md:gap-3 md:divide-x md:divide-slate-200">
-        <Metric icon={SquarePlay} label="Đã dùng" value={`${usage.aiCredits} / ${plan.limits.aiCreditsPerMonth} lượt AI`} />
-        <Metric icon={Film} label="Đã tạo" value={`${usage.projects} / ${formatLimit(plan.limits.projects)} dự án`} />
+        <Metric icon={SquarePlay} label={c.used} value={c.aiCreditsValue(usage.aiCredits, plan.limits.aiCreditsPerMonth)} />
+        <Metric icon={Film} label={c.created} value={c.projectsValue(usage.projects, formatLimit(plan.limits.projects))} />
         <Metric
           icon={Database}
-          label="Dung lượng"
+          label={c.storage}
           value={storageLimit === null ? `${usage.storageMb} MB` : `${usage.storageMb} MB / ${storageLimit} MB`}
         />
       </dl>

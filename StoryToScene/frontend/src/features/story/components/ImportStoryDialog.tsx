@@ -4,7 +4,8 @@ import { ChevronRight, CloudUpload, TriangleAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { parseChapters, type ParsedChapter } from '../lib/chapter-parser'
 import { ACCEPTED_STORY_FILES, readStoryFile, StoryFileError } from '../lib/read-story-file'
-import { DEFAULT_VOLUME } from '../lib/story-storage'
+import { defaultVolume } from '../lib/story-storage'
+import { formatNumber, useT } from '@/i18n'
 
 type ImportStoryDialogProps = {
   open: boolean
@@ -43,6 +44,9 @@ export function ImportStoryDialog(props: ImportStoryDialogProps) {
 }
 
 function DialogBody({ savedSource, initialText, existingChapterCount, onClose, onSaveSource, onConfirm }: ImportStoryDialogProps) {
+  const t = useT()
+  const s = t.story
+  const m = s.import
   const [step, setStep] = useState<1 | 2>(1)
   const [text, setText] = useState(initialText ?? savedSource)
   /** Nội dung tại lần "Lưu & Tiếp tục" gần nhất trong phiên này (Bước 2 chỉ mở khi khớp). */
@@ -77,11 +81,11 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
     setReading(true)
     try {
       const content = await readStoryFile(file)
-      if (!content.trim()) throw new StoryFileError('Tệp không có nội dung văn bản.')
+      if (!content.trim()) throw new StoryFileError(s.file.empty)
       setText(content)
-      toast.success(`Đã đọc tệp “${file.name}”`, { description: 'Kiểm tra nội dung rồi bấm Lưu & Tiếp tục.' })
+      toast.success(m.fileRead(file.name), { description: m.fileReadHint })
     } catch (error) {
-      toast.error(error instanceof StoryFileError ? error.message : 'Không đọc được tệp.')
+      toast.error(error instanceof StoryFileError ? error.message : s.file.readFailed)
     } finally {
       setReading(false)
       if (fileInput.current) fileInput.current.value = ''
@@ -97,7 +101,7 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
   function saveAndContinue() {
     if (!hasText) return
     if (!onSaveSource(text)) {
-      toast.error('Không lưu được bản gốc', { description: 'Bộ nhớ trình duyệt có thể đã đầy. Hãy thử nội dung ngắn hơn.' })
+      toast.error(m.sourceSaveFailed, { description: m.sourceSaveFailedHint })
       return
     }
     setSavedText(text)
@@ -107,33 +111,33 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
   function confirmImport() {
     if (savedText === null || selectedChapters.length === 0 || overLimit) return
     if (!onConfirm(savedText, selectedChapters)) {
-      toast.error('Không lưu được các chương', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
+      toast.error(m.chaptersSaveFailed, { description: s.workspace.storageFull })
     }
   }
 
   return (
     <>
       <header className="flex shrink-0 items-start justify-between gap-4 px-7 pt-6 max-[560px]:px-4 max-[560px]:pt-4">
-        <Dialog.Title className="m-0 text-xl font-bold leading-7 tracking-[-0.3px] text-[#111827]">Tải lên bản gốc tiểu thuyết</Dialog.Title>
+        <Dialog.Title className="m-0 text-xl font-bold leading-7 tracking-[-0.3px] text-[#111827]">{m.title}</Dialog.Title>
         <Dialog.Close
-          aria-label="Đóng"
+          aria-label={t.common.close}
           className="grid size-8 shrink-0 place-items-center rounded-lg text-[#9ca3af] hover:bg-gray-50 hover:text-[#4b5563] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
         >
           <X aria-hidden="true" className="size-5" />
         </Dialog.Close>
       </header>
 
-      <div aria-label="Các bước nhập truyện" className="flex shrink-0 gap-2 border-b border-[#f1f5f9] px-7 pt-4 max-[560px]:px-4" role="tablist">
+      <div aria-label={m.steps} className="flex shrink-0 gap-2 border-b border-[#f1f5f9] px-7 pt-4 max-[560px]:px-4" role="tablist">
         <StepTab active={step === 1} onClick={() => setStep(1)}>
-          Bước 1
+          {m.step(1)}
         </StepTab>
         <StepTab
           active={step === 2}
           disabled={!canOpenStep2}
           onClick={() => setStep(2)}
-          title={canOpenStep2 ? undefined : 'Bấm “Lưu & Tiếp tục” để sang Bước 2'}
+          title={canOpenStep2 ? undefined : m.step2Locked}
         >
-          Bước 2
+          {m.step(2)}
         </StepTab>
       </div>
 
@@ -155,21 +159,21 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
             </span>
             <p className="mb-0 mt-3 text-[15px] font-semibold leading-6 text-[#111827]">
               {reading ? (
-                'Đang đọc tệp…'
+                m.reading
               ) : (
                 <>
-                  Kéo thả tệp văn bản tiểu thuyết vào đây hoặc{' '}
+                  {m.dropLead}{' '}
                   <button
                     className="font-semibold text-[#39b536] underline underline-offset-2 hover:text-[#2f9a2d] focus-visible:outline-2 focus-visible:outline-[#39b536]"
                     onClick={() => fileInput.current?.click()}
                     type="button"
                   >
-                    nhấp để tải lên
+                    {m.dropAction}
                   </button>
                 </>
               )}
             </p>
-            <p className="mb-0 mt-1 text-xs leading-5 text-[#9ca3af]">Hỗ trợ định dạng .txt, .docx, dung lượng tệp khuyên dùng dưới 10MB</p>
+            <p className="mb-0 mt-1 text-xs leading-5 text-[#9ca3af]">{m.formats}</p>
             <input
               accept={ACCEPTED_STORY_FILES}
               className="hidden"
@@ -181,26 +185,26 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
 
           <div aria-hidden="true" className="my-4 flex items-center gap-4 text-xs font-medium uppercase tracking-[1px] text-[#9ca3af]">
             <span className="h-px flex-1 bg-[#e5e7eb]" />
-            Hoặc
+            {m.or}
             <span className="h-px flex-1 bg-[#e5e7eb]" />
           </div>
 
           <label className="block" htmlFor="story-source">
-            <span className="text-sm font-bold leading-5 text-[#111827]">Dán trực tiếp nội dung tiểu thuyết</span>
+            <span className="text-sm font-bold leading-5 text-[#111827]">{m.pasteTitle}</span>
           </label>
           <textarea
             aria-describedby="story-source-hint"
             className="mt-2.5 block h-[180px] w-full resize-y rounded-xl border border-[#39b536] bg-white px-4 py-3 text-sm leading-6 text-[#1f2937] outline-none placeholder:text-[#9ca3af] focus:ring-2 focus:ring-[#39b536]/20 max-[560px]:h-[240px]"
             id="story-source"
             onChange={(event) => setText(event.target.value)}
-            placeholder={'Dán nội dung truyện vào đây. Mỗi chương bắt đầu bằng một dòng tiêu đề, ví dụ:\n\nChương 1: Lá thư đầu tiên\nNội dung chương 1…\n\nChương 2: Những điều chưa kịp nói\nNội dung chương 2…'}
+            placeholder={m.pastePlaceholder}
             spellCheck={false}
             value={text}
           />
           <div className="mt-2 flex items-center justify-between gap-4 text-xs leading-5 text-[#9ca3af]" id="story-source-hint">
-            <span>Hệ thống sẽ tự động nhận diện các phân đoạn và chương truyện theo dòng “Chương N” hoặc “Hồi N”.</span>
+            <span>{m.detectHint}</span>
             <span aria-live="polite" className={`shrink-0 ${parsed.chapters.length ? 'font-semibold text-[#39b536]' : ''}`}>
-              Đã phát hiện: {parsed.chapters.length} chương
+              {m.detected(parsed.chapters.length)}
             </span>
           </div>
         </div>
@@ -223,7 +227,7 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
               onClick={onClose}
               type="button"
             >
-              Hủy bỏ
+              {m.cancel}
             </button>
             <button
               className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#39b536] px-6 text-sm font-semibold text-white shadow-sm hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:opacity-50"
@@ -231,7 +235,7 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
               onClick={saveAndContinue}
               type="button"
             >
-              Lưu &amp; Tiếp tục
+              {m.saveContinue}
               <ChevronRight aria-hidden="true" className="size-4" />
             </button>
           </>
@@ -242,16 +246,16 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
               onClick={() => setStep(1)}
               type="button"
             >
-              Quay lại
+              {m.back}
             </button>
             <button
               className="min-h-10 rounded-lg bg-[#39b536] px-7 text-sm font-semibold text-white shadow-sm hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:opacity-50"
               disabled={selectedChapters.length === 0 || overLimit}
               onClick={confirmImport}
-              title={selectedChapters.length === 0 ? 'Chọn ít nhất một chương' : overLimit ? 'Vượt quá giới hạn chữ' : undefined}
+              title={selectedChapters.length === 0 ? m.selectAtLeastOne : overLimit ? m.overLimit : undefined}
               type="button"
             >
-              Lưu
+              {m.save}
             </button>
           </>
         )}
@@ -302,6 +306,9 @@ type ChapterSelectTableProps = {
 
 /** Bước 2: bảng chọn chương (Chương · Tập · Tên chương · Nội dung chương) + tổng số chữ đã chọn. */
 function ChapterSelectTable({ chapters, existingChapterCount, selectedIndexes, selectedWords, overLimit, onToggle }: ChapterSelectTableProps) {
+  const t = useT()
+  const c = t.story.table
+  const m = t.story.import
   const allIndexes = chapters.map((chapter) => chapter.index)
   const selectedCount = allIndexes.filter((index) => selectedIndexes.has(index)).length
   const allSelected = chapters.length > 0 && selectedCount === chapters.length
@@ -310,7 +317,7 @@ function ChapterSelectTable({ chapters, existingChapterCount, selectedIndexes, s
   return (
     <div className="flex min-h-[420px] flex-1 flex-col overflow-hidden px-7 pt-3 max-[560px]:min-h-0 max-[560px]:px-4" role="tabpanel">
       {existingChapterCount > 0 && (
-        <Notice>Dự án đang có {existingChapterCount} chương. Bấm Lưu sẽ thay thế các chương hiện có bằng các chương được chọn.</Notice>
+        <Notice>{m.replaceNotice(existingChapterCount)}</Notice>
       )}
 
       <div className="mt-2 min-h-0 flex-1 overflow-auto">
@@ -319,7 +326,7 @@ function ChapterSelectTable({ chapters, existingChapterCount, selectedIndexes, s
             <tr className="border-b border-[#e5e7eb] text-[#6b7280]">
               <th className="w-12 py-3 pl-3 pr-2 font-normal" scope="col">
                 <input
-                  aria-label={allSelected ? 'Bỏ chọn tất cả chương' : 'Chọn tất cả chương'}
+                  aria-label={allSelected ? c.deselectAll : c.selectAll}
                   checked={allSelected}
                   className="size-4 cursor-pointer accent-[#39b536] disabled:cursor-not-allowed"
                   disabled={chapters.length === 0}
@@ -330,17 +337,17 @@ function ChapterSelectTable({ chapters, existingChapterCount, selectedIndexes, s
                   type="checkbox"
                 />
               </th>
-              <th className="w-[96px] px-3 py-3 font-medium" scope="col">Chương</th>
-              <th className="w-[112px] px-3 py-3 font-medium" scope="col">Tập</th>
-              <th className="w-[30%] px-3 py-3 font-medium" scope="col">Tên chương</th>
-              <th className="px-3 py-3 font-medium" scope="col">Nội dung chương</th>
+              <th className="w-[96px] px-3 py-3 font-medium" scope="col">{c.chapter}</th>
+              <th className="w-[112px] px-3 py-3 font-medium" scope="col">{c.volume}</th>
+              <th className="w-[30%] px-3 py-3 font-medium" scope="col">{c.title}</th>
+              <th className="px-3 py-3 font-medium" scope="col">{c.content}</th>
             </tr>
           </thead>
           <tbody>
             {chapters.length === 0 ? (
               <tr>
                 <td className="px-3 py-12 text-center text-[13px] leading-5 text-[#6b7280]" colSpan={5}>
-                  Chưa phát hiện chương nào. Quay lại Bước 1 và thêm dòng tiêu đề như “Chương 1: …” hoặc “Hồi 1: …” ở đầu mỗi chương.
+                  {m.noneDetected}
                 </td>
               </tr>
             ) : (
@@ -355,7 +362,7 @@ function ChapterSelectTable({ chapters, existingChapterCount, selectedIndexes, s
                   >
                     <td className="py-3.5 pl-3 pr-2 align-top">
                       <input
-                        aria-label={`Chọn ${chapter.label}${chapter.title ? `: ${chapter.title}` : ''}`}
+                        aria-label={c.select(chapter.label, chapter.title)}
                         checked={checked}
                         className="size-4 cursor-pointer accent-[#39b536]"
                         onChange={(event) => onToggle([chapter.index], event.target.checked)}
@@ -366,13 +373,13 @@ function ChapterSelectTable({ chapters, existingChapterCount, selectedIndexes, s
                     <td className="px-3 py-3.5 align-top font-medium text-[#111827]" title={chapter.label}>
                       {chapter.index}
                     </td>
-                    <td className="px-3 py-3.5 align-top font-medium text-[#111827]">{DEFAULT_VOLUME}</td>
+                    <td className="px-3 py-3.5 align-top font-medium text-[#111827]">{defaultVolume()}</td>
                     <td className="px-3 py-3.5 align-top font-medium text-[#111827]">
                       <span className="line-clamp-2 break-words">{name}</span>
                     </td>
                     <td className="px-3 py-3.5 align-top text-[13px] text-[#6b7280]">
-                      <span className="line-clamp-2 break-words">{chapter.content || 'Chương chưa có nội dung.'}</span>
-                      <span className="mt-0.5 block text-xs text-[#9ca3af]">{chapter.wordCount.toLocaleString('vi-VN')} chữ</span>
+                      <span className="line-clamp-2 break-words">{chapter.content || m.emptyChapter}</span>
+                      <span className="mt-0.5 block text-xs text-[#9ca3af]">{t.story.words(formatNumber(chapter.wordCount))}</span>
                     </td>
                   </tr>
                 )
@@ -383,8 +390,8 @@ function ChapterSelectTable({ chapters, existingChapterCount, selectedIndexes, s
       </div>
 
       <p aria-live="polite" className={`mb-0 shrink-0 py-4 text-sm font-medium leading-5 ${overLimit ? 'text-[#dc2626]' : 'text-[#111827]'}`}>
-        Đã chọn: {selectedWords.toLocaleString('vi-VN')} chữ ({overLimit ? 'vượt quá' : 'nhỏ hơn'} {MAX_IMPORT_WORDS.toLocaleString('vi-VN')} chữ)
-        {selectedCount > 0 && <span className="font-normal text-[#6b7280]"> · {selectedCount}/{chapters.length} chương</span>}
+        {m.selectedWords(formatNumber(selectedWords), overLimit, formatNumber(MAX_IMPORT_WORDS))}
+        {selectedCount > 0 && <span className="font-normal text-[#6b7280]">{m.selectedCount(selectedCount, chapters.length)}</span>}
       </p>
     </div>
   )

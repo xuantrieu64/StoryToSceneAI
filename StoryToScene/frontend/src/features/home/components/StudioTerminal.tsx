@@ -1,13 +1,15 @@
 import { Lock } from 'lucide-react'
-import { images, terminalDemo as t } from '../data/home-content'
+import { useT } from '@/i18n'
+import { images, terminalDemo } from '../data/home-content'
 
 const label = 'text-[11px] leading-4 font-semibold tracking-[0.08em] uppercase'
 
 /** Khung minh họa giao diện Studio (tĩnh) ở Hero. */
 export function StudioTerminal() {
+  const t = { ...useT().home.terminal, ...terminalDemo }
   return (
     <figure
-      aria-label="Minh họa Studio: AI phân tích một cảnh quay và viết kịch bản"
+      aria-label={t.figureLabel}
       className="overflow-hidden rounded-2xl bg-night-900 p-4 text-slate-300 shadow-[0_30px_60px_-20px_rgb(15_23_42/0.45)] ring-1 ring-white/5 sm:p-5"
     >
       {/* Thanh tiêu đề cửa sổ */}
@@ -50,12 +52,12 @@ export function StudioTerminal() {
 
           <div className="rounded-xl bg-night-800 p-3.5 ring-1 ring-white/5">
             <div className="flex items-center justify-between">
-              <span className={`${label} text-slate-300`}>Tỷ lệ kịch tính (Drama ratio)</span>
+              <span className={`${label} text-slate-300`}>{t.dramaRatioLabel}</span>
               <span className="text-xs leading-4 font-semibold text-jade-500 tabular-nums">{t.dramaRatio}%</span>
             </div>
             <div
               role="meter"
-              aria-label="Tỷ lệ kịch tính"
+              aria-label={t.dramaRatioMeter}
               aria-valuenow={t.dramaRatio}
               aria-valuemin={0}
               aria-valuemax={100}

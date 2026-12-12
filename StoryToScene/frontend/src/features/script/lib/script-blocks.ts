@@ -4,6 +4,7 @@
  * Kịch bản cũ chỉ có `content` (văn bản) hoặc `scenes` được chuyển sang dòng khi mở lần đầu;
  * sau khi sửa, `content`/`scenes` được tính lại từ dòng để thẻ danh sách & file xuất khớp nội dung.
  */
+import { getT } from '@/i18n'
 import type { Script, ScriptScene } from './script-storage'
 
 export type BlockType = 'scene' | 'action' | 'dialogue' | 'transition'
@@ -19,11 +20,20 @@ export type ScriptBlock = {
 
 export const BLOCK_TYPES: BlockType[] = ['scene', 'action', 'dialogue', 'transition']
 
+/** Nhãn loại dòng – getter nên luôn theo ngôn ngữ giao diện hiện tại. */
 export const BLOCK_LABELS: Record<BlockType, string> = {
-  scene: 'Cảnh',
-  action: 'Hành động',
-  dialogue: 'Thoại',
-  transition: 'Chuyển cảnh',
+  get scene() {
+    return getT().script.blocks.scene
+  },
+  get action() {
+    return getT().script.blocks.action
+  },
+  get dialogue() {
+    return getT().script.blocks.dialogue
+  },
+  get transition() {
+    return getT().script.blocks.transition
+  },
 }
 
 /** Giới hạn ký tự của toàn bộ kịch bản trong trang Biên tập. */
@@ -46,7 +56,8 @@ export const nextTypeAfter = (type: BlockType): BlockType => (type === 'scene' ?
 
 /* ------------------------------ Văn bản ⇄ dòng ------------------------------ */
 
-const SCENE_RE = /^(?:cảnh|canh)\s*\d+\s*[.:\-–—]?\s*(.*)$/iu
+/** Đọc được cả dữ liệu ghi bằng tiếng Việt ("CẢNH 1.") lẫn tiếng Anh ("SCENE 1."). */
+const SCENE_RE = /^(?:cảnh|canh|scene)\s*\d+\s*[.:\-–—]?\s*(.*)$/iu
 const SLUGLINE_RE = /^(?:int|ext|nội|ngoại)[.\s/]/iu
 const TRANSITION_RE = /^(?:chuyển cảnh|cắt sang|cắt cảnh|mờ dần|mờ vào|cut to|fade (?:in|out|to)|dissolve to)(?=[\s:.]|$)/iu
 /** "LAN: …" hoặc "Bà Hạnh (khẽ): …" – tên ≤ 4 từ, viết hoa chữ đầu. */
@@ -78,11 +89,12 @@ export function parseScriptText(text: string): ScriptBlock[] {
 
 /** Dòng → văn bản (định dạng parseScriptText đọc lại được). */
 export function serializeBlocks(blocks: ScriptBlock[]) {
+  const s = getT().script
   let sceneNumber = 0
   return blocks
     .map((block) => {
-      if (block.type === 'scene') return `CẢNH ${++sceneNumber}. ${block.text.trim()}`.trim()
-      if (block.type === 'dialogue') return `${(block.character ?? '').trim() || 'NHÂN VẬT'}: ${block.text.trim()}`
+      if (block.type === 'scene') return `${s.sceneSerialized(++sceneNumber)} ${block.text.trim()}`.trim()
+      if (block.type === 'dialogue') return `${(block.character ?? '').trim() || s.characterFallback}: ${block.text.trim()}`
       return block.text.trim()
     })
     .join('\n')

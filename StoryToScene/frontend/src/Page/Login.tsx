@@ -5,36 +5,38 @@ import { AuthHeadline, AuthHighlights, Highlight } from '../features/auth/compon
 import { AuthShell } from '../features/auth/components/AuthShell'
 import { AuthSiteHeader } from '../features/auth/components/AuthSiteHeader'
 import { LoginForm } from '../features/auth/components/LoginForm'
+import { useT } from '@/i18n'
 
 /** Trang Đăng nhập – /login */
 function Login() {
+  const p = useT().auth.loginPage
   return (
     <AuthShell
       header={<AuthSiteHeader cta="register" />}
       headline={
         <AuthHeadline
           badgeIcon={Sparkles}
-          badge="Nền tảng tạo video bằng AI"
+          badge={p.badge}
           title={
             <>
-              <span className="sm:whitespace-nowrap">Đăng nhập vào</span>
+              <span className="sm:whitespace-nowrap">{p.titleLead}</span>
               <Highlight className="block" underlineClassName="left-[38%] w-[62%]">
                 StoryToScene
               </Highlight>
             </>
           }
-          description="Biến câu chuyện, kịch bản hoặc ý tưởng của bạn thành video hoàn chỉnh chỉ trong vài phút với sức mạnh AI."
+          description={p.description}
         />
       }
       illustration={<AuthIllustration />}
       card={
-        <AuthPanel eyebrow="Tài khoản của bạn" title="Đăng nhập" titleId="login-title">
+        <AuthPanel eyebrow={p.eyebrow} title={p.title} titleId="login-title">
           <LoginForm />
         </AuthPanel>
       }
       highlights={
         <AuthHighlights
-          benefits={['Tạo video từ văn bản hoặc kịch bản', 'Tự động tạo cảnh, hình ảnh, lồng tiếng', 'Dễ sử dụng, không cần kỹ năng dựng video']}
+          benefits={p.benefits}
         />
       }
     />

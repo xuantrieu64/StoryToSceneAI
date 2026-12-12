@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react'
 import { sectionIds } from '@/config/site-links'
-import { genres, type Genre } from '../data/home-content'
+import { useT } from '@/i18n'
+import { getGenres, type Genre } from '../data/home-content'
 import { Container } from './shared/Container'
 import { SectionHeading } from './shared/SectionHeading'
 
@@ -34,15 +35,18 @@ function GenreCard({ genre }: { genre: Genre }) {
 }
 
 export function GenresSection() {
+  const t = useT()
+  const g = t.home.genres
+  const genres = getGenres(t)
   return (
     <section id={sectionIds.genres} aria-labelledby="genres-title" className="bg-white py-16 lg:py-24">
       <Container>
         <SectionHeading
           id="genres-title"
           layout="split"
-          eyebrow="Studio presets • 08 thể loại cốt lõi"
-          title="Không gian cho mọi cốt truyện điện ảnh"
-          description="Chọn phong cách thị giác và định hướng kể chuyện đặc thù. Studio tự động tinh chỉnh góc máy, ánh sáng và thoại phù hợp từng thể loại."
+          eyebrow={g.eyebrow}
+          title={g.title}
+          description={g.description}
         />
         <ul className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:mt-12 lg:grid-cols-4 lg:gap-6">
           {genres.map((genre) => (

@@ -1,7 +1,8 @@
 import { Check, X } from 'lucide-react'
 import { sectionIds } from '@/config/site-links'
 import { cn } from '@/lib/utils'
-import { pricingPlans, type PricingPlan } from '../data/home-content'
+import { useT } from '@/i18n'
+import { getPricingPlans, type PricingPlan } from '../data/home-content'
 import { ActionLink } from './shared/ActionLink'
 import { homeButton } from './shared/button-styles'
 import { Container } from './shared/Container'
@@ -9,6 +10,7 @@ import { SectionHeading } from './shared/SectionHeading'
 
 function PricingCard({ plan }: { plan: PricingPlan }) {
   const { highlighted } = plan
+  const p = useT().home.pricing
 
   return (
     <article
@@ -22,7 +24,7 @@ function PricingCard({ plan }: { plan: PricingPlan }) {
     >
       {highlighted && (
         <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-jade-500 px-3 py-1 text-[11px] leading-4 font-semibold tracking-[0.04em] whitespace-nowrap text-white uppercase">
-          Phổ biến nhất • Tiết kiệm 40%
+          {p.featuredBadge}
         </span>
       )}
 
@@ -46,7 +48,7 @@ function PricingCard({ plan }: { plan: PricingPlan }) {
             <li key={f.text + (f.strong ?? '')} className="flex items-start gap-2.5 text-[13px] leading-5">
               <Icon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', included ? 'text-jade-500' : 'text-slate-300')} strokeWidth={2.25} />
               <span className={included ? 'text-slate-600' : 'text-slate-400'}>
-                {!included && <span className="sr-only">Không bao gồm: </span>}
+                {!included && <span className="sr-only">{p.notIncluded}</span>}
                 {f.strong && f.text.startsWith(' ') && <strong className="font-semibold text-slate-900">{f.strong}</strong>}
                 {f.text}
                 {f.strong && !f.text.startsWith(' ') && <strong className="font-semibold text-slate-900">{f.strong}</strong>}
@@ -58,7 +60,7 @@ function PricingCard({ plan }: { plan: PricingPlan }) {
 
       <ActionLink
         href={plan.cta.href}
-        unavailableLabel="Thanh toán trực tuyến sắp ra mắt"
+        unavailableLabel={p.checkoutUnavailable}
         className={cn('mt-8', homeButton({ variant: highlighted ? 'primary' : 'outline', size: 'block' }))}
       >
         {plan.cta.label}
@@ -68,14 +70,17 @@ function PricingCard({ plan }: { plan: PricingPlan }) {
 }
 
 export function PricingSection() {
+  const t = useT()
+  const p = t.home.pricing
+  const pricingPlans = getPricingPlans(t)
   return (
     <section id={sectionIds.pricing} aria-labelledby="pricing-title" className="border-y border-slate-100 bg-slate-50 py-16 lg:py-24">
       <Container>
         <SectionHeading
           id="pricing-title"
-          eyebrow="Chi phí linh hoạt • Không phí ẩn"
-          title="Chọn gói phù hợp với bạn"
-          description="Dành cho tác giả tiểu thuyết độc lập, nhà sáng tạo nội dung YouTube/TikTok và các đội ngũ sản xuất phim ngắn chuyên nghiệp."
+          eyebrow={p.eyebrow}
+          title={p.title}
+          description={p.description}
         />
 
         <div className="mx-auto mt-12 grid max-w-md grid-cols-1 gap-8 lg:mt-16 lg:max-w-none lg:grid-cols-3 lg:items-center lg:gap-6">
@@ -89,12 +94,12 @@ export function PricingSection() {
             <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-md bg-jade-50 text-[10px] font-bold text-jade-600">
               QR
             </span>
-            Thanh toán quét mã VietQR tự động kích hoạt tài khoản trong 30 giây. Hỗ trợ doanh nghiệp xuất hóa đơn VAT điện tử.
+            {p.paymentNote}
           </p>
           <p className="flex shrink-0 items-center gap-3 pl-10 text-xs leading-5 font-medium text-slate-700 lg:pl-0">
-            Cam kết hoàn tiền trong 7 ngày
+            {p.refund}
             <span aria-hidden="true" className="size-1 rounded-full bg-slate-400" />
-            Bảo mật dữ liệu 100%
+            {p.dataSecurity}
           </p>
         </div>
       </Container>

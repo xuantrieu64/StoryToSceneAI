@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { X } from 'lucide-react'
 import { countWords } from '../lib/chapter-parser'
-import { chapterVolume, DEFAULT_VOLUME, relabelChapter, type StoryChapter } from '../lib/story-storage'
+import { chapterVolume, defaultVolume, relabelChapter, type StoryChapter } from '../lib/story-storage'
+import { formatNumber, useT } from '@/i18n'
 
 type EditChapterDialogProps = {
   /** Chương đang sửa; null = đóng. */
@@ -30,6 +31,8 @@ export function EditChapterDialog({ chapter, otherChapters, onClose, onSave }: E
 }
 
 function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditChapterDialogProps, 'chapter'> & { chapter: StoryChapter }) {
+  const t = useT()
+  const e = t.story.edit
   const [number, setNumber] = useState(String(chapter.index))
   const [volume, setVolume] = useState(chapterVolume(chapter))
   const [title, setTitle] = useState(chapter.title)
@@ -37,9 +40,9 @@ function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditC
 
   const parsedNumber = Number(number)
   const numberError = !/^\d+$/.test(number.trim()) || parsedNumber < 1
-    ? 'Số chương phải là số nguyên dương.'
+    ? e.numberInvalid
     : otherChapters.some((other) => other.index === parsedNumber)
-      ? `Đã có chương số ${parsedNumber}.`
+      ? e.numberTaken(parsedNumber)
       : null
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -50,7 +53,7 @@ function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditC
       id: chapter.id,
       index: parsedNumber,
       label: relabelChapter(chapter.label, parsedNumber),
-      volume: volume.trim() || DEFAULT_VOLUME,
+      volume: volume.trim() || defaultVolume(),
       title: title.trim(),
       content: content.trim(),
       wordCount: countWords(content),
@@ -64,11 +67,11 @@ function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditC
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
       <header className="flex shrink-0 items-start justify-between gap-4 border-b border-[#f1f5f9] px-7 py-5 max-[560px]:px-4">
         <div>
-          <Dialog.Title className="m-0 text-xl font-bold leading-7 tracking-[-0.3px] text-[#111827]">Chỉnh sửa chương</Dialog.Title>
+          <Dialog.Title className="m-0 text-xl font-bold leading-7 tracking-[-0.3px] text-[#111827]">{e.title}</Dialog.Title>
           <Dialog.Description className="mb-0 mt-0.5 text-xs leading-5 text-[#6b7280]">{chapter.label}{chapter.title ? `: ${chapter.title}` : ''}</Dialog.Description>
         </div>
         <Dialog.Close
-          aria-label="Đóng"
+          aria-label={t.common.close}
           className="grid size-8 shrink-0 place-items-center rounded-lg text-[#9ca3af] hover:bg-gray-50 hover:text-[#4b5563] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
         >
           <X aria-hidden="true" className="size-5" />
@@ -77,7 +80,7 @@ function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditC
 
       <div className="grid min-h-0 flex-1 grid-cols-[140px_minmax(0,1fr)] content-start gap-x-4 gap-y-4 overflow-y-auto px-7 py-5 max-[560px]:grid-cols-1 max-[560px]:px-4">
         <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-bold text-[#334155]">Số chương</span>
+          <span className="text-xs font-bold text-[#334155]">{e.number}</span>
           <input
             aria-describedby={numberError ? 'chapter-number-error' : undefined}
             aria-invalid={numberError ? true : undefined}
@@ -89,8 +92,8 @@ function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditC
           />
         </label>
         <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-bold text-[#334155]">Tập</span>
-          <input className={inputClass} onChange={(event) => setVolume(event.target.value)} placeholder={DEFAULT_VOLUME} value={volume} />
+          <span className="text-xs font-bold text-[#334155]">{e.volume}</span>
+          <input className={inputClass} onChange={(event) => setVolume(event.target.value)} placeholder={defaultVolume()} value={volume} />
         </label>
         {numberError && (
           <p className="col-span-full -mt-2 mb-0 text-xs text-[#dc2626]" id="chapter-number-error" role="alert">
@@ -98,13 +101,13 @@ function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditC
           </p>
         )}
         <label className="col-span-full flex flex-col gap-1.5">
-          <span className="text-xs font-bold text-[#334155]">Tên chương</span>
-          <input className={inputClass} onChange={(event) => setTitle(event.target.value)} placeholder="Để trống sẽ hiển thị theo số chương" value={title} />
+          <span className="text-xs font-bold text-[#334155]">{e.chapterTitle}</span>
+          <input className={inputClass} onChange={(event) => setTitle(event.target.value)} placeholder={e.titlePlaceholder} value={title} />
         </label>
         <label className="col-span-full flex flex-col gap-1.5">
           <span className="flex items-baseline justify-between text-xs font-bold text-[#334155]">
-            Nội dung chương
-            <span className="font-normal text-[#9ca3af]">{countWords(content).toLocaleString('vi-VN')} chữ</span>
+            {e.content}
+            <span className="font-normal text-[#9ca3af]">{t.story.words(formatNumber(countWords(content)))}</span>
           </span>
           <textarea
             className="h-[280px] w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 text-sm leading-6 text-[#1f2937] outline-none focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15 max-[560px]:h-[320px]"
@@ -120,14 +123,14 @@ function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditC
           onClick={onClose}
           type="button"
         >
-          Hủy
+          {t.common.cancel}
         </button>
         <button
           className="min-h-10 rounded-lg bg-[#39b536] px-6 text-sm font-semibold text-white shadow-sm hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:opacity-50"
           disabled={numberError !== null}
           type="submit"
         >
-          Lưu thay đổi
+          {t.common.saveChanges}
         </button>
       </footer>
     </form>

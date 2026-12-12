@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Pencil, Trash2 } from 'lucide-react'
 import { CHAPTER_PAGE_SIZES, chapterVolume, type StoryChapter } from '../lib/story-storage'
+import { formatNumber, useT } from '@/i18n'
 
 /** Các số trang hiển thị: 1 … (trang hiện tại ±1) … trang cuối; null = dấu "…". */
 function pageItems(page: number, pageCount: number): (number | null)[] {
@@ -39,20 +40,22 @@ export function ChapterTable({
   onPageChange,
   onPageSizeChange,
 }: ChapterTableProps) {
+  const t = useT()
+  const c = t.story.table
   const selectedInFilter = filteredIds.filter((id) => selectedIds.has(id)).length
   const allSelected = filteredIds.length > 0 && selectedInFilter === filteredIds.length
   const someSelected = selectedInFilter > 0 && !allSelected
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
 
   return (
-    <section aria-label="Danh sách chương" className="mt-5 overflow-hidden rounded-xl border border-[#e5e7eb] bg-white">
+    <section aria-label={c.label} className="mt-5 overflow-hidden rounded-xl border border-[#e5e7eb] bg-white">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[860px] border-collapse text-left text-sm leading-5">
           <thead>
             <tr className="border-b border-[#e5e7eb] bg-[#f9fafb] text-[#6b7280]">
               <th className="w-12 py-3 pl-5 pr-2" scope="col">
                 <input
-                  aria-label={allSelected ? 'Bỏ chọn tất cả chương' : 'Chọn tất cả chương'}
+                  aria-label={allSelected ? c.deselectAll : c.selectAll}
                   checked={allSelected}
                   className="size-4 cursor-pointer accent-[#39b536]"
                   onChange={(event) => onToggle(filteredIds, event.target.checked)}
@@ -62,12 +65,12 @@ export function ChapterTable({
                   type="checkbox"
                 />
               </th>
-              <th className="w-[84px] px-3 py-3 font-medium" scope="col">Chương</th>
-              <th className="w-[112px] px-3 py-3 font-medium" scope="col">Tập</th>
-              <th className="w-[22%] px-3 py-3 font-medium" scope="col">Tên chương</th>
-              <th className="px-3 py-3 font-medium" scope="col">Nội dung chương</th>
-              <th className="w-[130px] px-3 py-3 font-medium" scope="col">Sự kiện</th>
-              <th className="w-[196px] px-3 py-3 text-center font-medium" scope="col">Thao tác</th>
+              <th className="w-[84px] px-3 py-3 font-medium" scope="col">{c.chapter}</th>
+              <th className="w-[112px] px-3 py-3 font-medium" scope="col">{c.volume}</th>
+              <th className="w-[22%] px-3 py-3 font-medium" scope="col">{c.title}</th>
+              <th className="px-3 py-3 font-medium" scope="col">{c.content}</th>
+              <th className="w-[130px] px-3 py-3 font-medium" scope="col">{c.events}</th>
+              <th className="w-[196px] px-3 py-3 text-center font-medium" scope="col">{c.actions}</th>
             </tr>
           </thead>
           <tbody>
@@ -78,7 +81,7 @@ export function ChapterTable({
                 <tr className={`border-b border-[#f1f5f9] last:border-b-0 ${checked ? 'bg-[#f3faf2]' : 'hover:bg-[#f9fafb]'}`} key={chapter.id}>
                   <td className="py-3.5 pl-5 pr-2 align-top">
                     <input
-                      aria-label={`Chọn ${chapter.label}${chapter.title ? `: ${chapter.title}` : ''}`}
+                      aria-label={c.select(chapter.label, chapter.title)}
                       checked={checked}
                       className="size-4 cursor-pointer accent-[#39b536]"
                       onChange={(event) => onToggle([chapter.id], event.target.checked)}
@@ -93,29 +96,29 @@ export function ChapterTable({
                     <span className="line-clamp-2 break-words">{name}</span>
                   </td>
                   <td className="px-3 py-3.5 align-top text-[13px] text-[#4b5563]">
-                    <span className="line-clamp-2 break-words">{chapter.content || 'Không có'}</span>
-                    <span className="mt-0.5 block text-xs text-[#9ca3af]">{chapter.wordCount.toLocaleString('vi-VN')} chữ</span>
+                    <span className="line-clamp-2 break-words">{chapter.content || c.empty}</span>
+                    <span className="mt-0.5 block text-xs text-[#9ca3af]">{t.story.words(formatNumber(chapter.wordCount))}</span>
                   </td>
-                  <td className="px-3 py-3.5 align-top text-[13px] text-[#9ca3af]">Chưa phân tích</td>
+                  <td className="px-3 py-3.5 align-top text-[13px] text-[#9ca3af]">{c.notAnalyzed}</td>
                   <td className="px-3 py-3 align-top">
                     <div className="flex items-center justify-center gap-1">
                       <button
-                        aria-label={`Chỉnh sửa ${chapter.label}`}
+                        aria-label={c.editLabel(chapter.label)}
                         className="inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] text-[#374151] hover:bg-[#f3f4f6] focus-visible:outline-2 focus-visible:outline-[#39b536]"
                         onClick={() => onEdit(chapter)}
                         type="button"
                       >
                         <Pencil aria-hidden="true" className="size-3.5" />
-                        Chỉnh sửa
+                        {c.edit}
                       </button>
                       <button
-                        aria-label={`Xóa ${chapter.label}`}
+                        aria-label={c.deleteLabel(chapter.label)}
                         className="inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] text-[#dc2626] hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-[#dc2626]"
                         onClick={() => onDelete(chapter)}
                         type="button"
                       >
                         <Trash2 aria-hidden="true" className="size-3.5" />
-                        Xóa
+                        {c.delete}
                       </button>
                     </div>
                   </td>
@@ -128,25 +131,25 @@ export function ChapterTable({
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#f1f5f9] px-5 py-3 text-[13px] text-[#6b7280]">
         <span aria-live="polite">
-          Tổng {total} mục
-          {selectedInFilter > 0 && <span className="text-[#39b536]"> · Đã chọn {selectedInFilter}</span>}
+          {c.total(total)}
+          {selectedInFilter > 0 && <span className="text-[#39b536]">{c.selected(selectedInFilter)}</span>}
         </span>
         <div className="flex items-center gap-3">
           <select
-            aria-label="Số chương mỗi trang"
+            aria-label={c.perPage}
             className="h-8 rounded-md border border-[#e5e7eb] bg-white px-2 text-[13px] text-[#374151] outline-none focus:border-[#39b536]"
             onChange={(event) => onPageSizeChange(Number(event.target.value))}
             value={pageSize}
           >
             {CHAPTER_PAGE_SIZES.map((size) => (
               <option key={size} value={size}>
-                {size} / trang
+                {c.perPageOption(size)}
               </option>
             ))}
           </select>
-          <nav aria-label="Phân trang" className="flex items-center gap-1">
+          <nav aria-label={c.pagination} className="flex items-center gap-1">
             <button
-              aria-label="Trang trước"
+              aria-label={c.prevPage}
               className="grid size-8 place-items-center rounded-md hover:bg-[#f3f4f6] disabled:cursor-not-allowed disabled:opacity-40"
               disabled={page <= 1}
               onClick={() => onPageChange(page - 1)}
@@ -174,7 +177,7 @@ export function ChapterTable({
               ),
             )}
             <button
-              aria-label="Trang sau"
+              aria-label={c.nextPage}
               className="grid size-8 place-items-center rounded-md hover:bg-[#f3f4f6] disabled:cursor-not-allowed disabled:opacity-40"
               disabled={page >= pageCount}
               onClick={() => onPageChange(page + 1)}

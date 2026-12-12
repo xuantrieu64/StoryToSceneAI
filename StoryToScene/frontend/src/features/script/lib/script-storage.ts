@@ -8,6 +8,7 @@
  *  TODO(api): thay bằng API kịch bản khi backend sẵn sàng.
  * ============================================================================
  */
+import { getT } from '@/i18n'
 import { isEmptyBlock, normalizeBlocks, serializeBlocks, summarizeScenes, type ScriptBlock } from './script-blocks'
 
 export type ScriptScene = {
@@ -130,8 +131,8 @@ export function createScript(input: { episode: number; title: string; content?: 
 /** Giới hạn mỗi lần thêm hàng loạt để tránh dán nhầm cả cuốn truyện. */
 export const BULK_SCRIPT_LIMIT = 100
 
-/** "Tập 3: Tên" / "Tập 3 - Tên" → "Tên" (số tập do hệ thống tự đánh). */
-const stripEpisodePrefix = (line: string) => line.replace(/^\s*tập\s*\d+\s*[:.\-–]\s*/iu, '').trim()
+/** "Tập 3: Tên" / "Episode 3 - Tên" → "Tên" (số tập do hệ thống tự đánh). */
+const stripEpisodePrefix = (line: string) => line.replace(/^\s*(?:tập|episode)\s*\d+\s*[:.\-–]\s*/iu, '').trim()
 
 /** Mỗi dòng không trống là một tên kịch bản (tối đa 120 ký tự). */
 export function parseBulkTitles(text: string) {
@@ -145,10 +146,11 @@ export function parseBulkTitles(text: string) {
 /** Dòng có chữ đầu tiên của nội dung – dùng làm đoạn trích trên thẻ. */
 export const contentExcerpt = (content: string) => content.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? ''
 
-export const scriptHeading =(script: Script) => `Tập ${script.episode}: ${script.title}`
+export const scriptHeading = (script: Script) => getT().script.heading(script.episode, script.title)
 
 /** "Cảnh 1. Tiệm sách cũ · Đêm mưa" – phần đầu dòng tóm tắt cảnh. */
 export function sceneHeading(scene: ScriptScene, index: number) {
   const place = [scene.location.trim(), scene.time.trim()].filter(Boolean).join(' · ')
-  return place ? `Cảnh ${index + 1}. ${place}` : `Cảnh ${index + 1}`
+  const s = getT().script
+  return place ? s.sceneWithPlace(index + 1, place) : s.scene(index + 1)
 }

@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils'
-import { formatClock, formatDuration, sceneTitle, totalDuration } from '../lib/storyboard-storage'
+import { formatClock, formatDuration, sceneTitle, shotSizeLabel, totalDuration } from '../lib/storyboard-storage'
 import type { StoryboardViewProps } from './StoryboardViews'
+import { useT } from '@/i18n'
 
 /** Bề rộng tối thiểu cho mỗi giây – màn hẹp thì trục cuộn ngang thay vì ép khối quá nhỏ. */
 const MIN_PX_PER_SECOND = 22
@@ -21,6 +22,8 @@ function tickStep(total: number) {
  * Bảng chi tiết, chat và hộp sửa đều ghi chung một nguồn dữ liệu). Bấm khối → mở chi tiết để xem / sửa.
  */
 export function ShotTimeline({ storyboard, selectedShot, highlightedShot, onOpenShot }: StoryboardViewProps) {
+  const sb = useT().storyboard
+  const m = sb.timeline
   const total = Math.max(1, totalDuration(storyboard))
   const step = tickStep(total)
   const ticks = Array.from({ length: Math.floor(total / step) + 1 }, (_, index) => index * step)
@@ -42,8 +45,8 @@ export function ShotTimeline({ storyboard, selectedShot, highlightedShot, onOpen
   return (
     <div>
       <p className="m-0 mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-[13px] font-bold uppercase tracking-[0.04em] text-[#111827]">Nhịp phim · {formatDuration(totalDuration(storyboard))}</span>
-        <span className="text-xs text-[#6b7280]">Khối rộng theo thời lượng cú máy; bấm để xem chi tiết</span>
+        <span className="text-[13px] font-bold uppercase tracking-[0.04em] text-[#111827]">{m.title(formatDuration(totalDuration(storyboard)))}</span>
+        <span className="text-xs text-[#6b7280]">{m.hint}</span>
       </p>
 
       <div className="overflow-x-auto rounded-xl border border-[#eceef1] bg-white">
@@ -83,7 +86,7 @@ export function ShotTimeline({ storyboard, selectedShot, highlightedShot, onOpen
                     return (
                       <li className="absolute inset-y-2 px-[2px]" key={shot.id} style={{ left: percent(start), width: percent(shot.duration) }}>
                         <button
-                          aria-label={`Cú máy ${shot.number}, ${shot.size}, ${shot.duration} giây, bắt đầu ${formatClock(start)}${shot.dialogue ? ', có thoại' : ''}${shot.sound ? ', có âm thanh' : ''}. Mở chi tiết`}
+                          aria-label={m.shotLabel(shot.number, shotSizeLabel(shot.size), shot.duration, formatClock(start), Boolean(shot.dialogue), Boolean(shot.sound))}
                           className={cn(
                             'relative flex h-full w-full flex-col overflow-hidden rounded-lg border border-l-[3px] bg-[#f3faf2] px-2 pt-1.5 text-left transition-[border-color,box-shadow,background-color] hover:bg-[#e8f5e7] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#39b536]',
                             active ? 'border-[#39b536] shadow-[0_0_0_3px_rgba(57,181,54,0.15)]' : 'border-[#cfe9cd] border-l-[#39b536]',
@@ -96,7 +99,7 @@ export function ShotTimeline({ storyboard, selectedShot, highlightedShot, onOpen
                             <span className="text-[13px] font-bold text-[#111827]">{shot.number}</span>
                             <span className="text-[11px] tabular-nums text-[#6b7280]">{shot.duration}s</span>
                           </span>
-                          <span className="block truncate text-[11px] text-[#4b5563]">{shot.size}</span>
+                          <span className="block truncate text-[11px] text-[#4b5563]">{shotSizeLabel(shot.size)}</span>
 
                           {/* Đường thoại (xanh dương) / âm thanh (xanh lá nhạt) ở cạnh dưới */}
                           <span aria-hidden="true" className="absolute inset-x-0 bottom-0 flex flex-col gap-px">
@@ -115,17 +118,17 @@ export function ShotTimeline({ storyboard, selectedShot, highlightedShot, onOpen
       </div>
 
       {(hasDialogue || hasSound) && (
-        <ul aria-label="Chú thích" className="m-0 mt-3 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-xs text-[#6b7280]">
+        <ul aria-label={m.legend} className="m-0 mt-3 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-xs text-[#6b7280]">
           {hasDialogue && (
             <li className="inline-flex items-center gap-1.5">
               <span aria-hidden="true" className={cn('h-[3px] w-5 rounded-full', DIALOGUE_COLOR)} />
-              Thoại
+              {sb.dialogue}
             </li>
           )}
           {hasSound && (
             <li className="inline-flex items-center gap-1.5">
               <span aria-hidden="true" className={cn('h-[3px] w-5 rounded-full', SOUND_COLOR)} />
-              Âm thanh
+              {sb.sound}
             </li>
           )}
         </ul>

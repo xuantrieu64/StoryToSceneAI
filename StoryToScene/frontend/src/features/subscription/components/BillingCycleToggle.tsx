@@ -1,3 +1,4 @@
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { YEARLY_DISCOUNT, type BillingCycle } from '../data/plans'
 
@@ -7,6 +8,7 @@ type BillingCycleToggleProps = {
 }
 
 export function BillingCycleToggle({ value, onChange }: BillingCycleToggleProps) {
+  const c = useT().subscription.cycle
   const option = (cycle: BillingCycle, label: string) => (
     <button
       aria-checked={value === cycle}
@@ -28,16 +30,16 @@ export function BillingCycleToggle({ value, onChange }: BillingCycleToggleProps)
             value === 'yearly' ? 'bg-white/20 text-white' : 'bg-jade-50 text-jade-600',
           )}
         >
-          Tiết kiệm {Math.round(YEARLY_DISCOUNT * 100)}%
+          {c.save(Math.round(YEARLY_DISCOUNT * 100))}
         </span>
       )}
     </button>
   )
 
   return (
-    <div aria-label="Chu kỳ thanh toán" className="flex flex-wrap items-center gap-1" role="radiogroup">
-      {option('monthly', 'Thanh toán theo tháng')}
-      {option('yearly', 'Thanh toán theo năm')}
+    <div aria-label={c.label} className="flex flex-wrap items-center gap-1" role="radiogroup">
+      {option('monthly', c.monthly)}
+      {option('yearly', c.yearly)}
     </div>
   )
 }

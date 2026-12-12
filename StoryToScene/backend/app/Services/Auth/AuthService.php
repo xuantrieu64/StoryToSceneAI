@@ -32,7 +32,7 @@ class AuthService
             if ($verifiedUser !== null) {
                 throw new AuthException(
                     AuthErrorCode::EMAIL_ALREADY_REGISTERED,
-                    'Không thể đăng ký bằng email này.',
+                    __('Không thể đăng ký bằng email này.'),
                     422,
                 );
             }
@@ -85,7 +85,7 @@ class AuthService
         $email = mb_strtolower(trim($email));
 
         if (! $this->otpService->verify($email, OtpService::PURPOSE_REGISTER, $otp)) {
-            throw new AuthException(AuthErrorCode::OTP_INVALID, 'Mã xác minh không hợp lệ hoặc đã hết hạn.', 422);
+            throw new AuthException(AuthErrorCode::OTP_INVALID, __('Mã xác minh không hợp lệ hoặc đã hết hạn.'), 422);
         }
 
         return DB::transaction(function () use ($email, $request): array {
@@ -94,7 +94,7 @@ class AuthService
             if ($user === null) {
                 throw new AuthException(
                     AuthErrorCode::OTP_INVALID,
-                    'Mã xác minh không hợp lệ hoặc đã hết hạn.',
+                    __('Mã xác minh không hợp lệ hoặc đã hết hạn.'),
                     422,
                 );
             }
@@ -120,7 +120,7 @@ class AuthService
         if (RateLimiter::tooManyAttempts($loginKey, 5)) {
             throw new AuthException(
                 AuthErrorCode::TOO_MANY_REQUESTS,
-                'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.',
+                __('Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.'),
                 429,
             );
         }
@@ -129,13 +129,13 @@ class AuthService
 
         if ($user === null || $user->password === null || ! Hash::check($password, $user->password)) {
             RateLimiter::hit($loginKey, 60);
-            throw new AuthException(AuthErrorCode::INVALID_CREDENTIALS, 'Email hoặc mật khẩu không chính xác.', 401);
+            throw new AuthException(AuthErrorCode::INVALID_CREDENTIALS, __('Email hoặc mật khẩu không chính xác.'), 401);
         }
 
         RateLimiter::clear($loginKey);
 
         if ($user->email_verified_at === null) {
-            throw new AuthException(AuthErrorCode::EMAIL_UNVERIFIED, 'Vui lòng xác minh email trước khi đăng nhập.', 403);
+            throw new AuthException(AuthErrorCode::EMAIL_UNVERIFIED, __('Vui lòng xác minh email trước khi đăng nhập.'), 403);
         }
 
         if ($user->hasTwoFactorEnabled()) {
@@ -170,7 +170,7 @@ class AuthService
     {
         $refreshToken = $request->cookie('refresh_token');
         if (! is_string($refreshToken) || $refreshToken === '') {
-            throw new AuthException(AuthErrorCode::TOKEN_INVALID, 'Refresh token không hợp lệ.', 401);
+            throw new AuthException(AuthErrorCode::TOKEN_INVALID, __('Refresh token không hợp lệ.'), 401);
         }
 
         $issued = $this->tokens->refresh($refreshToken, $request);

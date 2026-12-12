@@ -12,7 +12,7 @@
  *  load/save/create bên dưới bằng lời gọi API và bỏ localStorage.
  * ============================================================================
  */
-import { settingFields, storyGenres, visualStyles } from '../data/project-catalog'
+import { settingFieldKeys, storyGenreIds, visualStyleIds } from '../data/project-catalog'
 import type {
   AiLanguage,
   AspectRatio,
@@ -90,15 +90,15 @@ export function saveProjects(projects: Project[]) {
 const isString = (value: unknown): value is string => typeof value === 'string'
 const oneOf = <T extends string>(value: unknown, options: readonly T[], fallback: T): T =>
   options.includes(value as T) ? (value as T) : fallback
-const idOrNull = <T extends string>(value: unknown, options: readonly { id: T }[]): T | null =>
-  options.some((option) => option.id === value) ? (value as T) : null
+const idOrNull = <T extends string>(value: unknown, options: readonly T[]): T | null =>
+  options.includes(value as T) ? (value as T) : null
 const count = (value: unknown) => (typeof value === 'number' && value >= 0 ? Math.floor(value) : 0)
 
 function normalizeSetting(value: unknown): ProjectSetting | null {
   if (!value || typeof value !== 'object') return null
   const source = value as Record<string, unknown>
   const setting: ProjectSetting = {}
-  for (const { key } of settingFields) {
+  for (const key of settingFieldKeys) {
     const field = source[key]
     if (isString(field) && field.trim()) setting[key] = field.trim()
   }
@@ -117,8 +117,8 @@ function normalizeProject(value: unknown): Project | null {
     name: item.name.trim(),
     type: oneOf<ProjectType>(item.type, ['novel', 'script'], 'novel'),
     genreNote: isString(item.genreNote) && item.genreNote.trim() ? item.genreNote.trim() : null,
-    storyGenreId: idOrNull<StoryGenreId>(item.storyGenreId, storyGenres),
-    visualStyleId: idOrNull<VisualStyleId>(item.visualStyleId, visualStyles),
+    storyGenreId: idOrNull<StoryGenreId>(item.storyGenreId, storyGenreIds),
+    visualStyleId: idOrNull<VisualStyleId>(item.visualStyleId, visualStyleIds),
     aspectRatio: oneOf<AspectRatio>(item.aspectRatio, ['16:9', '9:16'], '16:9'),
     aiLanguage: oneOf<AiLanguage>(item.aiLanguage, ['vi', 'en'], 'vi'),
     setting: normalizeSetting(item.setting),

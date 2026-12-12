@@ -17,8 +17,8 @@ export type DirectorSession = {
   generating: Record<string, true>
 }
 
-export const DIRECTOR_GREETING =
-  'Chào bạn, mình là Trợ lý đạo diễn. Mình đọc kịch bản của tập đang chọn, chia cảnh rồi viết bảng phân cảnh từng cú máy, sau đó tạo khung hình cho từng cú máy. Có bảng rồi thì nhắn số cú máy bạn muốn sửa, ví dụ “cú máy 5 đổi sang toàn cảnh”.'
+/** Lời chào lưu bằng khóa này; khi hiển thị đổi sang `t.storyboard.greeting` theo ngôn ngữ hiện tại. */
+export const DIRECTOR_GREETING = '__director_greeting__'
 
 const sessions = new Map<string, DirectorSession>()
 const listeners = new Map<string, Set<() => void>>()

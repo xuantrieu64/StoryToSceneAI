@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 import { CHARACTER_DESCRIPTION_LIMIT, CHARACTER_NAME_LIMIT, KIND_LABELS, type EntityKind } from '../lib/character-storage'
 
 export type CharacterFormValues = { kind: EntityKind; name: string; description: string }
@@ -18,29 +19,7 @@ type CharacterFormDialogProps = {
 }
 
 /** Nhãn & gợi ý theo loại. Địa điểm / Đạo cụ mới giữ cấu trúc form, chưa lưu được. */
-const FIELDS: Record<EntityKind, { name: string; namePlaceholder: string; description: string; descriptionPlaceholder: string; enabled: boolean }> = {
-  character: {
-    name: 'Tên (đúng như trong cột Thoại)',
-    namePlaceholder: 'Vd. Linh',
-    description: 'Ngoại hình',
-    descriptionPlaceholder: 'Ví dụ: Nữ 22 tuổi, dáng gầy, tóc đen dài buộc thấp, áo bà ba trắng, khăn tang trắng.',
-    enabled: true,
-  },
-  location: {
-    name: 'Tên (đúng như trong tiêu đề cảnh)',
-    namePlaceholder: 'Vd. Tiệm sách cũ',
-    description: 'Mô tả bối cảnh',
-    descriptionPlaceholder: 'Ví dụ: Tiệm sách nhỏ, kệ gỗ cao chạm trần, đèn vàng, mùi giấy cũ, cửa kính mờ hơi nước.',
-    enabled: false,
-  },
-  prop: {
-    name: 'Tên đạo cụ',
-    namePlaceholder: 'Vd. Phong bì giấy dó',
-    description: 'Mô tả đạo cụ',
-    descriptionPlaceholder: 'Ví dụ: Phong bì giấy dó màu ngà, mép sờn, không đề tên người gửi.',
-    enabled: false,
-  },
-}
+const ENABLED: Record<EntityKind, boolean> = { character: true, location: false, prop: false }
 
 const inputBase = 'w-full rounded-lg border bg-white px-3 text-sm text-[#1f2937] outline-none placeholder:text-[#9ca3af] focus:ring-2'
 const inputState = (error: boolean) => (error ? 'border-[#dc2626] focus:border-[#dc2626] focus:ring-[#dc2626]/15' : 'border-[#e2e8f0] focus:border-[#39b536] focus:ring-[#39b536]/15')
@@ -54,10 +33,12 @@ export function CharacterFormDialog({ open, mode, initial, validateName, onClose
   const [submitted, setSubmitted] = useState(false)
   const nameRef = useRef<HTMLInputElement>(null)
   const descriptionRef = useRef<HTMLTextAreaElement>(null)
-  const fields = FIELDS[kind]
+  const t = useT()
+  const f = t.characters.form
+  const fields = { ...f.fields[kind], enabled: ENABLED[kind] }
 
-  const nameError = !name.trim() ? 'Vui lòng nhập tên.' : validateName(kind, name)
-  const descriptionError = !description.trim() ? `Vui lòng nhập ${fields.description.toLocaleLowerCase('vi')}.` : null
+  const nameError = !name.trim() ? f.nameRequired : validateName(kind, name)
+  const descriptionError = !description.trim() ? f.descriptionRequired(fields.description) : null
   // Trùng tên báo ngay khi gõ; lỗi bỏ trống chỉ báo sau khi bấm Lưu
   const showNameError = nameError !== null && (submitted || Boolean(name.trim()))
   const showDescriptionError = submitted && descriptionError !== null
@@ -84,10 +65,10 @@ export function CharacterFormDialog({ open, mode, initial, validateName, onClose
           >
             <header className="flex shrink-0 items-start justify-between gap-4 px-6 pt-5 max-[560px]:px-4">
               <Dialog.Title className="m-0 text-lg font-bold leading-7 tracking-[-0.3px] text-[#111827]">
-                {mode === 'create' ? 'Thêm nhân vật' : `Sửa ${KIND_LABELS[kind].toLocaleLowerCase('vi')}`}
+                {mode === 'create' ? f.addTitle : f.editTitle(KIND_LABELS[kind])}
               </Dialog.Title>
               <Dialog.Close
-                aria-label="Đóng"
+                aria-label={t.common.close}
                 className="grid size-8 shrink-0 place-items-center rounded-lg text-[#9ca3af] hover:bg-gray-50 hover:text-[#4b5563] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
               >
                 <X aria-hidden="true" className="size-5" />
@@ -96,8 +77,8 @@ export function CharacterFormDialog({ open, mode, initial, validateName, onClose
 
             <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-4 max-[560px]:px-4">
               {mode === 'create' && (
-                <div aria-label="Loại" className="mb-5 flex flex-wrap gap-2" role="tablist">
-                  {(Object.keys(FIELDS) as EntityKind[]).map((option) => (
+                <div aria-label={f.kindTabs} className="mb-5 flex flex-wrap gap-2" role="tablist">
+                  {(Object.keys(ENABLED) as EntityKind[]).map((option) => (
                     <button
                       aria-selected={kind === option}
                       className={cn(
@@ -165,28 +146,28 @@ export function CharacterFormDialog({ open, mode, initial, validateName, onClose
                     <span />
                   )}
                   <span className="shrink-0 text-xs tabular-nums text-[#9ca3af]" id={`${ids.description}-count`}>
-                    {description.length}/{CHARACTER_DESCRIPTION_LIMIT} ký tự
+                    {f.chars(description.length, CHARACTER_DESCRIPTION_LIMIT)}
                   </span>
                 </div>
               </div>
 
               {!fields.enabled && (
                 <p className="mb-0 mt-3 rounded-lg bg-[#f9fafb] px-3 py-2 text-xs leading-5 text-[#6b7280]">
-                  Lưu {KIND_LABELS[kind].toLocaleLowerCase('vi')} sẽ sớm được hỗ trợ. Hiện bạn có thể thêm Nhân vật.
+                  {f.kindUnsupported(KIND_LABELS[kind])}
                 </p>
               )}
             </div>
 
             <footer className="flex shrink-0 items-center justify-end gap-3 px-6 pb-5 pt-4 max-[560px]:px-4">
               <button className="min-h-10 rounded-lg bg-[#f3f4f6] px-5 text-sm font-medium text-[#374151] hover:bg-[#e5e7eb]" onClick={onClose} type="button">
-                Hủy
+                {t.common.cancel}
               </button>
               <button
                 className="min-h-10 rounded-lg bg-[#39b536] px-6 text-sm font-semibold text-white shadow-sm hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={!fields.enabled}
                 type="submit"
               >
-                Lưu
+                {t.common.save}
               </button>
             </footer>
           </form>

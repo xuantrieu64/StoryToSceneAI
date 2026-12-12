@@ -1,4 +1,5 @@
 import { Play } from 'lucide-react'
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { Tutorial, TutorialLanguage } from '../data/tutorials'
 import { getYouTubeId, youTubeThumbnailUrl } from '../lib/youtube'
@@ -11,6 +12,7 @@ type LessonCardProps = {
 
 /** Thẻ một bài hướng dẫn: thumbnail (số thứ tự + thời lượng), tiêu đề, mô tả. Bấm để mở video. */
 export function LessonCard({ lesson, language, onOpen }: LessonCardProps) {
+  const t = useT().tutorials
   const video = lesson.videos[language]
   const id = getYouTubeId(video.youtube)
   const thumb = lesson.thumbnail === 'youtube' ? (id ? youTubeThumbnailUrl(id) : null) : lesson.thumbnail
@@ -20,7 +22,7 @@ export function LessonCard({ lesson, language, onOpen }: LessonCardProps) {
       <button
         type="button"
         onClick={onOpen}
-        aria-label={`Xem bài ${lesson.number}: ${lesson.title}${video.duration ? `, ${video.duration}` : ''}${id ? '' : ' (video sắp ra mắt)'}`}
+        aria-label={t.watchLesson(lesson.number, lesson.title, video.duration, !!id)}
         className="relative block aspect-[696/432] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-xs transition-shadow outline-none group-hover:shadow-lg focus-visible:ring-4 focus-visible:ring-jade-500/30"
       >
         {thumb && <img src={thumb} alt="" width={696} height={432} loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />}
@@ -46,7 +48,7 @@ export function LessonCard({ lesson, language, onOpen }: LessonCardProps) {
           aria-hidden="true"
           className="absolute right-2.5 bottom-2.5 rounded-md bg-slate-900/80 px-1.5 py-0.5 text-xs leading-5 font-medium text-white tabular-nums"
         >
-          {video.duration ?? (id ? 'Video' : 'Sắp ra mắt')}
+          {video.duration ?? (id ? t.video : t.comingSoon)}
         </span>
       </button>
       <h3 className="mt-3.5 text-base leading-6 font-semibold text-slate-900">

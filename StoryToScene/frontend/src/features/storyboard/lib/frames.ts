@@ -11,6 +11,7 @@
  */
 import type { GenerationTierId } from '@/features/characters/data/generation-tiers'
 import { allShots, loadStoryboards, type Shot, type Storyboard } from './storyboard-storage'
+import { getT } from '@/i18n'
 
 /** Thời gian mô phỏng tạo một ảnh. */
 export const FRAME_MS = 5000
@@ -106,9 +107,14 @@ export function shotsMissingFrames(storyboard: Storyboard, now = Date.now()) {
     .map((shot) => shot.number)
 }
 
+/** Getter → theo ngôn ngữ giao diện. */
 export const TIER_DESCRIPTIONS: Record<GenerationTierId, string> = {
-  standard: 'Thường: tạo nhanh, đủ để duyệt bố cục và nhịp cảnh.',
-  premium: 'Cao cấp: nét hơn, giữ mặt nhân vật theo ảnh mẫu (tối đa 4 người mỗi ảnh).',
+  get standard() {
+    return getT().storyboard.tierDescriptions.standard
+  },
+  get premium() {
+    return getT().storyboard.tierDescriptions.premium
+  },
 }
 
 /** Tiến độ khung hình của cả dự án (mọi tập đã có bảng phân cảnh) – cho Sidebar / Tổng quan. */

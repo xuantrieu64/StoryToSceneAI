@@ -1,5 +1,6 @@
 import axios, { AxiosError, type AxiosRequestConfig, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import { getAccessToken, setAccessToken } from '@/auth/tokenStorage'
+import { getLocale, getT } from '@/i18n'
 import type { ApiError, ApiFieldErrors, SessionResponse } from '@/types/auth'
 
 const configuredBaseUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '')
@@ -50,8 +51,10 @@ function normalizeApiError(error: unknown): ApiError {
       message: typeof record.message === 'string'
         ? record.message
         : error.response
-          ? 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.'
-          : 'Không thể kết nối máy chủ. Vui lòng thử lại.',
+          ? getT().common.genericError
+          : error.code === 'ECONNABORTED'
+            ? getT().common.timeoutError
+            : getT().common.networkError,
       status: error.response?.status ?? 0,
       fieldErrors,
     }
@@ -59,7 +62,7 @@ function normalizeApiError(error: unknown): ApiError {
 
   return {
     code: 'network_error',
-    message: 'Không thể kết nối máy chủ. Vui lòng thử lại.',
+    message: getT().common.networkError,
     status: 0,
   }
 }
@@ -115,7 +118,14 @@ export function isApiError(error: unknown): error is ApiError {
     && typeof record.status === 'number'
 }
 
+/** Báo ngôn ngữ giao diện cho backend để thông báo lỗi / email trả về đúng ngôn ngữ. */
+function withLocale(config: InternalAxiosRequestConfig) {
+  config.headers.set('Accept-Language', getLocale())
+  return config
+}
+
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  withLocale(config)
   const token = getAccessToken()
   if (token) config.headers.set('Authorization', `Bearer ${token}`)
   return config
@@ -159,7 +169,7 @@ api.interceptors.response.use(
 export async function getBackendHealth(): Promise<unknown> {
   const response = await axios.get(`${apiRootUrl}/health`, {
     timeout: 15_000,
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', 'Accept-Language': getLocale() },
   })
   return response.data
 }
@@ -199,6 +209,7 @@ export const rootApi = axios.create({
 })
 
 rootApi.interceptors.request.use((config) => {
+  withLocale(config)
   const token = getAuthToken()
   if (token) config.headers.set('Authorization', `Bearer ${token}`)
   return config
@@ -217,13 +228,13 @@ rootApi.interceptors.response.use(undefined, (error: unknown) => {
 })
 
 /** Thông báo lỗi dễ đọc từ phản hồi Laravel (validation 422, 403, 404…). */
-export function apiErrorMessage(error: unknown, fallback = 'Đã có lỗi xảy ra. Vui lòng thử lại.'): string {
+export function apiErrorMessage(error: unknown, fallback = getT().common.genericError): string {
   if (error instanceof AxiosError) {
     const data = error.response?.data as { message?: string; errors?: Record<string, string[]> } | undefined
     const firstFieldError = data?.errors ? Object.values(data.errors)[0]?.[0] : undefined
     if (firstFieldError) return firstFieldError
     if (data?.message) return data.message
-    if (!error.response) return 'Không kết nối được máy chủ. Kiểm tra mạng và thử lại.'
+    if (!error.response) return error.code === 'ECONNABORTED' ? getT().common.timeoutError : getT().common.networkError
   }
   if (isApiError(error)) {
     const firstFieldError = error.fieldErrors ? Object.values(error.fieldErrors)[0]?.[0] : undefined

@@ -56,7 +56,7 @@ class JwtAuthenticate
     {
         return new AuthException(
             AuthErrorCode::TOKEN_INVALID,
-            'Access token không hợp lệ.',
+            __('Access token không hợp lệ.'),
             401,
         );
     }

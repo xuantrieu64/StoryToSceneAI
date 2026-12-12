@@ -18,7 +18,7 @@ class ValidateRefreshRequest
         if (! is_string($origin) || ! in_array($origin, $allowedOrigins, true)) {
             throw new AuthException(
                 AuthErrorCode::ORIGIN_NOT_ALLOWED,
-                'Nguồn gửi yêu cầu không được phép.',
+                __('Nguồn gửi yêu cầu không được phép.'),
                 403,
             );
         }
@@ -27,7 +27,7 @@ class ValidateRefreshRequest
         if (! is_string($requestedWith) || strcasecmp($requestedWith, 'XMLHttpRequest') !== 0) {
             throw new AuthException(
                 AuthErrorCode::CSRF_HEADER_REQUIRED,
-                'Yêu cầu thiếu header bảo vệ.',
+                __('Yêu cầu thiếu header bảo vệ.'),
                 403,
             );
         }

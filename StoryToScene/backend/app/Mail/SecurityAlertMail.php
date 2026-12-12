@@ -23,9 +23,9 @@ class SecurityAlertMail extends Mailable implements ShouldQueue
     {
         return new Envelope(
             subject: match ($this->event) {
-                self::RECOVERY_CODE_USED => 'Mã khôi phục 2FA đã được sử dụng',
-                self::TWO_FACTOR_DISABLED => 'Xác thực hai lớp đã bị tắt',
-                default => 'Thông báo bảo mật tài khoản',
+                self::RECOVERY_CODE_USED => __('Mã khôi phục 2FA đã được sử dụng'),
+                self::TWO_FACTOR_DISABLED => __('Xác thực hai lớp đã bị tắt'),
+                default => __('Thông báo bảo mật tài khoản'),
             },
         );
     }
@@ -35,10 +35,11 @@ class SecurityAlertMail extends Mailable implements ShouldQueue
         return new Content(
             view: 'emails.security-alert',
             with: [
-                'message' => match ($this->event) {
-                    self::RECOVERY_CODE_USED => 'Một mã khôi phục xác thực hai lớp của bạn vừa được sử dụng.',
-                    self::TWO_FACTOR_DISABLED => 'Xác thực hai lớp trên tài khoản của bạn vừa bị tắt.',
-                    default => 'Đã có thay đổi bảo mật trên tài khoản của bạn.',
+                // Không dùng tên `message`: biến này Laravel dành cho đối tượng Message trong view email.
+                'alertMessage' => match ($this->event) {
+                    self::RECOVERY_CODE_USED => __('Một mã khôi phục xác thực hai lớp của bạn vừa được sử dụng.'),
+                    self::TWO_FACTOR_DISABLED => __('Xác thực hai lớp trên tài khoản của bạn vừa bị tắt.'),
+                    default => __('Đã có thay đổi bảo mật trên tài khoản của bạn.'),
                 },
             ],
         );

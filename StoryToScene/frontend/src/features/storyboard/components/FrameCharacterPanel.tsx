@@ -22,9 +22,10 @@ import {
 import { consumeGeneration, remainingToday } from '@/features/characters/lib/generation-usage'
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
 import { cn } from '@/lib/utils'
-import { allShots, renameCharacterInStoryboards, sceneCharacters, type Storyboard } from '../lib/storyboard-storage'
+import { allShots, renameCharacterInStoryboards, sceneCharacters, shotSizeLabel, type Storyboard } from '../lib/storyboard-storage'
 import { CharacterEditorDialog, type CharacterEditorValues } from './CharacterEditorDialog'
 import { CharacterSampleImage } from './CharacterSampleImage'
+import { useT } from '@/i18n'
 
 type FrameCharacterPanelProps = {
   projectId: string
@@ -45,6 +46,9 @@ type EditorState = { mode: 'create' | 'edit'; key: number; characterId?: string;
  * Tạo ảnh mẫu chỉ mô phỏng (chân dung vẽ trên frontend), không gọi API.
  */
 export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChanged, onShotCharactersChange }: FrameCharacterPanelProps) {
+  const tr = useT()
+  const sb = tr.storyboard
+  const cp = sb.characterPanel
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Character | null>(null)
@@ -62,7 +66,7 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
   function save(characterId: string, update: (character: Character) => Character, success?: string) {
     const saved = updateCharacter(projectId, characterId, update)
     if (!saved) {
-      toast.error('Không lưu được nhân vật', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
+      toast.error(cp.saveFailed, { description: sb.storageFull })
       return null
     }
     if (success) toast.success(success)
@@ -76,13 +80,13 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
       let character = createCharacter({ kind: 'character', name: values.name, description: values.description, episodeIds: [storyboard.scriptId] })
       if (values.photo) character = withUploadedSample(character, values.photo)
       if (!saveCharacters(projectId, [...loadCharacters(projectId), character])) {
-        toast.error('Không lưu được nhân vật', { description: 'Bộ nhớ trình duyệt có thể đã đầy – thử ảnh nhỏ hơn.' })
+        toast.error(cp.saveFailed, { description: cp.saveFailedPhoto })
         return false
       }
       setSelectedId(character.id)
       setEditor(null)
       onChanged()
-      toast.success(`Đã thêm nhân vật “${character.name}”`)
+      toast.success(cp.added(character.name))
       return true
     }
 
@@ -97,13 +101,13 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
     const renamed = current.name !== saved.name ? renameCharacterInStoryboards(projectId, current.name, saved.name) : 0
     setEditor(null)
     onChanged()
-    toast.success(`Đã cập nhật “${saved.name}”`, renamed > 0 ? { description: `Đổi tên trong ${renamed} cú máy.` } : undefined)
+    toast.success(cp.updated(saved.name), renamed > 0 ? { description: cp.renamedIn(renamed) } : undefined)
     return true
   }
 
   function generateSample(character: Character) {
     if (!consumeGeneration(tier)) {
-      toast.error(`Hết lượt tạo ảnh ${tierLabel} hôm nay`, { description: 'Chọn chất lượng khác hoặc quay lại vào ngày mai.' })
+      toast.error(cp.outOfCredits(tierLabel), { description: cp.outOfCreditsHint })
       return
     }
     save(character.id, (current) => {
@@ -116,13 +120,13 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
 
   function deleteCharacter(character: Character) {
     if (!saveCharacters(projectId, loadCharacters(projectId).filter((item) => item.id !== character.id))) {
-      toast.error('Không xóa được nhân vật')
+      toast.error(cp.deleteFailed)
       return
     }
     setPendingDelete(null)
     if (selectedId === character.id) setSelectedId(null)
     onChanged()
-    toast.success(`Đã xóa nhân vật “${character.name}”`)
+    toast.success(cp.deleted(character.name))
   }
 
   function toggleShot(character: Character, shotNumber: number) {
@@ -130,18 +134,18 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
     if (!shot) return
     const has = shot.characters.some((name) => nameKey(name) === nameKey(character.name))
     const names = has ? shot.characters.filter((name) => nameKey(name) !== nameKey(character.name)) : [...shot.characters, character.name]
-    if (!onShotCharactersChange(shotNumber, names)) toast.error('Không lưu được cú máy')
+    if (!onShotCharactersChange(shotNumber, names)) toast.error(cp.shotSaveFailed)
   }
 
   return (
-    <section aria-label="Nhân vật" className="rounded-xl border border-[#eceef1] bg-white p-4">
+    <section aria-label={cp.label} className="rounded-xl border border-[#eceef1] bg-white p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 className="m-0 text-sm font-semibold text-[#111827]">
-          Nhân vật{' '}
-          <span className="ml-1 text-xs font-normal text-[#6b7280]">Ảnh mẫu giúp các khung hình giữ đúng mặt nhân vật · giống tương đối, không tuyệt đối</span>
+          {cp.label}{' '}
+          <span className="ml-1 text-xs font-normal text-[#6b7280]">{cp.hint}</span>
         </h3>
         <Link className="text-xs font-medium text-[#198c22] hover:underline" to={projectPaths.characters(projectId)}>
-          Phiên bản, duyệt, khóa ngoại hình ở màn Nhân vật
+          {cp.manageLink}
         </Link>
       </div>
 
@@ -180,7 +184,7 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
                 </span>
                 <span className="mt-1.5 w-full truncate text-[13px] font-semibold text-[#111827]">{character.name}</span>
                 <span className={cn('text-[11px] leading-4', status === 'ready' ? 'text-[#198c22]' : 'text-[#9ca3af]')}>
-                  {status === 'ready' ? 'có ảnh mẫu' : status === 'generating' ? 'đang tạo mẫu…' : 'chưa có ảnh mẫu'}
+                  {status === 'ready' ? cp.hasSample : status === 'generating' ? cp.generatingSample : cp.noSample}
                 </span>
               </button>
             </li>
@@ -195,16 +199,16 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
             <span className="grid size-14 place-items-center rounded-full border-2 border-dashed border-[#d1d5db] text-[#9ca3af] transition-colors group-hover:border-[#39b536] group-hover:text-[#39b536]">
               <Plus aria-hidden="true" className="size-5" />
             </span>
-            <span className="mt-1.5 text-[13px] font-semibold text-[#374151]">Thêm</span>
-            <span className="text-[11px] leading-4 text-[#9ca3af]">nhân vật</span>
+            <span className="mt-1.5 text-[13px] font-semibold text-[#374151]">{cp.add}</span>
+            <span className="text-[11px] leading-4 text-[#9ca3af]">{cp.addSub}</span>
           </button>
         </li>
       </ul>
 
-      {characters.length === 0 && <p className="mb-0 mt-2 text-xs text-[#6b7280]">Dự án chưa có nhân vật. Thêm nhân vật để các khung hình giữ đúng ngoại hình.</p>}
+      {characters.length === 0 && <p className="mb-0 mt-2 text-xs text-[#6b7280]">{cp.empty}</p>}
       {missingNames.length > 0 && (
         <p className="mb-0 mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[#b45309]">
-          Có trong cú máy nhưng chưa có ảnh mẫu:
+          {cp.missingSamples}
           {missingNames.map((name) => (
             <button
               className="inline-flex h-6 items-center gap-1 rounded-md border border-[#fde68a] bg-[#fffbeb] px-2 font-medium hover:bg-[#fef3c7]"
@@ -225,7 +229,7 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
           character={selected}
           key={selected.id}
           now={now}
-          onChooseReference={(versionId) => save(selected.id, (current) => ({ ...current, activeVersionId: versionId }), 'Đã đổi ảnh tham chiếu')}
+          onChooseReference={(versionId) => save(selected.id, (current) => ({ ...current, activeVersionId: versionId }), cp.referenceChanged)}
           onDelete={() => setPendingDelete(selected)}
           onEdit={() => openEditor({ mode: 'edit', characterId: selected.id, name: selected.name })}
           onGenerate={() => generateSample(selected)}
@@ -248,20 +252,20 @@ export function FrameCharacterPanel({ projectId, storyboard, now, tier, onChange
           onSubmit={submit}
           open
           validateName={(name) => {
-            if (!name.trim()) return 'Vui lòng nhập tên nhân vật.'
+            if (!name.trim()) return cp.nameRequired
             const taken = findByName(loadCharacters(projectId), 'character', name, editor.characterId)
-            return taken ? `Đã có “${taken.name}” trong dự án. Tên dùng để nhận diện nên không được trùng.` : null
+            return taken ? tr.characters.nameTaken(taken.name) : null
           }}
         />
       )}
 
       <ConfirmDeleteDialog
-        confirmLabel="Xóa nhân vật"
-        description="Nhân vật và các ảnh mẫu sẽ bị xóa khỏi dự án (cả ở mục Nhân vật). Tên trong cú máy vẫn giữ nguyên."
+        confirmLabel={cp.delete}
+        description={cp.deleteBody}
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => pendingDelete && deleteCharacter(pendingDelete)}
         open={pendingDelete !== null}
-        title={pendingDelete ? `Xóa nhân vật “${pendingDelete.name}”?` : 'Xóa nhân vật?'}
+        title={pendingDelete ? cp.deleteTitle(pendingDelete.name) : cp.deleteTitleGeneric}
       />
     </section>
   )
@@ -280,6 +284,8 @@ type CharacterDetailCardProps = {
 }
 
 function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGenerate, onDelete, onChooseReference, onToggleShot }: CharacterDetailCardProps) {
+  const sb = useT().storyboard
+  const cp = sb.characterPanel
   const status = sampleStatus(character, now)
   const reference = referenceSample(character, now)
   const samples = sampleVersions(character)
@@ -297,7 +303,7 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
             <span className="absolute inset-0 grid place-items-center rounded-lg bg-white/70 text-center">
               <span className="flex flex-col items-center text-xs font-medium text-[#374151]">
                 <LoaderCircle aria-hidden="true" className="mb-1.5 size-6 animate-spin text-[#39b536]" />
-                Đang tạo ảnh mẫu…
+                {cp.generatingSampleLong}
               </span>
             </span>
           )}
@@ -313,7 +319,7 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
               )}
             >
               {status === 'ready' && <Check aria-hidden="true" className="size-3" strokeWidth={3} />}
-              {status === 'ready' ? 'Đã có ảnh mẫu' : status === 'generating' ? 'Đang tạo ảnh mẫu' : 'Chưa có ảnh mẫu'}
+              {status === 'ready' ? cp.statusReady : status === 'generating' ? cp.statusGenerating : cp.statusNone}
             </span>
             <button
               className="inline-flex h-7 items-center gap-1 rounded-md border border-[#e5e7eb] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#f9fafb]"
@@ -321,12 +327,12 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
               type="button"
             >
               <PencilLine aria-hidden="true" className="size-3.5" />
-              Sửa thông tin
+              {cp.editInfo}
             </button>
           </div>
 
           <p className="mb-0 mt-2 whitespace-pre-line break-words text-[13px] leading-[22px] text-[#374151]">
-            {character.description || <span className="text-[#9ca3af]">Chưa có mô tả ngoại hình.</span>}
+            {character.description || <span className="text-[#9ca3af]">{cp.noDescription}</span>}
           </p>
 
           <div className="mt-3.5 flex flex-wrap items-center gap-2">
@@ -334,7 +340,7 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#39b536] px-4 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] disabled:cursor-not-allowed disabled:bg-[#a7dca5]"
               disabled={status === 'generating' || remaining === 0}
               onClick={onGenerate}
-              title={remaining === 0 ? `Hết lượt ${tierLabel} hôm nay` : undefined}
+              title={remaining === 0 ? cp.noCredits(tierLabel) : undefined}
               type="button"
             >
               {status === 'generating' ? (
@@ -344,10 +350,10 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
               ) : (
                 <ImagePlus aria-hidden="true" className="size-4" />
               )}
-              {status === 'generating' ? 'Đang tạo ảnh mẫu…' : `${samples.length > 0 ? 'Tạo lại ảnh mẫu' : 'Tạo ảnh mẫu'} · 1 lượt ${tierLabel}`}
+              {status === 'generating' ? cp.generatingSampleLong : `${samples.length > 0 ? cp.regenerateSample : cp.generateSample}${cp.oneCredit(tierLabel)}`}
             </button>
             <span className="text-xs text-[#6b7280]">
-              còn {remaining}/{tierById(tier).dailyLimit} hôm nay
+              {cp.remaining(remaining, tierById(tier).dailyLimit)}
             </span>
             <button
               className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-[#dc2626] hover:bg-[#fef2f2] max-[560px]:ml-0"
@@ -355,17 +361,17 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
               type="button"
             >
               <Trash2 aria-hidden="true" className="size-4" />
-              Xóa nhân vật
+              {cp.delete}
             </button>
           </div>
-          {character.lockAppearance && <p className="mb-0 mt-2 text-xs text-[#6b7280]">Ngoại hình đã khóa ở mục Nhân vật – ảnh mẫu mới không tự thay ảnh tham chiếu.</p>}
+          {character.lockAppearance && <p className="mb-0 mt-2 text-xs text-[#6b7280]">{cp.locked}</p>}
         </div>
       </div>
 
       {/* Ảnh mẫu: chọn ảnh tham chiếu */}
       {samples.length > 0 && (
         <div className="mt-4">
-          <p className="m-0 mb-2 text-xs font-semibold text-[#374151]">Ảnh mẫu · chọn một ảnh làm tham chiếu</p>
+          <p className="m-0 mb-2 text-xs font-semibold text-[#374151]">{cp.samplesTitle}</p>
           <div className="flex flex-wrap gap-2.5" role="radiogroup">
             {samples.map((version) => {
               const ready = versionStatus(version, now) === 'ready'
@@ -373,7 +379,7 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
               return (
                 <button
                   aria-checked={chosen}
-                  aria-label={`Ảnh mẫu v${version.number}${version.image ? ' (tải lên)' : ''}${chosen ? ', đang dùng làm tham chiếu' : ''}`}
+                  aria-label={cp.sampleLabel(version.number, Boolean(version.image), chosen)}
                   className={cn(
                     'relative w-16 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] disabled:cursor-progress',
                     chosen ? 'ring-2 ring-[#39b536] ring-offset-2' : 'opacity-80 hover:opacity-100',
@@ -392,7 +398,7 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
                     </span>
                   )}
                   <span className="mt-1 block text-center text-2xs text-[#6b7280]">
-                    v{version.number} · {version.image ? 'tải lên' : version.tier === 'premium' ? 'cao cấp' : 'thường'}
+                    {cp.sampleTag(version.number, version.image ? 'upload' : version.tier === 'premium' ? 'premium' : 'standard')}
                   </span>
                 </button>
               )
@@ -404,7 +410,7 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
       {/* Cú máy có nhân vật (tập đang chọn) */}
       {shots.length > 0 && (
         <div className="mt-4">
-          <p className="m-0 mb-2 text-xs font-semibold text-[#374151]">Xuất hiện trong cú máy của tập này · bấm để thêm / bỏ</p>
+          <p className="m-0 mb-2 text-xs font-semibold text-[#374151]">{cp.appearsIn}</p>
           <div className="flex flex-wrap gap-1.5">
             {shots.map((shot) => {
               const inShot = shot.characters.some((name) => nameKey(name) === nameKey(character.name))
@@ -417,11 +423,11 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
                   )}
                   key={shot.id}
                   onClick={() => onToggleShot(shot.number)}
-                  title={`${shot.size} · ${shot.description}`}
+                  title={`${shotSizeLabel(shot.size)} · ${shot.description}`}
                   type="button"
                 >
                   {inShot && <Check aria-hidden="true" className="size-3" strokeWidth={3} />}
-                  Cú {shot.number}
+                  {sb.shotShort(shot.number)}
                 </button>
               )
             })}
@@ -431,7 +437,7 @@ function CharacterDetailCard({ character, storyboard, now, tier, onEdit, onGener
 
       <p className="mb-0 mt-4 flex items-center gap-1.5 text-xs text-[#9ca3af]">
         <Clock aria-hidden="true" className="size-3.5" />
-        Ảnh mẫu giữ tới khi xóa nhân vật · dùng cho mọi tập của dự án
+        {cp.keepNote}
       </p>
     </div>
   )

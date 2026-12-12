@@ -66,22 +66,22 @@ class BlogPostRequest extends FormRequest
     public function attributes(): array
     {
         return [
-            'title' => 'tiêu đề',
+            'title' => __('tiêu đề'),
             'slug' => 'slug',
-            'excerpt' => 'mô tả ngắn',
-            'content' => 'nội dung',
-            'thumbnail_url' => 'ảnh đại diện',
-            'thumbnail_alt' => 'ALT ảnh đại diện',
-            'category_id' => 'danh mục',
-            'tags' => 'thẻ',
-            'tags.*' => 'thẻ',
-            'status' => 'trạng thái',
-            'published_at' => 'ngày đăng',
+            'excerpt' => __('mô tả ngắn'),
+            'content' => __('nội dung'),
+            'thumbnail_url' => __('ảnh đại diện'),
+            'thumbnail_alt' => __('ALT ảnh đại diện'),
+            'category_id' => __('danh mục'),
+            'tags' => __('thẻ'),
+            'tags.*' => __('thẻ'),
+            'status' => __('trạng thái'),
+            'published_at' => __('ngày đăng'),
             'seo_title' => 'SEO title',
             'seo_description' => 'meta description',
-            'seo_keywords' => 'từ khóa SEO',
+            'seo_keywords' => __('từ khóa SEO'),
             'focus_keyword' => 'focus keyword',
-            'og_image_url' => 'ảnh OG',
+            'og_image_url' => __('ảnh OG'),
             'canonical_url' => 'canonical URL',
         ];
     }
@@ -89,8 +89,8 @@ class BlogPostRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'slug.regex' => 'Slug chỉ gồm chữ thường không dấu, số và dấu gạch ngang.',
-            'slug.unique' => 'Slug này đã được dùng cho bài viết khác.',
+            'slug.regex' => __('Slug chỉ gồm chữ thường không dấu, số và dấu gạch ngang.'),
+            'slug.unique' => __('Slug này đã được dùng cho bài viết khác.'),
         ];
     }
 
@@ -104,7 +104,7 @@ class BlogPostRequest extends FormRequest
             $isUpload = (bool) preg_match('#^/storage/[A-Za-z0-9/_\-.]+$#', $value) && ! str_contains($value, '..');
             $isHttps = filter_var($value, FILTER_VALIDATE_URL) && str_starts_with(strtolower($value), 'https://');
             if (! $isUpload && ! $isHttps) {
-                $fail('Đường dẫn ảnh không hợp lệ (dùng ảnh đã tải lên hoặc URL https).');
+                $fail(__('Đường dẫn ảnh không hợp lệ (dùng ảnh đã tải lên hoặc URL https).'));
             }
         };
     }

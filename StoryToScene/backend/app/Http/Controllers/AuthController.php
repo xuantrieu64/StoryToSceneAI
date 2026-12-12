@@ -29,7 +29,7 @@ class AuthController extends Controller
 
         if (!Auth::attempt($credentials, $request->boolean('remember'))) {
             throw ValidationException::withMessages([
-                'email' => 'Email hoặc mật khẩu không chính xác.',
+                'email' => __('Email hoặc mật khẩu không chính xác.'),
             ]);
         }
 
@@ -80,7 +80,7 @@ class AuthController extends Controller
             $existingEmailUser = User::where('email', $identity['email'])->first();
             if ($existingEmailUser) {
                 throw ValidationException::withMessages([
-                    'credential' => 'Email này đã tồn tại. Hãy đăng nhập bằng mật khẩu rồi liên kết Google trong phần tài khoản.',
+                    'credential' => __('Email này đã tồn tại. Hãy đăng nhập bằng mật khẩu rồi liên kết Google trong phần tài khoản.'),
                 ]);
             }
         }

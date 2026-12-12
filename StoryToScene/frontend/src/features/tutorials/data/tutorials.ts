@@ -13,6 +13,8 @@
  *     Giao diện sẽ hiển thị "Video sắp ra mắt" cho tới khi có link.
  *     Thời lượng tiếng Việt lấy theo thiết kế Figma; bản tiếng Anh chưa có (null).
  *
+ *  Tiêu đề / mô tả bài học nằm trong bộ dịch `src/i18n/locales/{vi,en}/tutorials.ts` (cùng thứ tự).
+ *
  *  Thumbnail: ảnh minh họa từ thiết kế (src/assets/tutorials). Khi có video,
  *  có thể đặt `thumbnail: 'youtube'` để dùng ảnh bìa tự động của YouTube.
  * ============================================================================
@@ -29,13 +31,11 @@ import lesson09 from '@/assets/tutorials/lesson-09.jpg'
 import lesson10 from '@/assets/tutorials/lesson-10.jpg'
 import lesson11 from '@/assets/tutorials/lesson-11.jpg'
 import lesson12 from '@/assets/tutorials/lesson-12.jpg'
+import type { Messages } from '@/i18n'
 
 export type TutorialLanguage = 'vi' | 'en'
 
-export const tutorialLanguages: { value: TutorialLanguage; label: string }[] = [
-  { value: 'vi', label: 'Tiếng Việt' },
-  { value: 'en', label: 'Tiếng Anh' },
-]
+export const tutorialLanguages: TutorialLanguage[] = ['vi', 'en']
 
 /** Một video YouTube. `youtube`: link hoặc mã video; `null` = chưa có video. */
 export type TutorialVideo = {
@@ -62,26 +62,34 @@ const pending = (viDuration: string): Record<TutorialLanguage, TutorialVideo> =>
 })
 
 /** Video giới thiệu tổng quan (Trailer) ở đầu trang. */
-export const trailer = {
-  title: 'Trailer',
-  caption: 'Khám phá tính năng của StoryToScene chỉ trong 42 giây',
-  videos: {
-    vi: { youtube: null, duration: '0:42' },
-    en: { youtube: null, duration: null },
-  } satisfies Record<TutorialLanguage, TutorialVideo>,
+const trailerVideos: Record<TutorialLanguage, TutorialVideo> = {
+  vi: { youtube: null, duration: '0:42' },
+  en: { youtube: null, duration: null },
 }
 
-export const tutorials: Tutorial[] = [
-  { number: '01', title: 'Đăng ký & đăng nhập', description: 'Google, mã email hoặc mật khẩu', thumbnail: lesson01, videos: pending('0:39') },
-  { number: '02', title: 'Tạo mới dự án', description: 'Tên kịch bản, tỉ lệ khung hình, phong cách thị giác, bối cảnh', thumbnail: lesson02, videos: pending('0:44') },
-  { number: '03', title: 'Nhập truyện của bạn', description: 'Dán văn bản hoặc tải file lên, các chương tự động chia tách', thumbnail: lesson03, videos: pending('0:37') },
-  { number: '04', title: 'Phân tích sự kiện', description: 'AI tóm tắt các sự kiện cốt lõi của từng chương', thumbnail: lesson04, videos: pending('0:25') },
-  { number: '05', title: 'Trợ lý kịch bản', description: 'Đề cương truyện, chiến lược chuyển thể, kịch bản từng tập', thumbnail: lesson05, videos: pending('0:36') },
-  { number: '06', title: 'Kịch bản điện ảnh', description: 'Chỉnh sửa kịch bản từng dòng, Chế độ đọc, Lịch sử bản thảo', thumbnail: lesson06, videos: pending('0:32') },
-  { number: '07', title: 'Nhân vật', description: 'Ảnh tham chiếu, các phiên bản và khóa tạo hình nhân vật', thumbnail: lesson07, videos: pending('0:35') },
-  { number: '08', title: 'Bảng phân cảnh', description: 'Bảng phân cảnh storyboard, chi tiết cú máy, dòng thời gian', thumbnail: lesson08, videos: pending('0:39') },
-  { number: '09', title: 'Khung hình điện ảnh', description: 'Sinh ảnh AI cho mọi cú máy trong phân cảnh', thumbnail: lesson09, darkThumbnail: true, videos: pending('0:32') },
-  { number: '10', title: 'Lồng tiếng & Thoại', description: 'Gán giọng đọc AI biểu cảm cho từng nhân vật', thumbnail: lesson10, videos: pending('0:23') },
-  { number: '11', title: 'Dựng video', description: 'Thêm API key, tạo chuyển động cảnh quay và bản dựng thô', thumbnail: lesson11, videos: pending('0:33') },
-  { number: '12', title: 'Gói cước & thanh toán', description: 'Quét mã QR VietQR, gói cước tự động kích hoạt ngay', thumbnail: lesson12, videos: pending('0:32') },
+export function getTrailer(t: Messages) {
+  return { ...t.tutorials.trailer, videos: trailerVideos }
+}
+
+/** Dữ liệu cố định từng bài (thứ tự khớp `t.tutorials.lessons`). */
+const lessonMeta: Omit<Tutorial, 'title' | 'description'>[] = [
+  { number: '01', thumbnail: lesson01, videos: pending('0:39') },
+  { number: '02', thumbnail: lesson02, videos: pending('0:44') },
+  { number: '03', thumbnail: lesson03, videos: pending('0:37') },
+  { number: '04', thumbnail: lesson04, videos: pending('0:25') },
+  { number: '05', thumbnail: lesson05, videos: pending('0:36') },
+  { number: '06', thumbnail: lesson06, videos: pending('0:32') },
+  { number: '07', thumbnail: lesson07, videos: pending('0:35') },
+  { number: '08', thumbnail: lesson08, videos: pending('0:39') },
+  { number: '09', thumbnail: lesson09, darkThumbnail: true, videos: pending('0:32') },
+  { number: '10', thumbnail: lesson10, videos: pending('0:23') },
+  { number: '11', thumbnail: lesson11, videos: pending('0:33') },
+  { number: '12', thumbnail: lesson12, videos: pending('0:32') },
 ]
+
+export function getTutorials(t: Messages): Tutorial[] {
+  return lessonMeta.map((meta, i) => ({ ...meta, ...t.tutorials.lessons[i] }))
+}
+
+/** Tổng thời lượng các bài tiếng Việt – không phụ thuộc ngôn ngữ giao diện. */
+export const lessonVideos = lessonMeta.map((meta) => meta.videos)

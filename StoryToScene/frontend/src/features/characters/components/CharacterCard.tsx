@@ -2,13 +2,15 @@ import { Link } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { activeVersion, isApproved, versionStatus, type Character } from '../lib/character-storage'
 import { CharacterAvatar } from './CharacterAvatar'
+import { useT } from '@/i18n'
 
 /** Thẻ nhân vật trong danh sách – bấm để mở trang quản lý nhân vật. */
 export function CharacterCard({ character, href, now }: { character: Character; href: string; now: number }) {
+  const c = useT().characters.card
   const active = activeVersion(character)
   const generating = character.versions.some((version) => versionStatus(version, now) === 'generating')
   const approved = isApproved(character, now)
-  const status = generating ? { label: 'Đang tạo…', className: 'border-[#fde68a] bg-[#fffbeb] text-[#b45309]' } : approved ? { label: 'Đã duyệt', className: 'border-[#b9e3b6] bg-[#eaf7e9] text-[#2f9a2d]' } : { label: 'Chưa duyệt', className: 'border-[#e5e7eb] bg-[#f9fafb] text-[#6b7280]' }
+  const status = generating ? { label: c.generating, className: 'border-[#fde68a] bg-[#fffbeb] text-[#b45309]' } : approved ? { label: c.approved, className: 'border-[#b9e3b6] bg-[#eaf7e9] text-[#2f9a2d]' } : { label: c.notApproved, className: 'border-[#e5e7eb] bg-[#f9fafb] text-[#6b7280]' }
 
   return (
     <Link
@@ -22,7 +24,7 @@ export function CharacterCard({ character, href, now }: { character: Character; 
           <span className={cn('shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold', status.className)}>{status.label}</span>
         </div>
         <p className="m-0 text-xs text-[#9ca3af]">
-          Đang dùng v{active.number} · {character.versions.length} phiên bản
+          {c.usingVersion(active.number, character.versions.length)}
         </p>
         <p className="mb-0 mt-1.5 line-clamp-2 text-[13px] leading-5 text-[#4b5563]">{character.description}</p>
       </div>

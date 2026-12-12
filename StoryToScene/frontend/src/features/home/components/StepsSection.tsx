@@ -1,17 +1,20 @@
 import { Download, FileCheck2, Video } from 'lucide-react'
 import { sectionIds } from '@/config/site-links'
 import { cn } from '@/lib/utils'
-import { steps } from '../data/home-content'
+import { useT } from '@/i18n'
+import { getSteps } from '../data/home-content'
 import { Container } from './shared/Container'
 import { SectionHeading } from './shared/SectionHeading'
 
 const stepIcons = { file: FileCheck2, camera: Video, download: Download }
 
 export function StepsSection() {
+  const t = useT()
+  const steps = getSteps(t)
   return (
     <section id={sectionIds.steps} aria-labelledby="steps-title" className="bg-white py-16 lg:py-24">
       <Container>
-        <SectionHeading id="steps-title" layout="left" eyebrow="Tối ưu hóa thời gian sản xuất" title="Từ truyện đến kịch bản trong 3 bước" />
+        <SectionHeading id="steps-title" layout="left" eyebrow={t.home.steps.eyebrow} title={t.home.steps.title} />
         <ol className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-3 lg:mt-12 lg:gap-8">
           {steps.map((step) => {
             const Icon = stepIcons[step.icon]

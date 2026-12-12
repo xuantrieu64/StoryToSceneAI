@@ -1,5 +1,6 @@
 import { useParams } from 'react-router-dom'
 import { ProjectLayout } from '@/features/project/components/ProjectLayout'
+import { useT } from '@/i18n'
 import { loadScripts } from '@/features/script/lib/script-storage'
 import { StoryboardWorkspace } from '@/features/storyboard/components/StoryboardWorkspace'
 import { episodeClipProgress } from '@/features/storyboard/lib/clips'
@@ -19,6 +20,8 @@ type ProjectStoryboardProps = {
  */
 function ProjectStoryboard({ mode = 'storyboard' }: ProjectStoryboardProps) {
   const { projectId } = useParams()
+  const t = useT()
+  const s = t.project.storyboardSubtitle
 
   return (
     <ProjectLayout
@@ -26,23 +29,23 @@ function ProjectStoryboard({ mode = 'storyboard' }: ProjectStoryboardProps) {
       projectId={projectId}
       subtitle={(project) => {
         const scripts = loadScripts(project.id)
-        if (scripts.length === 0) return 'Chưa có tập kịch bản'
+        if (scripts.length === 0) return s.noScripts
         if (mode === 'video') {
           const { ready, total } = episodeClipProgress(project.id, scripts)
-          return total > 0 ? `${ready}/${total} cú máy đã có clip` : 'Chưa có bảng phân cảnh để dựng video'
+          return total > 0 ? s.clips(ready, total) : s.noClips
         }
         if (mode === 'voice') {
           const { ready, total } = episodeVoiceProgress(project.id, scripts)
-          return total > 0 ? `${ready}/${total} câu đã có giọng` : 'Chưa có lời thoại để lồng tiếng'
+          return total > 0 ? s.voices(ready, total) : s.noVoices
         }
         if (mode === 'frames') {
           const { ready, total } = episodeFrameProgress(project.id, scripts)
-          return total > 0 ? `${ready}/${total} cú máy đã có khung hình` : 'Chưa có bảng phân cảnh để tạo khung hình'
+          return total > 0 ? s.frames(ready, total) : s.noFrames
         }
         const { done, total } = storyboardProgress(project.id, scripts)
-        return `${done}/${total} tập đã có bảng phân cảnh`
+        return s.boards(done, total)
       }}
-      title={{ storyboard: 'Phân cảnh', frames: 'Khung hình', voice: 'Lồng tiếng', video: 'Video' }[mode]}
+      title={t.project.stages[mode].title}
     >
       {(project, { reloadProject }) => <StoryboardWorkspace key={project.id} mode={mode} onStoryboardsChange={reloadProject} projectId={project.id} />}
     </ProjectLayout>

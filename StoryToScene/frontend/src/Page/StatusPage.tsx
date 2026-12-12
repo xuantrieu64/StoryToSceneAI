@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom'
 import { paths } from '@/routes/paths'
+import { useT } from '@/i18n'
 
 export default function StatusPage({ code }: { code: 404 | 403 }) {
+  const s = useT().auth.status
   const isForbidden = code === 403
 
   return (
@@ -9,18 +11,18 @@ export default function StatusPage({ code }: { code: 404 | 403 }) {
       <section className="max-w-md text-center">
         <p className="mb-2 text-sm font-semibold text-jade-700">{code}</p>
         <h1 className="text-2xl font-bold">
-          {isForbidden ? 'Không có quyền truy cập' : 'Không tìm thấy trang'}
+          {isForbidden ? s.forbiddenTitle : s.notFoundTitle}
         </h1>
         <p className="mt-3 text-sm leading-6 text-slate-600">
           {isForbidden
-            ? 'Bạn không có quyền truy cập nội dung này.'
-            : 'Trang bạn tìm kiếm không tồn tại hoặc đã được chuyển đi.'}
+            ? s.forbiddenBody
+            : s.notFoundBody}
         </p>
         <Link
           to={paths.home}
           className="mt-6 inline-flex h-10 items-center rounded-lg bg-jade-700 px-4 text-sm font-semibold text-white"
         >
-          Về trang chủ
+          {s.home}
         </Link>
       </section>
     </main>

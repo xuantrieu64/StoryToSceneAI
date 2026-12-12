@@ -1,6 +1,7 @@
 import { Globe, Mail, MessageCircle } from 'lucide-react'
 import { siteLinks } from '@/config/site-links'
-import { footerColumns } from '../data/home-content'
+import { useT } from '@/i18n'
+import { getFooterColumns } from '../data/home-content'
 import { ActionLink } from './shared/ActionLink'
 import { LogoMark } from './shared/Logo'
 import { Container } from './shared/Container'
@@ -17,6 +18,9 @@ const socials = [
  * @param onHomePage  false khi footer nằm ở trang khác trang chủ (vd. Blog): link section "#…" được đổi thành "/#…".
  */
 export function SiteFooter({ onHomePage = true }: { onHomePage?: boolean }) {
+  const t = useT()
+  const f = t.home.footer
+  const footerColumns = getFooterColumns(t)
   const resolve = (href?: string) => (href && !onHomePage && href.startsWith('#') ? `/${href}` : href)
 
   return (
@@ -31,8 +35,7 @@ export function SiteFooter({ onHomePage = true }: { onHomePage?: boolean }) {
               </span>
             </span>
             <p className="mt-4 max-w-sm text-[13px] leading-6 text-slate-500">
-              Nền tảng kiến tạo kịch bản điện ảnh tiên tiến bằng trí tuệ nhân tạo. Chuyển hóa ý tưởng, tiểu thuyết và truyện
-              ngắn thành bản thảo phân cảnh tiêu chuẩn Hollywood trong tích tắc.
+              {f.tagline}
             </p>
             <ul className="mt-5 flex items-center gap-2">
               {socials.map(({ label, icon: Icon, href }) => (
@@ -40,7 +43,7 @@ export function SiteFooter({ onHomePage = true }: { onHomePage?: boolean }) {
                   <ActionLink
                     href={href}
                     aria-label={label}
-                    unavailableLabel={`Trang ${label} sắp được cập nhật`}
+                    unavailableLabel={f.socialUnavailable(label)}
                     className="flex size-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
                   >
                     <Icon aria-hidden="true" className="size-4" />
@@ -67,7 +70,7 @@ export function SiteFooter({ onHomePage = true }: { onHomePage?: boolean }) {
         </div>
 
         <div className="mt-12 flex flex-col gap-3 border-t border-slate-100 pt-6 text-xs leading-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-slate-400">© {year} StoryToScene Studio Inc. Toàn bộ bản quyền được bảo lưu.</p>
+          <p className="text-slate-400">{f.copyright(year)}</p>
           <p className="flex items-center gap-3 font-medium tracking-[0.06em] text-slate-500 uppercase">
             Cinematic Auteur Engine
             <span aria-hidden="true" className="size-1 rounded-full bg-slate-300" />

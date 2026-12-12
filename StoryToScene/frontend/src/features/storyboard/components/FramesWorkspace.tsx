@@ -5,9 +5,10 @@ import { tierById, type GenerationTierId } from '@/features/characters/data/gene
 import { remainingToday } from '@/features/characters/lib/generation-usage'
 import { cn } from '@/lib/utils'
 import { frameProgress, frameStats, frameStatus, shotsMissingFrames, TIER_DESCRIPTIONS, type FrameStatus } from '../lib/frames'
-import { allShots, sceneCharacters, sceneTitle, type Shot, type Storyboard } from '../lib/storyboard-storage'
+import { allShots, cameraMoveLabel, sceneCharacters, sceneTitle, shotSizeLabel, type Shot, type Storyboard } from '../lib/storyboard-storage'
 import { FrameCharacterPanel } from './FrameCharacterPanel'
 import { ShotFrame } from './ShotFrame'
+import { useT } from '@/i18n'
 
 type FramesWorkspaceProps = {
   projectId: string
@@ -30,6 +31,8 @@ type FramesWorkspaceProps = {
  * chọn chất lượng · nhân vật & ảnh mẫu · tiến độ · thẻ khung hình theo cảnh / cú máy của bảng phân cảnh.
  */
 export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange, onGenerate, onEditShot, onCharactersChanged, onShotCharactersChange }: FramesWorkspaceProps) {
+  const sb = useT().storyboard
+  const fr = sb.frames
   const stats = frameStats(storyboard, now)
   const tierLabel = tierById(tier).label.toLocaleLowerCase('vi')
   const remaining = remainingToday(tier)
@@ -43,10 +46,11 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange
   return (
     <div className="space-y-4">
       {/* Chất lượng + lượt còn lại */}
-      <section aria-label="Chất lượng tạo ảnh" className="rounded-xl border border-[#eceef1] bg-white p-4">
+      <section aria-label={fr.quality} className="rounded-xl border border-[#eceef1] bg-white p-4">
         <TierToggle onChange={onTierChange} tier={tier} />
         <p className="mb-0 mt-2.5 text-xs leading-5 text-[#6b7280]">
-          {TIER_DESCRIPTIONS[tier]} Mỗi ảnh dùng 1 lượt {tierLabel}; ảnh giữ tới khi tạo lại.
+          {TIER_DESCRIPTIONS[tier]}
+          {fr.perImage(tierLabel)}
         </p>
       </section>
 
@@ -60,7 +64,7 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange
       />
 
       {/* Tổng hợp: x/y cú máy có ảnh · lượt còn lại · tạo cho các cú máy còn thiếu */}
-      <section aria-label="Tiến độ khung hình" aria-live="polite" className="rounded-xl border border-[#eceef1] bg-white p-4">
+      <section aria-label={fr.progress} aria-live="polite" className="rounded-xl border border-[#eceef1] bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 items-start gap-3">
             <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#ecf8eb] text-[#39b536]">
@@ -71,16 +75,16 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange
                 <b className="font-semibold">
                   {stats.ready}/{stats.total}
                 </b>{' '}
-                cú máy có ảnh
-                {stats.pending > 0 && <span className="text-[13px] text-[#6b7280]"> · đang tạo {stats.pending} ảnh, khoảng {stats.secondsLeft} giây</span>}
+                {fr.shotsWithImage}
+                {stats.pending > 0 && <span className="text-[13px] text-[#6b7280]">{fr.pending(stats.pending, stats.secondsLeft)}</span>}
               </p>
               <p className="mb-0 mt-0.5 text-xs leading-5 text-[#6b7280]">
-                Mỗi ảnh dùng 1 lượt {tierLabel} · hôm nay còn{' '}
+                {fr.usageLead(tierLabel)}{' '}
                 <b className={cn('font-semibold', remaining === 0 ? 'text-[#dc2626]' : 'text-[#111827]')}>
                   {remaining}/{tierById(tier).dailyLimit}
                 </b>{' '}
-                · ảnh giữ tới khi tạo lại hoặc lập lại bảng
-                {stats.failed > 0 && <span className="text-[#dc2626]"> · {stats.failed} ảnh lỗi, thử lại không tính lượt</span>}
+                {fr.usageTail}
+                {stats.failed > 0 && <span className="text-[#dc2626]">{fr.failed(stats.failed)}</span>}
               </p>
             </div>
           </div>
@@ -91,11 +95,11 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange
             type="button"
           >
             <ImagePlus aria-hidden="true" className="size-4" />
-            {missing.length > 0 ? `Tạo ảnh cho ${missing.length} cú máy còn thiếu · ${tierLabel}` : stats.pending > 0 ? 'Đang tạo các ảnh còn lại…' : 'Mọi cú máy đã có ảnh'}
+            {missing.length > 0 ? fr.generateMissing(missing.length, tierLabel) : stats.pending > 0 ? fr.generatingRest : fr.allDone}
           </button>
         </div>
         <div
-          aria-label={`${stats.ready}/${stats.total} cú máy có ảnh`}
+          aria-label={fr.progressLabel(stats.ready, stats.total)}
           aria-valuemax={stats.total}
           aria-valuemin={0}
           aria-valuenow={stats.ready}
@@ -117,7 +121,7 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange
                 {names.length > 0 && (
                   <span className="inline-flex items-center gap-1 text-xs font-normal text-[#6b7280]">
                     <Users aria-hidden="true" className="size-3.5" />
-                    Nhân vật: {names.join(', ')}
+                    {sb.charactersList(names.join(', '))}
                   </span>
                 )}
               </h3>
@@ -145,20 +149,23 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, onTierChange
 
 type FrameCardProps = { shot: Shot; heading: string; now: number; tierLabel: string; queuePosition: number; onGenerate: () => void; onEdit: () => void }
 
-const STATUS_CHIP: Record<FrameStatus, { label: string; className: string }> = {
-  none: { label: 'Chưa tạo ảnh', className: 'bg-[#f3f4f6] text-[#6b7280]' },
-  queued: { label: 'Chờ tạo', className: 'bg-[#fffbeb] text-[#b45309]' },
-  generating: { label: 'Đang tạo', className: 'bg-[#eff6ff] text-[#1d4ed8]' },
-  ready: { label: 'Đã có ảnh', className: 'bg-[#ecf8eb] text-[#198c22]' },
-  failed: { label: 'Lỗi', className: 'bg-[#fef2f2] text-[#dc2626]' },
+/** Nhãn: `t.storyboard.frames.status[status]`. */
+const STATUS_CHIP: Record<FrameStatus, { className: string }> = {
+  none: { className: 'bg-[#f3f4f6] text-[#6b7280]' },
+  queued: { className: 'bg-[#fffbeb] text-[#b45309]' },
+  generating: { className: 'bg-[#eff6ff] text-[#1d4ed8]' },
+  ready: { className: 'bg-[#ecf8eb] text-[#198c22]' },
+  failed: { className: 'bg-[#fef2f2] text-[#dc2626]' },
 }
 
 /** Thẻ khung hình của một cú máy – trạng thái riêng: chưa tạo · chờ · đang tạo (tiến độ) · đã có ảnh · lỗi. */
 function FrameCard({ shot, heading, now, tierLabel, queuePosition, onGenerate, onEdit }: FrameCardProps) {
+  const sb = useT().storyboard
+  const fr = sb.frames
   const status: FrameStatus = shot.image ? 'ready' : frameStatus(shot, now)
   const busy = status === 'queued' || status === 'generating'
   const progress = Math.round(frameProgress(shot, now) * 100)
-  const badge = `${shot.number} · ${shot.size} · ${shot.duration} giây`
+  const badge = fr.badge(shot.number, shotSizeLabel(shot.size), shot.duration)
 
   return (
     <li
@@ -173,14 +180,14 @@ function FrameCard({ shot, heading, now, tierLabel, queuePosition, onGenerate, o
           <div className="grid aspect-video w-full place-items-center rounded-lg border border-dashed border-[#fecaca] bg-[#fff7f7] text-center">
             <span className="flex flex-col items-center px-3">
               <TriangleAlert aria-hidden="true" className="size-6 text-[#dc2626]" />
-              <span className="mt-1.5 text-[13px] font-semibold text-[#991b1b]">Tạo ảnh thất bại</span>
+              <span className="mt-1.5 text-[13px] font-semibold text-[#991b1b]">{fr.createFailed}</span>
               <button
                 className="mt-2 inline-flex h-7 items-center gap-1 rounded-md bg-white px-2.5 text-xs font-medium text-[#991b1b] ring-1 ring-[#fecaca] transition-colors hover:bg-[#fef2f2] focus-visible:outline-2 focus-visible:outline-[#dc2626]"
                 onClick={onGenerate}
                 type="button"
               >
                 <RefreshCw aria-hidden="true" className="size-3.5" />
-                Thử lại · không tính lượt
+                {sb.retryFree}
               </button>
             </span>
           </div>
@@ -188,9 +195,9 @@ function FrameCard({ shot, heading, now, tierLabel, queuePosition, onGenerate, o
           <div className="grid aspect-video w-full place-items-center rounded-lg border border-dashed border-[#d6efd5] bg-[#f6fbf5] text-center">
             <span className="flex w-full flex-col items-center px-6">
               <LoaderCircle aria-hidden="true" className={cn('size-6 text-[#39b536]', status === 'generating' ? 'animate-spin' : 'opacity-50')} />
-              <span className="mt-1.5 text-[13px] font-semibold text-[#111827]">{status === 'queued' ? `Chờ tạo · thứ ${queuePosition}` : `Đang tạo ảnh… ${progress}%`}</span>
+              <span className="mt-1.5 text-[13px] font-semibold text-[#111827]">{status === 'queued' ? fr.queuedAt(queuePosition) : fr.generatingPercent(progress)}</span>
               <span
-                aria-label={`Tiến độ ${progress}%`}
+                aria-label={fr.progressPercent(progress)}
                 aria-valuemax={100}
                 aria-valuemin={0}
                 aria-valuenow={progress}
@@ -203,15 +210,15 @@ function FrameCard({ shot, heading, now, tierLabel, queuePosition, onGenerate, o
           </div>
         ) : (
           <button
-            aria-label={`Tạo ảnh cho cú máy ${shot.number}`}
+            aria-label={fr.generateFor(shot.number)}
             className="grid aspect-video w-full place-items-center rounded-lg border border-dashed border-[#d6efd5] bg-[#f6fbf5] text-center transition-colors hover:bg-[#ecf8eb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
             onClick={onGenerate}
             type="button"
           >
             <span className="flex flex-col items-center">
               <ImagePlus aria-hidden="true" className="size-6 text-[#39b536]" />
-              <span className="mt-1.5 text-[13px] font-semibold text-[#111827]">Tạo ảnh</span>
-              <span className="text-[11px] text-[#6b7280]">1 lượt {tierLabel}</span>
+              <span className="mt-1.5 text-[13px] font-semibold text-[#111827]">{fr.generate}</span>
+              <span className="text-[11px] text-[#6b7280]">{fr.oneCredit(tierLabel)}</span>
             </span>
           </button>
         )}
@@ -224,24 +231,24 @@ function FrameCard({ shot, heading, now, tierLabel, queuePosition, onGenerate, o
 
       <div className="mt-auto flex items-center justify-between gap-2 px-1 pt-2.5">
         <span className={cn('inline-flex h-5 shrink-0 items-center rounded px-1.5 text-[11px] font-medium', STATUS_CHIP[status].className)}>
-          {status === 'generating' ? `${STATUS_CHIP.generating.label} ${progress}%` : STATUS_CHIP[status].label}
+          {status === 'generating' ? `${fr.status.generating} ${progress}%` : fr.status[status]}
         </span>
         <span className="min-w-0 flex-1 truncate text-[11px] text-[#9ca3af]">
-          {shot.movement}
+          {cameraMoveLabel(shot.movement)}
           {shot.characters.length > 0 && ` · ${shot.characters.join(', ')}`}
         </span>
         <span className="flex shrink-0 gap-0.5">
           {status === 'none' && (
-            <CardAction label={`Tạo ảnh cú máy ${shot.number}`} onClick={onGenerate}>
+            <CardAction label={fr.generateShot(shot.number)} onClick={onGenerate}>
               <ImagePlus className="size-3.5" />
             </CardAction>
           )}
           {status === 'ready' && (
-            <CardAction label={`Tạo lại ảnh cú máy ${shot.number}`} onClick={onGenerate}>
+            <CardAction label={fr.regenerateShot(shot.number)} onClick={onGenerate}>
               <RefreshCw className="size-3.5" />
             </CardAction>
           )}
-          <CardAction disabled={busy} label={`Sửa cú máy ${shot.number} (mô tả, tải ảnh…)`} onClick={onEdit}>
+          <CardAction disabled={busy} label={fr.editShot(shot.number)} onClick={onEdit}>
             <PencilLine className="size-3.5" />
           </CardAction>
         </span>

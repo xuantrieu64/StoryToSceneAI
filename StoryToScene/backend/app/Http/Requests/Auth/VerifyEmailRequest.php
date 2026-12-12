@@ -31,10 +31,10 @@ class VerifyEmailRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'email.required' => 'Vui lòng nhập email.',
-            'email.email' => 'Email không hợp lệ.',
-            'otp.required' => 'Vui lòng nhập mã xác minh.',
-            'otp.digits' => 'Mã xác minh phải gồm 6 chữ số.',
+            'email.required' => __('Vui lòng nhập email.'),
+            'email.email' => __('Email không hợp lệ.'),
+            'otp.required' => __('Vui lòng nhập mã xác minh.'),
+            'otp.digits' => __('Mã xác minh phải gồm 6 chữ số.'),
         ];
     }
 }

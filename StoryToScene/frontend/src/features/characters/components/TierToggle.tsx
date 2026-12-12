@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils'
 import { generationTiers, type GenerationTierId } from '../data/generation-tiers'
 import { remainingByTier } from '../lib/generation-usage'
+import { useT } from '@/i18n'
 
 type TierToggleProps = {
   tier: GenerationTierId
@@ -11,10 +12,11 @@ type TierToggleProps = {
 
 /** Chọn chất lượng tạo ảnh Thường / Cao cấp, kèm số lượt còn lại hôm nay. */
 export function TierToggle({ tier, onChange, full = false }: TierToggleProps) {
+  const g = useT().characters.tier
   const remaining = remainingByTier()
 
   return (
-    <div aria-label="Chất lượng tạo ảnh" className={cn('inline-flex rounded-lg bg-[#f3f4f6] p-1 max-[560px]:w-full', full && 'w-full')} role="radiogroup">
+    <div aria-label={g.label} className={cn('inline-flex rounded-lg bg-[#f3f4f6] p-1 max-[560px]:w-full', full && 'w-full')} role="radiogroup">
       {generationTiers.map((option) => {
         const selected = option.id === tier
         return (
@@ -30,13 +32,13 @@ export function TierToggle({ tier, onChange, full = false }: TierToggleProps) {
             key={option.id}
             onClick={() => onChange(option.id)}
             role="radio"
-            title={`${option.label}: còn ${remaining[option.id]}/${option.dailyLimit} lượt tạo ảnh hôm nay`}
+            title={g.remainingTitle(option.label, remaining[option.id], option.dailyLimit)}
             type="button"
           >
             <span className={cn('font-semibold', selected ? 'text-[#111827]' : 'text-[#4b5563]')}>{option.label}</span>
             <span className={cn(remaining[option.id] === 0 ? 'text-[#dc2626]' : selected ? 'text-[#39b536]' : 'text-[#9ca3af]')}>
-              còn {remaining[option.id]}/{option.dailyLimit}
-              <span className={cn('max-[560px]:hidden', full && 'hidden')}> hôm nay</span>
+              {g.remaining(remaining[option.id], option.dailyLimit)}
+              <span className={cn('max-[560px]:hidden', full && 'hidden')}>{g.today}</span>
             </span>
           </button>
         )

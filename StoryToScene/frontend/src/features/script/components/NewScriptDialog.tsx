@@ -5,6 +5,7 @@ import { ACCEPTED_STORY_FILES, readStoryFile, StoryFileError } from '@/features/
 import { cn } from '@/lib/utils'
 import { createScript, SCRIPT_CONTENT_LIMIT, SCRIPT_TITLE_LIMIT, type Script } from '../lib/script-storage'
 import { ScriptDialogShell, scriptInputClass } from './ScriptDialogShell'
+import { formatNumber, useT } from '@/i18n'
 
 type NewScriptDialogProps = {
   open: boolean
@@ -15,7 +16,7 @@ type NewScriptDialogProps = {
   onCreate: (script: Script) => boolean
 }
 
-const formatCount = (value: number) => value.toLocaleString('vi-VN')
+const formatCount = (value: number) => formatNumber(value)
 
 /**
  * Hộp thoại "Thêm kịch bản mới": tên, tải tệp (.txt/.docx ≤ 10MB, kéo thả hoặc nhấp),
@@ -23,6 +24,7 @@ const formatCount = (value: number) => value.toLocaleString('vi-VN')
  * Trang cha đổi `key` mỗi lần mở → form luôn trống.
  */
 export function NewScriptDialog({ open, episode, onClose, onCreate }: NewScriptDialogProps) {
+  const c = useT().script.create
   const ids = { title: useId(), content: useId(), file: useId(), titleError: useId(), contentError: useId() }
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
@@ -37,11 +39,11 @@ export function NewScriptDialog({ open, episode, onClose, onCreate }: NewScriptD
 
   const length = content.length
   const overLimit = length > SCRIPT_CONTENT_LIMIT
-  const titleError = title.trim() ? null : 'Vui lòng nhập tên kịch bản.'
+  const titleError = title.trim() ? null : c.titleRequired
   const contentError = !content.trim()
-    ? 'Vui lòng tải lên tệp hoặc nhập nội dung kịch bản.'
+    ? c.contentRequired
     : overLimit
-      ? `Nội dung dài ${formatCount(length)} ký tự, vượt giới hạn ${formatCount(SCRIPT_CONTENT_LIMIT)} ký tự.`
+      ? c.tooLong(formatCount(length), formatCount(SCRIPT_CONTENT_LIMIT))
       : null
   const showTitleError = submitted && titleError !== null
   const showContentError = (submitted || overLimit) && contentError !== null
@@ -51,20 +53,20 @@ export function NewScriptDialog({ open, episode, onClose, onCreate }: NewScriptD
     setReading(true)
     try {
       const text = (await readStoryFile(file)).replace(/\r\n?/g, '\n').trim()
-      if (!text) throw new StoryFileError('Tệp không có nội dung văn bản.')
+      if (!text) throw new StoryFileError(c.fileEmpty)
       setContent(text)
       setFileName(file.name)
       // Chưa có tên → gợi ý theo tên tệp
       if (!title.trim()) setTitle(file.name.replace(/\.(txt|docx)$/i, '').slice(0, SCRIPT_TITLE_LIMIT))
       if (text.length > SCRIPT_CONTENT_LIMIT) {
-        toast.warning(`Đã đọc “${file.name}” nhưng nội dung vượt ${formatCount(SCRIPT_CONTENT_LIMIT)} ký tự`, {
-          description: 'Hãy rút gọn nội dung hoặc bấm “Cắt bớt” trước khi xác nhận.',
+        toast.warning(c.fileOverLimit(file.name, formatCount(SCRIPT_CONTENT_LIMIT)), {
+          description: c.fileOverLimitHint,
         })
       } else {
-        toast.success(`Đã đọc tệp “${file.name}”`)
+        toast.success(c.fileRead(file.name))
       }
     } catch (error) {
-      toast.error(error instanceof StoryFileError ? error.message : 'Không đọc được tệp.')
+      toast.error(error instanceof StoryFileError ? error.message : c.readFailed)
     } finally {
       setReading(false)
       if (fileInput.current) fileInput.current.value = ''
@@ -85,12 +87,12 @@ export function NewScriptDialog({ open, episode, onClose, onCreate }: NewScriptD
   }
 
   return (
-    <ScriptDialogShell onClose={onClose} onSubmit={submit} open={open} size="lg" submitDisabled={reading} submitLabel="Xác nhận" title="Thêm kịch bản mới">
+    <ScriptDialogShell onClose={onClose} onSubmit={submit} open={open} size="lg" submitDisabled={reading} submitLabel={c.confirm} title={c.title}>
       <div className="flex flex-col gap-5">
         {/* Tên kịch bản */}
         <div className="flex flex-col gap-2">
           <label className="text-sm font-bold leading-5 text-[#111827]" htmlFor={ids.title}>
-            Tên kịch bản <span className="text-[#dc2626]">*</span>
+            {c.name} <span className="text-[#dc2626]">*</span>
           </label>
           <input
             aria-describedby={showTitleError ? ids.titleError : undefined}
@@ -100,7 +102,7 @@ export function NewScriptDialog({ open, episode, onClose, onCreate }: NewScriptD
             id={ids.title}
             maxLength={SCRIPT_TITLE_LIMIT}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder="Vui lòng nhập tên kịch bản"
+            placeholder={c.namePlaceholder}
             ref={titleInput}
             value={title}
           />
@@ -114,7 +116,7 @@ export function NewScriptDialog({ open, episode, onClose, onCreate }: NewScriptD
         {/* Tải lên tệp – cả vùng là nhãn của input file: nhấp, Enter/Space hoặc kéo thả đều được */}
         <div className="flex flex-col gap-2">
           <span className="text-sm font-bold leading-5 text-[#111827]" id={`${ids.file}-label`}>
-            Tải lên tệp
+            {c.upload}
           </span>
           <label
             aria-labelledby={`${ids.file}-label`}
@@ -136,14 +138,14 @@ export function NewScriptDialog({ open, episode, onClose, onCreate }: NewScriptD
             </span>
             <span className="mt-3 text-[15px] font-semibold leading-6 text-[#111827]">
               {reading ? (
-                'Đang đọc tệp…'
+                c.reading
               ) : (
                 <>
-                  Kéo thả tệp kịch bản vào đây hoặc <span className="text-[#39b536] underline underline-offset-2">nhấp để tải lên</span>
+                  {c.dropLead} <span className="text-[#39b536] underline underline-offset-2">{c.dropAction}</span>
                 </>
               )}
             </span>
-            <span className="mt-1 text-xs leading-5 text-[#9ca3af]">Hỗ trợ định dạng .txt, .docx, dung lượng tối đa 10MB</span>
+            <span className="mt-1 text-xs leading-5 text-[#9ca3af]">{c.formats}</span>
             <input
               accept={ACCEPTED_STORY_FILES}
               className="sr-only"
@@ -161,13 +163,13 @@ export function NewScriptDialog({ open, episode, onClose, onCreate }: NewScriptD
                 {fileName}
               </span>
               <button
-                aria-label="Bỏ tệp đã tải"
+                aria-label={c.removeFile}
                 className="grid size-6 shrink-0 place-items-center rounded-md text-[#9ca3af] hover:bg-gray-50 hover:text-[#4b5563]"
                 onClick={() => {
                   setFileName(null)
                   setContent('')
                 }}
-                title="Bỏ tệp và xóa nội dung đã đọc"
+                title={c.removeFileTitle}
                 type="button"
               >
                 <X aria-hidden="true" className="size-4" />
@@ -179,7 +181,7 @@ export function NewScriptDialog({ open, episode, onClose, onCreate }: NewScriptD
         {/* Nội dung kịch bản + bộ đếm */}
         <div className="flex flex-col gap-2">
           <label className="text-sm font-bold leading-5 text-[#111827]" htmlFor={ids.content}>
-            Nội dung kịch bản <span className="text-[#dc2626]">*</span>
+            {c.content} <span className="text-[#dc2626]">*</span>
           </label>
           <textarea
             aria-describedby={`${ids.content}-count${showContentError ? ` ${ids.contentError}` : ''}`}
@@ -192,7 +194,7 @@ export function NewScriptDialog({ open, episode, onClose, onCreate }: NewScriptD
             // Gõ tay dừng ở giới hạn; nội dung đọc từ tệp có thể dài hơn → báo lỗi + nút cắt bớt
             maxLength={overLimit ? undefined : SCRIPT_CONTENT_LIMIT}
             onChange={(event) => setContent(event.target.value)}
-            placeholder="Vui lòng tải lên hoặc nhập nội dung kịch bản..."
+            placeholder={c.contentPlaceholder}
             ref={contentInput}
             value={content}
           />
@@ -206,7 +208,7 @@ export function NewScriptDialog({ open, episode, onClose, onCreate }: NewScriptD
                     onClick={() => setContent(content.slice(0, SCRIPT_CONTENT_LIMIT))}
                     type="button"
                   >
-                    Cắt bớt còn {formatCount(SCRIPT_CONTENT_LIMIT)} ký tự
+                    {c.trim(formatCount(SCRIPT_CONTENT_LIMIT))}
                   </button>
                 )}
               </p>

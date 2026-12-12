@@ -25,6 +25,7 @@ const AdminLogin = lazy(() => import('@/Page/admin/AdminLogin'))
 const AdminPosts = lazy(() => import('@/Page/admin/AdminPosts'))
 const AdminPostEditor = lazy(() => import('@/Page/admin/AdminPostEditor'))
 const AdminTaxonomies = lazy(() => import('@/Page/admin/AdminTaxonomies'))
+const AdminPlans = lazy(() => import('@/Page/admin/AdminPlans'))
 const RequireAdmin = lazy(() =>
   import('@/features/admin/components/RequireAdmin').then((m) => ({ default: m.RequireAdmin })),
 )
@@ -72,6 +73,7 @@ const routes: RouteConfig[] = [
   { path: '/admin/blog/new', element: adminOnly(AdminPostEditor), access: 'public' },
   { path: '/admin/blog/:postId/edit', element: adminOnly(AdminPostEditor), access: 'public' },
   { path: '/admin/blog/taxonomies', element: adminOnly(AdminTaxonomies), access: 'public' },
+  { path: '/admin/plans', element: adminOnly(AdminPlans), access: 'public' },
   { path: paths.forbidden, element: () => <StatusPage code={403} />, access: 'public' },
   { path: '*', element: () => <StatusPage code={404} />, access: 'public' },
 ]

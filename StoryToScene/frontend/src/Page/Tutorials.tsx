@@ -6,15 +6,20 @@ import { TrailerCard } from '../features/tutorials/components/TrailerCard'
 import { TutorialsCta } from '../features/tutorials/components/TutorialsCta'
 import { TutorialsHero } from '../features/tutorials/components/TutorialsHero'
 import { VideoDialog, type OpenVideo } from '../features/tutorials/components/VideoDialog'
-import { trailer, tutorials, type TutorialLanguage } from '../features/tutorials/data/tutorials'
+import { getTrailer, getTutorials, lessonVideos, type TutorialLanguage } from '../features/tutorials/data/tutorials'
+import { getLocale, useT } from '../i18n'
 import { durationToSeconds } from '../features/tutorials/lib/youtube'
 
 /** Tổng thời lượng các bài tiếng Việt (làm tròn phút) – tự cập nhật theo dữ liệu. */
-const totalMinutes = Math.max(1, Math.round(tutorials.reduce((sum, t) => sum + durationToSeconds(t.videos.vi.duration), 0) / 60))
+const totalMinutes = Math.max(1, Math.round(lessonVideos.reduce((sum, videos) => sum + durationToSeconds(videos.vi.duration), 0) / 60))
 
 /** Trang Hướng dẫn sử dụng – /tutorials */
 function Tutorials() {
-  const [language, setLanguage] = useState<TutorialLanguage>('vi')
+  // Ngôn ngữ video mặc định theo ngôn ngữ giao diện; người dùng vẫn chọn riêng được.
+  const [language, setLanguage] = useState<TutorialLanguage>(getLocale)
+  const t = useT()
+  const trailer = getTrailer(t)
+  const tutorials = getTutorials(t)
   const [openVideo, setOpenVideo] = useState<OpenVideo | null>(null)
 
   return (
@@ -29,7 +34,7 @@ function Tutorials() {
             <TrailerCard
               video={trailer.videos[language]}
               caption={trailer.caption}
-              onPlay={() => setOpenVideo({ title: 'Trailer StoryToScene', description: trailer.caption, language, video: trailer.videos[language] })}
+              onPlay={() => setOpenVideo({ title: t.tutorials.trailerTitle, description: trailer.caption, language, video: trailer.videos[language] })}
             />
           }
         />

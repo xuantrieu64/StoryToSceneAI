@@ -1,6 +1,7 @@
 import { Star } from 'lucide-react'
 import { sectionIds } from '@/config/site-links'
-import { testimonials } from '../data/home-content'
+import { useT } from '@/i18n'
+import { getTestimonials } from '../data/home-content'
 import { Container } from './shared/Container'
 import { SectionHeading } from './shared/SectionHeading'
 
@@ -16,14 +17,17 @@ function InitialsAvatar({ name }: { name: string }) {
 }
 
 export function TestimonialsSection() {
+  const tr = useT()
+  const s = tr.home.testimonials
+  const testimonials = getTestimonials(tr)
   return (
     <section id={sectionIds.testimonials} aria-labelledby="testimonials-title" className="bg-white py-16 lg:py-24">
       <Container>
         <SectionHeading
           id="testimonials-title"
-          eyebrow="Đánh giá từ cộng đồng sáng tạo"
-          title="Được tin dùng bởi hơn 4.200+ tác giả & nhà làm phim độc lập"
-          description="Lắng nghe chia sẻ từ những người đã biến trang sách thành những thước phim điện ảnh đầu tay cùng StoryToScene."
+          eyebrow={s.eyebrow}
+          title={s.title}
+          description={s.description}
           className="max-w-3xl"
         />
         <ul className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-3 lg:mt-14 lg:gap-8">
@@ -31,7 +35,7 @@ export function TestimonialsSection() {
             <li key={t.name}>
               <figure className="flex h-full flex-col rounded-2xl border border-slate-200/70 bg-slate-50 p-6 lg:p-8">
                 <div className="flex items-center gap-2">
-                  <span className="flex gap-0.5 text-amber-400" role="img" aria-label="Đánh giá 5 trên 5 sao">
+                  <span className="flex gap-0.5 text-amber-400" role="img" aria-label={s.rating}>
                     {Array.from({ length: 5 }, (_, i) => (
                       <Star key={i} aria-hidden="true" className="size-3.5 fill-current" />
                     ))}

@@ -3,7 +3,8 @@ import { Dialog } from '@base-ui/react/dialog'
 import { Play, Share, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { siteLinks } from '@/config/site-links'
-import { trailer, tutorials, type Tutorial, type TutorialLanguage } from '@/features/tutorials/data/tutorials'
+import { getTrailer, getTutorials, type Tutorial, type TutorialLanguage } from '@/features/tutorials/data/tutorials'
+import { useLocale, useT } from '@/i18n'
 import { VideoDialog, type OpenVideo } from '@/features/tutorials/components/VideoDialog'
 import { getYouTubeId, youTubeThumbnailUrl } from '@/features/tutorials/lib/youtube'
 import { BrandIcon } from '../Sidebar/Sidebar'
@@ -13,8 +14,6 @@ type TutorialPanelProps = {
   onClose: () => void
 }
 
-/** Dashboard chưa có chọn ngôn ngữ video → dùng bản tiếng Việt. */
-const language: TutorialLanguage = 'vi'
 
 /**
  * Bảng "Hướng dẫn" trượt từ bên phải trên Dashboard.
@@ -23,6 +22,12 @@ const language: TutorialLanguage = 'vi'
  */
 export function TutorialPanel({ open, onClose }: TutorialPanelProps) {
   const [openVideo, setOpenVideo] = useState<OpenVideo | null>(null)
+  const t = useT()
+  const p = t.tutorials.panel
+  /** Video theo ngôn ngữ giao diện đang chọn. */
+  const language: TutorialLanguage = useLocale()
+  const trailer = getTrailer(t)
+  const tutorials = getTutorials(t)
   const trailerVideo = trailer.videos[language]
   const trailerId = getYouTubeId(trailerVideo.youtube)
 
@@ -42,10 +47,10 @@ export function TutorialPanel({ open, onClose }: TutorialPanelProps) {
         <Dialog.Popup className="fixed inset-y-0 right-0 z-50 flex w-[412px] max-w-full flex-col border-l border-[#e5e7eb] bg-white font-sans shadow-[-24px_0_48px_-24px_rgba(15,23,42,0.25)] outline-none transition-transform duration-300 ease-out data-[ending-style]:translate-x-full data-[starting-style]:translate-x-full max-[520px]:w-full max-[520px]:border-l-0">
           <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[#f3f4f6] px-5 py-[18px]">
             <Dialog.Title className="m-0 text-xl font-bold leading-7 tracking-[-0.4px] text-[#111827]">
-              Hướng dẫn
+              {p.title}
             </Dialog.Title>
             <Dialog.Close
-              aria-label="Đóng hướng dẫn"
+              aria-label={p.close}
               className="grid size-8 shrink-0 place-items-center rounded-lg text-[#9ca3af] hover:bg-gray-50 hover:text-[#4b5563] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
             >
               <X aria-hidden="true" className="size-5" />
@@ -53,13 +58,13 @@ export function TutorialPanel({ open, onClose }: TutorialPanelProps) {
           </header>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-5">
-            <SectionLabel>Cho màn này</SectionLabel>
+            <SectionLabel>{p.forThisScreen}</SectionLabel>
             <button
-              aria-label={`Xem trailer giới thiệu StoryToScene${trailerVideo.duration ? ` (${trailerVideo.duration})` : ''}`}
+              aria-label={p.watchTrailerLabel(trailerVideo.duration)}
               className="group relative mt-3 block aspect-[16/9] w-full overflow-hidden rounded-2xl bg-[linear-gradient(135deg,#202124_0%,#16171a_55%,#241f26_100%)] text-left outline-none ring-1 ring-black/5 focus-visible:ring-4 focus-visible:ring-[#39b536]/40"
               onClick={() =>
                 setOpenVideo({
-                  title: 'Trailer StoryToScene',
+                  title: t.tutorials.trailerTitle,
                   description: trailer.caption,
                   language,
                   video: trailerVideo,
@@ -87,15 +92,16 @@ export function TutorialPanel({ open, onClose }: TutorialPanelProps) {
               )}
             </button>
             <p className="mb-0 mt-3 text-[15px] font-bold leading-[22px] text-[#111827]">
-              {trailer.title} · Giới thiệu StoryToScene
+              {p.trailerHeading(trailer.title)}
             </p>
             <p className="mb-0 mt-0.5 text-[13px] leading-5 text-[#6b7280]">{trailer.caption}</p>
 
-            <SectionLabel className="mt-7">Các bài khác</SectionLabel>
+            <SectionLabel className="mt-7">{p.otherLessons}</SectionLabel>
             <ul className="m-0 mt-2 grid list-none gap-1 p-0">
               {tutorials.map((lesson) => (
                 <li key={lesson.number}>
                   <LessonRow
+                    language={language}
                     lesson={lesson}
                     onOpen={() =>
                       setOpenVideo({
@@ -118,7 +124,7 @@ export function TutorialPanel({ open, onClose }: TutorialPanelProps) {
               to={siteLinks.tutorials ?? '/tutorials'}
             >
               <Share aria-hidden="true" className="size-4" />
-              Mở trang Hướng dẫn
+              {p.openPage}
             </Link>
           </footer>
 
@@ -138,14 +144,15 @@ function SectionLabel({ children, className = '' }: { children: string; classNam
   )
 }
 
-function LessonRow({ lesson, onOpen }: { lesson: Tutorial; onOpen: () => void }) {
+function LessonRow({ language, lesson, onOpen }: { language: TutorialLanguage; lesson: Tutorial; onOpen: () => void }) {
+  const tt = useT().tutorials
   const video = lesson.videos[language]
   const id = getYouTubeId(video.youtube)
   const thumbnail = lesson.thumbnail === 'youtube' ? (id ? youTubeThumbnailUrl(id) : null) : lesson.thumbnail
 
   return (
     <button
-      aria-label={`Xem bài ${lesson.number}: ${lesson.title}${video.duration ? `, ${video.duration}` : ''}${id ? '' : ' (video sắp ra mắt)'}`}
+      aria-label={tt.watchLesson(lesson.number, lesson.title, video.duration, !!id)}
       className="group flex w-full items-center gap-3.5 rounded-xl p-1.5 text-left hover:bg-[#f3faf2] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#39b536]"
       onClick={onOpen}
       type="button"
@@ -155,7 +162,7 @@ function LessonRow({ lesson, onOpen }: { lesson: Tutorial; onOpen: () => void })
           <img alt="" className="absolute inset-0 size-full object-cover" decoding="async" loading="lazy" src={thumbnail} />
         )}
         <span className="absolute bottom-1 right-1 rounded bg-[#111827]/85 px-1 text-2xs font-medium leading-4 tabular-nums text-white">
-          {video.duration ?? (id ? 'Video' : 'Sắp ra mắt')}
+          {video.duration ?? (id ? tt.video : tt.comingSoon)}
         </span>
       </span>
       <span className="grid min-w-0 flex-1 gap-0.5">

@@ -12,12 +12,14 @@ import { loadSelectedTier, saveSelectedTier } from '@/features/characters/lib/ge
 import { useNow } from '@/features/characters/lib/use-now'
 import { ProjectLayout } from '@/features/project/components/ProjectLayout'
 import { loadScripts } from '@/features/script/lib/script-storage'
+import { useT } from '@/i18n'
 
 /**
  * Màn hình Nhân vật (/projects/:projectId/characters).
  * Danh sách theo tập đang chọn; Thêm nhân vật → lưu theo projectId + tập hiện tại → mở trang quản lý nhân vật.
  */
 function ProjectCharacters() {
+  const t = useT()
   const { projectId } = useParams()
   const navigate = useNavigate()
   // Lựa chọn của trang; đặt ngoài ProjectLayout để cụm điều khiển trên tiêu đề và nội dung dùng chung
@@ -47,11 +49,11 @@ function ProjectCharacters() {
     if (findByName(current, values.kind, values.name)) return false
     const character = createCharacter({ ...values, episodeIds: episode ? [episode.id] : [] })
     if (!saveCharacters(projectId, [...current, character])) {
-      toast.error('Không lưu được nhân vật', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
+      toast.error(t.characters.page.saveFailed, { description: t.characters.storageFull })
       return false
     }
     setForm((state) => ({ ...state, open: false }))
-    toast.success(`Đã thêm nhân vật “${character.name}”`)
+    toast.success(t.characters.page.added(character.name))
     navigate(projectPaths.characterDetail(projectId, character.id))
     return true
   }
@@ -73,8 +75,8 @@ function ProjectCharacters() {
       )}
       active="characters"
       projectId={projectId}
-      subtitle={() => `${characters.length} nhân vật · ${approvedCount} đã duyệt`}
-      title="Nhân vật"
+      subtitle={() => t.characters.page.subtitle(characters.length, approvedCount)}
+      title={t.project.stages.characters.title}
     >
       {(project) => (
         <>
@@ -95,7 +97,7 @@ function ProjectCharacters() {
             open={form.open}
             validateName={(kind, name) => {
               const taken = findByName(loadCharacters(project.id), kind, name)
-              return taken ? `Đã có “${taken.name}” trong dự án. Tên dùng để nhận diện nên không được trùng.` : null
+              return taken ? t.characters.nameTaken(taken.name) : null
             }}
           />
         </>

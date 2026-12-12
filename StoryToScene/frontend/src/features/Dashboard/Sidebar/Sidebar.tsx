@@ -5,6 +5,7 @@ import { siteLinks } from '@/config/site-links'
 import { useNavigate } from 'react-router-dom'
 import { ShieldCheck } from 'lucide-react'
 import { useAuth } from '@/auth/useAuth'
+import { useT } from '@/i18n'
 import { paths } from '@/routes/paths'
 import { LogoMark } from '@/features/home/components/shared/Logo'
 
@@ -130,10 +131,11 @@ function NavigationItem({ active = false, rail = false, icon, label, to }: Navig
 }
 
 function OpenProjectSection({ rail, project }: { rail: boolean; project: OpenProjectNav }) {
+  const s = useT().dashboard.sidebar
   return (
-    <nav aria-label={`Dự án đang mở: ${project.name}`} className={rail ? `mt-4 ${RAIL_COLUMN}` : 'mt-5 grid grid-cols-[minmax(0,1fr)] gap-0.5'}>
+    <nav aria-label={s.openProject(project.name)} className={rail ? `mt-4 ${RAIL_COLUMN}` : 'mt-5 grid grid-cols-[minmax(0,1fr)] gap-0.5'}>
       {!rail && (
-        <p className="mb-1 mt-0 px-[14px] text-2xs font-semibold uppercase tracking-[0.6px] text-[#9ca3af]">Đang mở</p>
+        <p className="mb-1 mt-0 px-[14px] text-2xs font-semibold uppercase tracking-[0.6px] text-[#9ca3af]">{s.openNow}</p>
       )}
       <div className={rail ? RAIL_ITEM : 'mb-1.5 flex items-center gap-2 px-[14px]'} title={rail ? project.name : undefined}>
         <span className="relative size-6 shrink-0 overflow-hidden rounded-md bg-[#eaf7e9]">
@@ -195,10 +197,10 @@ function OpenProjectSection({ rail, project }: { rail: boolean; project: OpenPro
         ) : (
           <span
             aria-disabled="true"
-            aria-label={`${label} (sắp ra mắt)`}
+            aria-label={s.comingSoonSuffix(label)}
             className={className}
             key={item.key}
-            title={rail ? `${item.label} (sắp ra mắt)` : 'Sắp ra mắt'}
+            title={rail ? s.comingSoonSuffix(item.label) : s.comingSoon}
           >
             {content}
           </span>
@@ -211,6 +213,7 @@ function OpenProjectSection({ rail, project }: { rail: boolean; project: OpenPro
 export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = false, openProject }: SidebarProps) {
   const navigate = useNavigate()
   const { user, logout } = useAuth()
+  const s = useT().dashboard.sidebar
   const [collapsed, setCollapsed] = useState(false)
   const isNarrow = useIsNarrow()
   /** Thu gọn (người dùng chọn) hoặc màn hình hẹp → hiển thị dạng rail chỉ có icon. */
@@ -275,7 +278,7 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
     }
   }
 
-  const toggleLabel = collapsed ? 'Mở rộng Sidebar' : 'Thu gọn Sidebar'
+  const toggleLabel = collapsed ? s.expand : s.collapse
   const ToggleIcon = collapsed ? ChevronRight : ChevronLeft
 
   return (
@@ -287,7 +290,7 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
     >
       {/* Thanh phân chia: kéo trái/phải để đổi chiều rộng, nhấp đúp để về mặc định. Ẩn trên màn hình nhỏ. */}
       <div
-        aria-label="Kéo để đổi chiều rộng thanh bên"
+        aria-label={s.resizeHandle}
         aria-orientation="vertical"
         aria-valuemax={SIDEBAR_MAX_WIDTH}
         aria-valuemin={SIDEBAR_COLLAPSED_WIDTH}
@@ -302,7 +305,7 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
         onPointerUp={handleResizeEnd}
         role="separator"
         tabIndex={0}
-        title="Kéo để đổi chiều rộng · Nhấp đúp để về mặc định"
+        title={s.resizeHint}
       >
         <span
           className={`absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors duration-150 group-hover:bg-[#39b536]/50 group-focus-visible:bg-[#39b536] ${
@@ -337,14 +340,14 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
         {rail ? (
           // Rail: logo nằm trên cùng trục với các icon bên dưới
           <div className={`mb-4 ${RAIL_COLUMN}`}>
-            <a aria-label="StoryToScene, trang chủ" className={RAIL_ITEM} href="#" title="StoryToScene">
+            <a aria-label={s.homeLink} className={RAIL_ITEM} href="#" title="StoryToScene">
               <BrandIcon className="size-9" />
             </a>
           </div>
         ) : (
           <div className="mb-6 flex h-6 items-center justify-between px-1">
             <a
-              aria-label="StoryToScene, trang chủ"
+              aria-label={s.homeLink}
               className="flex min-w-0 items-center text-[15px] font-bold tracking-[-0.375px] text-[#111827]"
               href="#"
             >
@@ -354,10 +357,10 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
           </div>
         )}
 
-        <nav aria-label="Điều hướng chính" className={rail ? RAIL_COLUMN : 'grid gap-1'}>
-          <NavigationItem active={activeItem === 'projects'} icon="folder" label="Dự án của tôi" rail={rail} to={siteLinks.studio} />
-          <NavigationItem active={activeItem === 'tasks'} icon="list" label="Danh sách việc" rail={rail} />
-          <NavigationItem active={activeItem === 'security'} icon="shield" label="Bảo mật tài khoản" rail={rail} to={paths.accountSecurity} />
+        <nav aria-label={s.mainNav} className={rail ? RAIL_COLUMN : 'grid gap-1'}>
+          <NavigationItem active={activeItem === 'projects'} icon="folder" label={s.myProjects} rail={rail} to={siteLinks.studio} />
+          <NavigationItem active={activeItem === 'tasks'} icon="list" label={s.tasks} rail={rail} />
+          <NavigationItem active={activeItem === 'security'} icon="shield" label={s.security} rail={rail} to={paths.accountSecurity} />
         </nav>
 
         {openProject && <OpenProjectSection project={openProject} rail={rail} />}
@@ -367,36 +370,36 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
         <button
           aria-expanded={guideOpen}
           aria-haspopup="dialog"
-          aria-label="Hướng dẫn"
+          aria-label={s.guide}
           className={`${rail ? RAIL_ITEM : 'flex h-8 w-full items-center gap-[9px] rounded-lg px-1.5 text-left text-[13px]'} text-[#374151] hover:bg-gray-50`}
           onClick={onOpenGuide}
-          title={rail ? 'Hướng dẫn' : undefined}
+          title={rail ? s.guide : undefined}
           type="button"
         >
           <span className="grid size-5 shrink-0 place-items-center rounded-full border border-[#9ca3af] text-[#6b7280]">
             <PlayIcon />
           </span>
-          {!rail && <span>Hướng dẫn</span>}
+          {!rail && <span>{s.guide}</span>}
         </button>
 
         {!rail && (
           <div className="mt-2 rounded-xl border border-[#b9e3b6] bg-[#f3faf2] p-3">
             <div className="flex items-center justify-between text-xs leading-4 text-[#111827]">
-              <span>Gói Miễn phí</span>
+              <span>{s.freePlan}</span>
               <Link className="font-bold text-[#39b536] hover:underline" to={siteLinks.upgrade ?? '/upgrade'}>
-                Nâng gói
+                {s.upgrade}
               </Link>
             </div>
             <p className="mb-0 mt-0.5 text-[11px] leading-5 text-[#6b7280]">
-              Hôm nay <span className="text-[#39b536]">0/10</span> lượt AI
+              {s.todayCreditsLead} <span className="text-[#39b536]">0/10</span> {s.todayCreditsTail}
             </p>
           </div>
         )}
 
         <button
-          aria-label={user ? `Tài khoản ${user.name || user.email}` : 'Tài khoản'}
+          aria-label={user ? s.accountOf(user.name || user.email) : s.account}
           className={`${rail ? RAIL_ITEM : 'mt-2 flex w-full items-center rounded-lg px-1.5 pb-1.5 pt-2 text-left'} hover:bg-gray-50`}
-          title={rail ? (user?.name || user?.email || 'Tài khoản') : 'Đăng xuất'}
+          title={rail ? (user?.name || user?.email || s.account) : s.logout}
           onClick={async () => {
             try {
               await logout()
@@ -413,7 +416,7 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
           {!rail && (
             <>
               <span className="grid min-w-0 flex-1 pl-2.5">
-                <strong className="truncate text-xs leading-4 text-[#111827]">{user?.name || 'Người dùng'}</strong>
+                <strong className="truncate text-xs leading-4 text-[#111827]">{user?.name || s.defaultUser}</strong>
                 <small className="truncate text-[11px] text-[#6b7280]">{user?.email || ''}</small>
               </span>
               <ChevronIcon />

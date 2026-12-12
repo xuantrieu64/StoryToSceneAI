@@ -13,6 +13,7 @@ import { byEpisode, createScript, loadScripts, nextEpisode, saveScripts, scriptH
 import { BulkAddScriptsDialog } from './BulkAddScriptsDialog'
 import { NewScriptDialog } from './NewScriptDialog'
 import { ScriptCard } from './ScriptCard'
+import { useT } from '@/i18n'
 
 type ScriptWorkspaceProps = {
   project: Project
@@ -29,6 +30,8 @@ const grayButton =
 
 /** Nội dung màn hình Kịch bản: thanh công cụ, danh sách thẻ kịch bản (hoặc trạng thái rỗng), các hộp thoại. */
 export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspaceProps) {
+  const t = useT()
+  const w = t.script.workspace
   // Lưu theo ID dự án (xem lib/script-storage.ts) – component được gắn key theo project.id
   const [scripts, setScripts] = useState<Script[]>(() => loadScripts(project.id))
   const [queryInput, setQueryInput] = useState('')
@@ -53,7 +56,7 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
   function persist(next: Script[]) {
     const sorted = [...next].sort(byEpisode)
     if (!saveScripts(project.id, sorted)) {
-      toast.error('Không lưu được thay đổi', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
+      toast.error(t.script.saveFailed, { description: t.script.storageFull })
       return false
     }
     setScripts(sorted)
@@ -71,7 +74,7 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
     const ok = persist([...scripts, script])
     if (ok) {
       closeDialog()
-      toast.success(`Đã tạo ${scriptHeading(script)}`)
+      toast.success(w.created(scriptHeading(script)))
     }
     return ok
   }
@@ -82,7 +85,7 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
     const ok = persist([...scripts, ...created])
     if (ok) {
       closeDialog()
-      toast.success(`Đã thêm ${created.length} kịch bản`)
+      toast.success(w.added(created.length))
     }
     return ok
   }
@@ -102,7 +105,7 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
     if (!ok) return
     targets.forEach((script) => removeScriptHistory(project.id, script.id))
     setSelectedIds((current) => new Set([...current].filter((id) => !ids.has(id))))
-    toast.success(targets.length === 1 ? `Đã xóa ${scriptHeading(targets[0])}` : `Đã xóa ${targets.length} kịch bản`)
+    toast.success(targets.length === 1 ? w.deletedOne(scriptHeading(targets[0])) : w.deletedMany(targets.length))
   }
 
   function exportScripts() {
@@ -110,7 +113,7 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
     const targets = selectedScripts.length > 0 ? selectedScripts : scripts
     if (targets.length === 0) return
     downloadScripts(project.name, targets)
-    toast.success(selectedScripts.length > 0 ? `Đã xuất ${targets.length} kịch bản đã chọn` : `Đã xuất toàn bộ ${targets.length} kịch bản`)
+    toast.success(selectedScripts.length > 0 ? w.exportedSelected(targets.length) : w.exportedAll(targets.length))
   }
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
@@ -127,29 +130,29 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
       <div className="flex flex-wrap items-center gap-2.5">
         <form className="flex min-w-0 items-center gap-2.5 max-[640px]:w-full" onSubmit={submitSearch} role="search">
           <input
-            aria-label="Tìm kiếm tên kịch bản"
+            aria-label={w.searchLabel}
             className="h-9 w-[330px] min-w-0 rounded-lg border border-[#e5e7eb] bg-white px-3 text-[13px] text-[#1f2937] outline-none placeholder:text-[#9ca3af] focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15 disabled:bg-[#f9fafb] max-[900px]:w-[240px] max-[640px]:w-auto max-[640px]:flex-1"
             disabled={!hasScripts}
             onChange={(event) => {
               setQueryInput(event.target.value)
               if (!event.target.value) setQuery('')
             }}
-            placeholder="Tìm kiếm tên kịch bản..."
+            placeholder={w.searchPlaceholder}
             type="search"
             value={queryInput}
           />
           <button className={cn(greenButton, 'max-[420px]:w-9 max-[420px]:justify-center max-[420px]:px-0')} disabled={!hasScripts} type="submit">
             <Search aria-hidden="true" className="size-4" />
-            <span className="max-[420px]:sr-only">Tìm kiếm</span>
+            <span className="max-[420px]:sr-only">{w.search}</span>
           </button>
         </form>
         <button className={greenButton} onClick={() => openDialog('new')} type="button">
           <Plus aria-hidden="true" className="size-4" />
-          Kịch bản mới
+          {w.newScript}
         </button>
         <button className={greenButton} onClick={() => openDialog('bulk')} type="button">
           <Plus aria-hidden="true" className="size-4" />
-          Thêm kịch bản hàng loạt
+          {w.bulkAdd}
         </button>
       </div>
 
@@ -162,27 +165,27 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
           onClick={() => toggle(visibleScripts.map((script) => script.id), !allVisibleSelected)}
           type="button"
         >
-          {allVisibleSelected ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
+          {allVisibleSelected ? w.deselectAll : w.selectAll}
         </button>
         <button
           className={grayButton}
           disabled={!hasScripts}
           onClick={exportScripts}
-          title={hasScripts ? (selectedScripts.length > 0 ? 'Xuất các kịch bản đã chọn (.txt)' : 'Xuất toàn bộ kịch bản (.txt)') : 'Chưa có kịch bản để xuất'}
+          title={hasScripts ? (selectedScripts.length > 0 ? w.exportSelected : w.exportAll) : w.nothingToExport}
           type="button"
         >
           <Upload aria-hidden="true" className="size-4" strokeWidth={1.8} />
-          Xuất kịch bản
+          {w.export}
         </button>
         <button
           className={grayButton}
           disabled={selectedScripts.length === 0}
           onClick={() => setPendingDelete(selectedScripts)}
-          title={selectedScripts.length === 0 ? 'Tích chọn kịch bản để xóa' : undefined}
+          title={selectedScripts.length === 0 ? w.deleteHint : undefined}
           type="button"
         >
           <Trash2 aria-hidden="true" className="size-4" strokeWidth={1.8} />
-          Xóa kịch bản đã chọn
+          {w.deleteSelected}
           {selectedScripts.length > 0 && <span className="rounded-full bg-white px-1.5 text-[11px] font-semibold text-[#39b536]">{selectedScripts.length}</span>}
         </button>
       </div>
@@ -190,11 +193,11 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
       {hasScripts ? (
         visibleScripts.length === 0 ? (
           <p className="mt-7 rounded-xl border border-[#e5e7eb] bg-white px-5 py-10 text-center text-sm text-[#6b7280]">
-            Không có kịch bản nào khớp với “{query}”.
+            {w.noMatch(query)}
           </p>
         ) : (
           // Số cột theo bề rộng thật của vùng nội dung (Sidebar kéo rộng/hẹp được): thẻ ≥ 400px, không đủ thì 1 cột
-          <ul aria-label="Danh sách kịch bản" className="m-0 mt-7 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] gap-5 p-0">
+          <ul aria-label={w.listLabel} className="m-0 mt-7 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] gap-5 p-0">
             {visibleScripts.map((script) => (
               <li className="min-w-0" key={script.id}>
                 <ScriptCard
@@ -215,10 +218,10 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
               <FileText aria-hidden="true" className="size-6" strokeWidth={1.75} />
             </span>
             <h2 className="mb-0 mt-4 text-base font-bold leading-6 text-[#111827]" id="script-empty-title">
-              Dự án chưa có kịch bản
+              {w.emptyTitle}
             </h2>
             <p className="mb-0 mt-1.5 text-[13px] leading-[22px] text-[#4b5563]">
-              Tạo từng tập kịch bản, hoặc thêm nhiều tập cùng lúc – mỗi dòng là một tập.
+              {w.emptyBody}
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-2.5">
               <button
@@ -226,14 +229,14 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
                 onClick={() => openDialog('new')}
                 type="button"
               >
-                Kịch bản mới
+                {w.newScript}
               </button>
               <button
                 className="min-h-10 rounded-lg border border-[#d1d5db] bg-white px-6 text-[13px] font-medium text-[#111827] hover:bg-gray-50"
                 onClick={() => openDialog('bulk')}
                 type="button"
               >
-                Thêm hàng loạt
+                {w.bulkAddShort}
               </button>
             </div>
           </div>
@@ -258,16 +261,16 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
       />
 
       <ConfirmDeleteDialog
-        confirmLabel={pendingDelete && pendingDelete.length > 1 ? `Xóa ${pendingDelete.length} kịch bản` : 'Xóa kịch bản'}
+        confirmLabel={pendingDelete && pendingDelete.length > 1 ? w.deleteMany(pendingDelete.length) : w.deleteOne}
         description={
           pendingDelete?.length === 1
-            ? `${scriptHeading(pendingDelete[0])} sẽ bị xóa khỏi dự án. Không thể hoàn tác.`
-            : `${pendingDelete?.length ?? 0} kịch bản đã chọn sẽ bị xóa khỏi dự án. Không thể hoàn tác.`
+            ? w.deleteOneBody(scriptHeading(pendingDelete[0]))
+            : w.deleteManyBody(pendingDelete?.length ?? 0)
         }
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => pendingDelete && deleteScripts(pendingDelete)}
         open={pendingDelete !== null}
-        title={pendingDelete && pendingDelete.length > 1 ? 'Xóa các kịch bản đã chọn?' : 'Xóa kịch bản?'}
+        title={pendingDelete && pendingDelete.length > 1 ? w.deleteManyTitle : w.deleteOneTitle}
       />
     </>
   )

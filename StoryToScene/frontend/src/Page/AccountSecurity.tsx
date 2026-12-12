@@ -1,3 +1,4 @@
+import { DashboardLanguageToggle } from '@/features/Dashboard/LanguageToggle/DashboardLanguageToggle'
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, KeyRound, ShieldCheck, ShieldOff } from 'lucide-react'
 import { Sidebar } from '@/features/Dashboard/Sidebar/Sidebar'
@@ -6,10 +7,13 @@ import { OtpInput } from '@/features/auth/components/OtpInput'
 import { useAuth } from '@/auth/useAuth'
 import { isApiError } from '@/lib/api'
 import type { RecoveryCodesResponse } from '@/types/auth'
+import { useT } from '@/i18n'
 
 type SecurityAction = 'enable' | 'disable' | 'regenerate'
 
 function AccountSecurity() {
+  const t = useT()
+  const s = t.auth.security
   const {
     user,
     requestTwoFactorEnable,
@@ -71,7 +75,7 @@ function AccountSecurity() {
         setNoticeTone('info')
       }
     } catch (error) {
-      showError(error, 'Không thể gửi mã xác minh.')
+      showError(error, s.sendFailed)
     } finally {
       setSubmitting(false)
     }
@@ -89,7 +93,7 @@ function AccountSecurity() {
     event.preventDefault()
     if (!action) return
     if (!/^\d{6}$/.test(otp)) {
-      setNotice('Mã xác minh phải gồm 6 chữ số.')
+      setNotice(t.auth.validation.otpLength)
       setNoticeTone('error')
       return
     }
@@ -104,7 +108,7 @@ function AccountSecurity() {
         const session = await confirmTwoFactorDisable(otp)
         setAction(null)
         setPassword('')
-        setNotice(`Đã tắt xác thực hai lớp cho ${session.user.email}.`)
+        setNotice(s.disabledFor(session.user.email))
         setNoticeTone('info')
       } else {
         const response = await regenerateRecoveryCodes(password.trim() || undefined, otp)
@@ -124,7 +128,7 @@ function AccountSecurity() {
       }
       setPassword('')
     } catch (error) {
-      showError(error, 'Không thể xác minh mã.')
+      showError(error, s.verifyFailed)
     } finally {
       setSubmitting(false)
     }
@@ -135,12 +139,15 @@ function AccountSecurity() {
       <Sidebar activeItem="security" />
       <main className="min-w-0 flex-1 px-5 py-8 sm:px-8 lg:px-12">
         <div className="mx-auto max-w-3xl">
-          <header className="mb-6">
-            <p className="text-sm font-semibold text-jade-700">Tài khoản</p>
-            <h1 className="mt-1 text-2xl font-bold">Bảo mật tài khoản</h1>
+          <header className="mb-6 flex items-start justify-between gap-4">
+            <div className="min-w-0">
+            <p className="text-sm font-semibold text-jade-700">{s.eyebrow}</p>
+            <h1 className="mt-1 text-2xl font-bold">{s.title}</h1>
             <p className="mt-2 text-sm leading-6 text-slate-600">
-              Quản lý xác thực hai lớp và mã khôi phục cho {user?.email}.
+              {s.description(user?.email ?? '')}
             </p>
+            </div>
+            <DashboardLanguageToggle className="mt-1" />
           </header>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
@@ -151,11 +158,11 @@ function AccountSecurity() {
                   : <ShieldOff aria-hidden="true" className="size-6" />}
               </span>
               <div className="min-w-0 flex-1">
-                <h2 className="m-0 text-lg font-semibold">Xác thực hai lớp</h2>
+                <h2 className="m-0 text-lg font-semibold">{s.twoFactorTitle}</h2>
                 <p className="mt-1 text-sm leading-6 text-slate-600">
                   {twoFactorEnabled
-                    ? `Đang bật · còn ${user?.two_factor_recovery_codes_remaining ?? 0} mã khôi phục.`
-                    : 'Đang tắt. Bật tính năng này để tăng bảo vệ cho tài khoản.'}
+                    ? s.enabledStatus(user?.two_factor_recovery_codes_remaining ?? 0)
+                    : s.disabledStatus}
                 </p>
               </div>
               {!action && (
@@ -164,7 +171,7 @@ function AccountSecurity() {
                   className="w-auto shrink-0 px-4"
                   onClick={() => begin(twoFactorEnabled ? 'disable' : 'enable')}
                 >
-                  {twoFactorEnabled ? 'Tắt 2FA' : 'Bật 2FA'}
+                  {twoFactorEnabled ? s.disable2fa : s.enable2fa}
                 </PrimaryButton>
               )}
             </div>
@@ -173,18 +180,18 @@ function AccountSecurity() {
               <form noValidate onSubmit={confirmAction} className="mt-6 border-t border-slate-100 pt-5">
                 <h3 className="text-base font-semibold">
                   {action === 'enable'
-                    ? 'Bật xác thực hai lớp'
+                    ? s.enableTitle
                     : action === 'disable'
-                      ? 'Tắt xác thực hai lớp'
-                      : 'Tạo lại mã khôi phục'}
+                      ? s.disableTitle
+                      : s.regenerateTitle}
                 </h3>
                 <p className="mt-1 text-sm leading-6 text-slate-600">
-                  Nhập mật khẩu hiện tại nếu tài khoản có mật khẩu. Máy chủ sẽ gửi mã xác minh đến email của bạn.
+                  {s.passwordHint}
                 </p>
                 <TextField
                   id="security-password"
                   className="mt-4"
-                  label="Mật khẩu hiện tại (không bắt buộc với đăng nhập Google)"
+                  label={s.currentPassword}
                   type="password"
                   autoComplete="current-password"
                   value={password}
@@ -197,7 +204,7 @@ function AccountSecurity() {
                     disabled={submitting}
                     onClick={() => void requestCode()}
                   >
-                    {submitting ? 'Đang gửi...' : action === 'regenerate' ? 'Gửi mã tạo lại' : 'Gửi mã xác minh'}
+                    {submitting ? s.sending : action === 'regenerate' ? s.sendRegenerateCode : s.sendCode}
                     <ArrowRight aria-hidden="true" className="size-4" />
                   </PrimaryButton>
                   <button
@@ -205,14 +212,14 @@ function AccountSecurity() {
                     className="rounded-lg px-4 text-sm font-semibold text-slate-600 hover:bg-slate-100"
                     onClick={() => setAction(null)}
                   >
-                    Hủy
+                    {t.common.cancel}
                   </button>
                 </div>
 
                 {action && (
                   <div className="mt-5">
                     <p id="security-otp-label" className="mb-2 text-sm font-semibold text-slate-800">
-                      Mã xác minh
+                      {s.code}
                     </p>
                     <OtpInput
                       id="security-otp"
@@ -222,7 +229,7 @@ function AccountSecurity() {
                       describedBy="security-otp-label"
                     />
                     <PrimaryButton type="submit" className="mt-4 w-auto px-4" disabled={submitting}>
-                      {submitting ? 'Đang xác minh...' : 'Xác nhận'}
+                      {submitting ? s.verifying : s.confirm}
                     </PrimaryButton>
                   </div>
                 )}
@@ -235,9 +242,9 @@ function AccountSecurity() {
                   <div className="flex items-start gap-3">
                     <KeyRound aria-hidden="true" className="mt-0.5 size-5 text-slate-500" />
                     <div>
-                      <h3 className="m-0 text-sm font-semibold">Mã khôi phục</h3>
+                      <h3 className="m-0 text-sm font-semibold">{s.recoveryTitle}</h3>
                       <p className="mt-1 text-sm leading-5 text-slate-600">
-                        Mỗi mã chỉ dùng được một lần. Lưu mã mới ở nơi an toàn.
+                        {s.recoveryHint}
                       </p>
                     </div>
                   </div>
@@ -246,7 +253,7 @@ function AccountSecurity() {
                     className="w-auto px-4"
                     onClick={() => begin('regenerate')}
                   >
-                    Tạo mã mới
+                    {s.newCodes}
                   </PrimaryButton>
                 </div>
               </div>
@@ -257,9 +264,9 @@ function AccountSecurity() {
 
           {recoveryCodes.length > 0 && (
             <section className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:p-7">
-              <h2 className="text-lg font-semibold text-amber-950">Lưu mã khôi phục</h2>
+              <h2 className="text-lg font-semibold text-amber-950">{s.saveCodesTitle}</h2>
               <p className="mt-1 text-sm leading-6 text-amber-900">
-                Các mã này chỉ hiển thị lần này. Mỗi mã chỉ dùng được một lần.
+                {s.saveCodesHint}
               </p>
               <ul className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {recoveryCodes.map((code) => (

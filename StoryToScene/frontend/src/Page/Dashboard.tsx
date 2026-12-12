@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { siteLinks } from '@/config/site-links'
+import { useT } from '@/i18n'
+import { DashboardLanguageToggle } from '@/features/Dashboard/LanguageToggle/DashboardLanguageToggle'
 import { FormCreateStory } from '../features/Dashboard/FormCreateStory/FormCreateStory'
 import { createProject, loadProjects, saveProjects, toProjectInput, updateProject } from '../features/Dashboard/lib/project-storage'
 import { ProjectCard } from '../features/Dashboard/ProjectCard/ProjectCard'
@@ -11,10 +13,12 @@ import { PROJECT_LIMIT, type CreateProjectInput, type Project } from '../feature
 import { removeStory } from '../features/story/lib/story-storage'
 
 const upgradePath = siteLinks.upgrade ?? '/upgrade'
-const limitMessage = `Gói Miễn phí tạo tối đa ${PROJECT_LIMIT} dự án. Xóa bớt một dự án, hoặc nâng gói để tạo thêm.`
 
 function Dashboard() {
   const navigate = useNavigate()
+  const t = useT()
+  const p = t.dashboard.page
+  const limitMessage = p.limitMessage(PROJECT_LIMIT)
   const [createFormOpen, setCreateFormOpen] = useState(false)
   /** Dự án đang chỉnh sửa; null = form ở chế độ tạo mới. */
   const [editingProject, setEditingProject] = useState<Project | null>(null)
@@ -28,9 +32,9 @@ function Dashboard() {
   }, [projects])
 
   function showLimitToast() {
-    toast.error('Đã đạt giới hạn dự án', {
+    toast.error(p.limitTitle, {
       description: limitMessage,
-      action: { label: 'Nâng gói', onClick: () => navigate(upgradePath) },
+      action: { label: p.upgrade, onClick: () => navigate(upgradePath) },
     })
   }
 
@@ -62,13 +66,13 @@ function Dashboard() {
   function handleEdit(target: Project, input: CreateProjectInput) {
     const exists = projects.some((item) => item.id === target.id)
     if (!exists) {
-      toast.error('Dự án không còn tồn tại.')
+      toast.error(p.projectGone)
       closeForm()
       return
     }
     setProjects((current) => current.map((item) => (item.id === target.id ? updateProject(item, input) : item)))
     closeForm()
-    toast.success(`Đã lưu thay đổi cho “${input.name}”`)
+    toast.success(p.saved(input.name))
   }
 
   function handleCreate(input: CreateProjectInput) {
@@ -80,13 +84,13 @@ function Dashboard() {
     const project = createProject(input)
     setProjects((current) => [project, ...current])
     closeForm()
-    toast.success(`Đã tạo dự án “${project.name}”`)
+    toast.success(p.created(project.name))
   }
 
   function handleDelete(project: Project) {
     setProjects((current) => current.filter((item) => item.id !== project.id))
     removeStory(project.id) // xóa luôn truyện đã nhập của dự án này
-    toast.success(`Đã xóa dự án “${project.name}”`)
+    toast.success(p.deleted(project.name))
   }
 
   return (
@@ -97,28 +101,29 @@ function Dashboard() {
         <header className="flex items-start justify-between gap-6 px-10 pb-6 pt-8 max-[1000px]:px-7 max-[760px]:flex-col max-[760px]:gap-4 max-[760px]:px-5 max-[760px]:pb-[18px] max-[760px]:pt-6">
           <div>
             <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.6px] text-[#111827] max-[760px]:text-[22px]">
-              Dự án của tôi
+              {p.title}
             </h1>
             <p className="mb-0 mt-1 text-[13px] leading-5 text-[#6b7280] max-[760px]:max-w-[330px]">
-              Mở một dự án để viết tiếp, hoặc tạo dự án mới từ truyện của bạn.
+              {p.description}
             </p>
           </div>
 
           <div className="flex shrink-0 items-center gap-4 pt-1 max-[760px]:w-full max-[760px]:justify-between">
-            <span className="whitespace-nowrap text-xs leading-4 text-[#4b5563]">{projects.length}/{PROJECT_LIMIT} dự án</span>
+            <DashboardLanguageToggle />
+            <span className="whitespace-nowrap text-xs leading-4 text-[#4b5563]">{p.count(projects.length, PROJECT_LIMIT)}</span>
             <button
               aria-disabled={limitReached}
               className="min-h-8 rounded-lg bg-[#39b536] px-[14px] py-1.5 text-xs leading-4 text-white shadow-sm transition-colors hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22]"
               onClick={openCreateForm}
               type="button"
             >
-              + Dự án mới
+              {p.newProject}
             </button>
           </div>
         </header>
 
         <section
-          aria-label="Danh sách dự án"
+          aria-label={p.listLabel}
           className="flex min-h-0 flex-1 flex-col px-10 pb-10 max-[1000px]:px-7 max-[760px]:px-5 max-[760px]:pb-5"
         >
           {projects.length === 0 ? (
@@ -128,18 +133,18 @@ function Dashboard() {
                   <CalendarIcon />
                 </span>
                 <h2 className="mb-2 mt-0 text-base font-bold leading-6 text-[#111827]">
-                  Chưa có dự án nào
+                  {p.emptyTitle}
                 </h2>
                 <p className="mb-4 mt-0 text-xs leading-[19.5px] text-[#6b7280]">
-                  Tạo dự án đầu tiên: đặt tên, dán tóm tắt truyện, chọn phong cách, rồi nhập chương
-                  <br className="max-[760px]:hidden" /> để AI viết kịch bản.
+                  {p.emptyLine1}
+                  <br className="max-[760px]:hidden" /> {p.emptyLine2}
                 </p>
                 <button
                   className="min-h-[38px] rounded-lg bg-[#39b536] px-4 py-2 text-xs leading-4 text-white shadow-sm transition-colors hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22]"
                   onClick={openCreateForm}
                   type="button"
                 >
-                  + Tạo dự án đầu tiên
+                  {p.createFirst}
                 </button>
               </div>
             </div>
@@ -152,7 +157,7 @@ function Dashboard() {
                 >
                   {limitMessage}{' '}
                   <Link className="ml-1 font-bold text-[#39b536] hover:underline" to={upgradePath}>
-                    Nâng gói
+                    {p.upgrade}
                   </Link>
                 </p>
               )}

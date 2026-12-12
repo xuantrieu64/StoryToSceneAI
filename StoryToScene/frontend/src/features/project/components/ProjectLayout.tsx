@@ -6,7 +6,9 @@ import { findProject } from '@/features/Dashboard/lib/project-storage'
 import { Sidebar, type OpenProjectNav } from '@/features/Dashboard/Sidebar/Sidebar'
 import { TutorialPanel } from '@/features/Dashboard/TutorialPanel/TutorialPanel'
 import type { Project } from '@/features/Dashboard/types/project'
-import { stages, type StageId } from '../data/stages'
+import { DashboardLanguageToggle } from '@/features/Dashboard/LanguageToggle/DashboardLanguageToggle'
+import { useT } from '@/i18n'
+import { getStages, type StageId } from '../data/stages'
 
 type ProjectLayoutProps = {
   /** ID dự án lấy từ URL – tải lại trang vẫn mở đúng dự án. */
@@ -39,6 +41,7 @@ const PROJECT_PAGE_SPACING = 'pl-4 pr-10 pb-10 pt-7 max-[1000px]:pr-7 max-[760px
 /** Khung chung cho các màn hình của một dự án: Sidebar (khối "Đang mở"), breadcrumb, tiêu đề. */
 export function ProjectLayout({ projectId, active, title, subtitle, actions, children }: ProjectLayoutProps) {
   const [guideOpen, setGuideOpen] = useState(false)
+  const t = useT()
   // `version` tăng khi màn hình con báo dữ liệu đổi → render lại và đọc dự án mới nhất.
   const [, setVersion] = useState(0)
   // Dữ liệu tạm lưu ở localStorage (xem Dashboard/lib/project-storage.ts); đọc theo ID trên URL.
@@ -49,8 +52,8 @@ export function ProjectLayout({ projectId, active, title, subtitle, actions, chi
         name: project.name,
         cover: projectCover(project),
         items: [
-          { key: 'overview', label: 'Tổng quan', href: projectPaths.overview(project.id), active: active === 'overview' },
-          ...stages.map((stage) => ({
+          { key: 'overview', label: t.project.overview, href: projectPaths.overview(project.id), active: active === 'overview' },
+          ...getStages(t).map((stage) => ({
             key: stage.id,
             number: stage.number,
             label: stage.title,
@@ -70,11 +73,12 @@ export function ProjectLayout({ projectId, active, title, subtitle, actions, chi
         <div className="w-full min-w-0">
           {project ? (
             <>
-              <nav aria-label="Breadcrumb" className="text-xs leading-5 text-[#6b7280]">
+              <div className="flex items-start justify-between gap-3">
+                <nav aria-label={t.project.breadcrumb} className="min-w-0 text-xs leading-5 text-[#6b7280]">
                 <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
                   <li>
                     <Link className="hover:text-[#39b536] hover:underline" to={dashboardPath}>
-                      Dự án của tôi
+                      {t.project.myProjects}
                     </Link>
                   </li>
                   <Chevron />
@@ -97,6 +101,9 @@ export function ProjectLayout({ projectId, active, title, subtitle, actions, chi
                   )}
                 </ol>
               </nav>
+                {/* Chọn ngôn ngữ – margin âm để hàng breadcrumb giữ nguyên chiều cao */}
+                <DashboardLanguageToggle className="-my-1.5" />
+              </div>
               {subtitle || actions ? (
                 <div className="mb-5 mt-1.5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
                   <div className="min-w-0">
@@ -122,16 +129,17 @@ export function ProjectLayout({ projectId, active, title, subtitle, actions, chi
 }
 
 function ProjectNotFound() {
+  const p = useT().project
   return (
     <div className="mt-10 grid min-h-[360px] place-items-center rounded-xl border border-dashed border-[#d1d5db] bg-white/40 p-8 text-center">
       <div>
-        <h1 className="m-0 text-base font-bold leading-6 text-[#111827]">Không tìm thấy dự án</h1>
-        <p className="mb-4 mt-1.5 text-xs leading-5 text-[#6b7280]">Dự án có thể đã bị xóa hoặc đường dẫn không đúng.</p>
+        <h1 className="m-0 text-base font-bold leading-6 text-[#111827]">{p.notFoundTitle}</h1>
+        <p className="mb-4 mt-1.5 text-xs leading-5 text-[#6b7280]">{p.notFoundBody}</p>
         <Link
           className="inline-flex min-h-[38px] items-center rounded-lg bg-[#39b536] px-4 text-xs text-white shadow-sm hover:bg-[#32a92f]"
           to={dashboardPath}
         >
-          Về Dự án của tôi
+          {p.backToProjects}
         </Link>
       </div>
     </div>

@@ -44,7 +44,7 @@ class AuthenticateTwoFactorJwt
     {
         return new AuthException(
             AuthErrorCode::TOKEN_INVALID,
-            'Token xác minh hai lớp không hợp lệ.',
+            __('Token xác minh hai lớp không hợp lệ.'),
             401,
         );
     }

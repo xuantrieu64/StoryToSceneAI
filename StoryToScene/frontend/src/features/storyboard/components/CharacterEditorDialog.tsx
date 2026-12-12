@@ -4,6 +4,7 @@ import { CHARACTER_DESCRIPTION_LIMIT, CHARACTER_NAME_LIMIT } from '@/features/ch
 import { ScriptDialogShell, scriptInputClass, scriptLabelClass } from '@/features/script/components/ScriptDialogShell'
 import { cn } from '@/lib/utils'
 import { readShotImage, SHOT_IMAGE_ACCEPT, ShotImageError } from '../lib/shot-image'
+import { useT } from '@/i18n'
 
 export type CharacterEditorValues = { name: string; description: string; /** Ảnh mẫu tải lên mới (nếu có). */ photo: string | null }
 
@@ -20,6 +21,9 @@ type CharacterEditorDialogProps = {
 
 /** Thêm / sửa nhân vật ngay ở Khung hình: tên · mô tả ngoại hình (≤ 500 ký tự) · ảnh mẫu tải lên (không bắt buộc). */
 export function CharacterEditorDialog({ open, mode, initial, validateName, onClose, onSubmit }: CharacterEditorDialogProps) {
+  const tr = useT()
+  const sb = tr.storyboard
+  const ce = sb.characterEditor
   const [name, setName] = useState(initial.name)
   const [description, setDescription] = useState(initial.description)
   const [photo, setPhoto] = useState<string | null>(null)
@@ -29,7 +33,7 @@ export function CharacterEditorDialog({ open, mode, initial, validateName, onClo
   const fileRef = useRef<HTMLInputElement>(null)
 
   const nameError = validateName(name)
-  const descriptionError = description.trim() ? null : 'Mô tả ngoại hình giúp ảnh mẫu và khung hình đúng nhân vật – hãy nhập vài nét chính.'
+  const descriptionError = description.trim() ? null : ce.descriptionError
   // Trùng tên báo ngay khi gõ; bỏ trống chỉ báo sau khi bấm Lưu
   const showNameError = nameError !== null && (submitted || Boolean(name.trim()))
 
@@ -40,7 +44,7 @@ export function CharacterEditorDialog({ open, mode, initial, validateName, onClo
     try {
       setPhoto(await readShotImage(file))
     } catch (error) {
-      setPhotoError(error instanceof ShotImageError ? error.message : 'Không đọc được ảnh này.')
+      setPhotoError(error instanceof ShotImageError ? error.message : sb.editor.imageReadFailed)
     } finally {
       setReading(false)
       if (fileRef.current) fileRef.current.value = ''
@@ -55,24 +59,24 @@ export function CharacterEditorDialog({ open, mode, initial, validateName, onClo
 
   return (
     <ScriptDialogShell
-      description={mode === 'create' ? 'Nhân vật dùng chung cho mọi tập của dự án.' : 'Đổi tên sẽ cập nhật cả các cú máy đang dùng nhân vật này.'}
+      description={mode === 'create' ? ce.createDescription : ce.editDescription}
       onClose={onClose}
       onSubmit={submit}
       open={open}
       submitDisabled={reading}
-      submitLabel="Lưu"
-      title={mode === 'create' ? 'Thêm nhân vật' : 'Sửa thông tin nhân vật'}
+      submitLabel={sb.save}
+      title={mode === 'create' ? ce.addTitle : ce.editTitle}
     >
       <div className="space-y-4">
         <label className="flex flex-col gap-1.5">
-          <span className={scriptLabelClass}>Tên nhân vật (đúng như trong cột Thoại)</span>
+          <span className={scriptLabelClass}>{ce.name}</span>
           <input
             aria-invalid={showNameError || undefined}
             autoFocus
             className={cn(scriptInputClass, showNameError && 'border-[#dc2626] focus:border-[#dc2626]')}
             maxLength={CHARACTER_NAME_LIMIT}
             onChange={(event) => setName(event.target.value)}
-            placeholder="Ví dụ: Mai"
+            placeholder={ce.namePlaceholder}
             value={name}
           />
           {showNameError && (
@@ -83,33 +87,33 @@ export function CharacterEditorDialog({ open, mode, initial, validateName, onClo
         </label>
 
         <label className="flex flex-col gap-1.5">
-          <span className={scriptLabelClass}>Mô tả ngoại hình</span>
+          <span className={scriptLabelClass}>{ce.appearance}</span>
           <textarea
             aria-invalid={(submitted && descriptionError !== null) || undefined}
             className={cn(scriptInputClass, 'h-auto min-h-[120px] resize-y py-2.5 leading-6', submitted && descriptionError && 'border-[#dc2626] focus:border-[#dc2626]')}
             maxLength={CHARACTER_DESCRIPTION_LIMIT}
             onChange={(event) => setDescription(event.target.value)}
-            placeholder="Ví dụ: Cô gái 19 tuổi, dáng nhỏ nhắn, gương mặt tròn hiền, mắt to, tóc nâu dài buộc đuôi ngựa, hay mặc áo len màu kem và váy xếp ly."
+            placeholder={ce.appearancePlaceholder}
             value={description}
           />
           <span className="flex items-start justify-between gap-4 text-xs">
             <span className={submitted && descriptionError ? 'text-[#dc2626]' : 'text-[#9ca3af]'}>
-              {submitted && descriptionError ? descriptionError : 'Tuổi, dáng người, khuôn mặt, tóc, trang phục… càng cụ thể ảnh càng đúng.'}
+              {submitted && descriptionError ? descriptionError : ce.appearanceHint}
             </span>
             <span className="shrink-0 tabular-nums text-[#9ca3af]">
-              {description.length}/{CHARACTER_DESCRIPTION_LIMIT} ký tự
+              {tr.characters.form.chars(description.length, CHARACTER_DESCRIPTION_LIMIT)}
             </span>
           </span>
         </label>
 
         <div className="flex flex-col gap-1.5">
-          <span className={scriptLabelClass}>Ảnh mẫu (không bắt buộc)</span>
+          <span className={scriptLabelClass}>{ce.photo}</span>
           <div className="flex items-center gap-3">
             {photo ? (
               <span className="relative">
-                <img alt="Ảnh mẫu đã chọn" className="h-20 w-16 rounded-lg object-cover ring-1 ring-[#e5e7eb]" src={photo} />
+                <img alt={ce.photoAlt} className="h-20 w-16 rounded-lg object-cover ring-1 ring-[#e5e7eb]" src={photo} />
                 <button
-                  aria-label="Bỏ ảnh đã chọn"
+                  aria-label={ce.removePhoto}
                   className="absolute -right-2 -top-2 grid size-5 place-items-center rounded-full bg-white text-[#6b7280] shadow ring-1 ring-[#e5e7eb] hover:text-[#dc2626]"
                   onClick={() => setPhoto(null)}
                   type="button"
@@ -126,11 +130,11 @@ export function CharacterEditorDialog({ open, mode, initial, validateName, onClo
               type="button"
             >
               <ImagePlus aria-hidden="true" className="size-4" />
-              {reading ? 'Đang xử lý ảnh…' : photo ? 'Đổi ảnh' : 'Tải ảnh lên'}
+              {reading ? sb.editor.processingImage : photo ? sb.editor.changeImage : sb.editor.uploadImage}
             </button>
           </div>
           <span className={cn('text-xs', photoError ? 'text-[#dc2626]' : 'text-[#9ca3af]')} role={photoError ? 'alert' : undefined}>
-            {photoError ?? 'PNG, JPG, WEBP · tối đa 10 MB. Ảnh tải lên được dùng làm ảnh tham chiếu ngay, không tốn lượt.'}
+            {photoError ?? ce.photoHint}
           </span>
         </div>
       </div>

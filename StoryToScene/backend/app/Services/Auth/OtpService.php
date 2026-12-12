@@ -77,7 +77,7 @@ class OtpService
 
         RateLimiter::hit($sendKey, 3600);
 
-        SendOtpMailJob::dispatch($email, $otp, $purpose, $expiresAt->toIso8601String())
+        SendOtpMailJob::dispatch($email, $otp, $purpose, $expiresAt->toIso8601String(), app()->getLocale())
             ->afterCommit();
     }
 
@@ -149,7 +149,7 @@ class OtpService
     {
         throw new AuthException(
             AuthErrorCode::OTP_THROTTLED,
-            'Bạn đã thao tác quá nhanh. Vui lòng thử lại sau.',
+            __('Bạn đã thao tác quá nhanh. Vui lòng thử lại sau.'),
             429,
         );
     }

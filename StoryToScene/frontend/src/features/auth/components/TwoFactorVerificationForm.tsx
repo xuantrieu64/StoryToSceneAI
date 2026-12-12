@@ -4,6 +4,7 @@ import { useAuth } from '@/auth/useAuth'
 import { isApiError } from '@/lib/api'
 import { FormNotice, PrimaryButton, TextField } from './FormControls'
 import { OtpInput } from './OtpInput'
+import { useT } from '@/i18n'
 
 type Props = {
   token: string
@@ -12,6 +13,8 @@ type Props = {
 }
 
 export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props) {
+  const t = useT()
+  const w = t.auth.twoFactor
   const { verifyTwoFactor, resendTwoFactorOtp } = useAuth()
   const [mode, setMode] = useState<'otp' | 'recovery'>('otp')
   const [otp, setOtp] = useState('')
@@ -26,12 +29,12 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
     setNotice(null)
 
     if (mode === 'otp' && !/^\d{6}$/.test(otp)) {
-      setNotice('Mã xác minh phải gồm 6 chữ số.')
+      setNotice(t.auth.validation.otpLength)
       return
     }
 
     if (mode === 'recovery' && !/^[a-z0-9]{4}-[a-z0-9]{4}$/.test(recoveryCode.trim().toLowerCase())) {
-      setNotice('Mã khôi phục không đúng định dạng.')
+      setNotice(t.auth.validation.recoveryFormat)
       return
     }
 
@@ -45,7 +48,7 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
       )
       onComplete()
     } catch (error) {
-      setNotice(isApiError(error) ? error.message : 'Không thể xác minh. Vui lòng thử lại.')
+      setNotice(isApiError(error) ? error.message : w.verifyFailed)
     } finally {
       setSubmitting(false)
     }
@@ -59,7 +62,7 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
       setNotice(response.message)
       setNoticeTone('info')
     } catch (error) {
-      setNotice(isApiError(error) ? error.message : 'Không thể gửi lại mã xác minh.')
+      setNotice(isApiError(error) ? error.message : w.resendFailed)
       setNoticeTone('error')
     } finally {
       setResending(false)
@@ -69,13 +72,13 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-4">
       <p className="text-sm leading-6 text-slate-600">
-        Tài khoản bật xác thực hai lớp. Nhập mã gửi đến email hoặc sử dụng mã khôi phục.
+        {w.intro}
       </p>
 
       {mode === 'otp' ? (
         <div>
           <p id="two-factor-otp-label" className="mb-2 text-sm font-semibold text-slate-800">
-            Mã xác minh
+            {w.code}
           </p>
           <OtpInput
             id="two-factor-otp"
@@ -88,7 +91,7 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
       ) : (
         <TextField
           id="two-factor-recovery-code"
-          label="Mã khôi phục"
+          label={w.recoveryCode}
           autoComplete="one-time-code"
           autoCapitalize="none"
           placeholder="abcd-1234"
@@ -100,7 +103,7 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
       {notice && <FormNotice tone={noticeTone}>{notice}</FormNotice>}
 
       <PrimaryButton type="submit" disabled={submitting}>
-        {submitting ? 'Đang xác minh...' : 'Xác minh và đăng nhập'}
+        {submitting ? w.verifying : w.verifyAndLogin}
         <ArrowRight aria-hidden="true" className="size-4" />
       </PrimaryButton>
 
@@ -112,7 +115,7 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
           className="inline-flex items-center justify-center gap-2 text-sm font-semibold text-jade-700 hover:underline disabled:opacity-60"
         >
           <RotateCw aria-hidden="true" className="size-4" />
-          {resending ? 'Đang gửi...' : 'Gửi lại mã'}
+          {resending ? w.sending : w.resend}
         </button>
       ) : null}
 
@@ -124,7 +127,7 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
         }}
         className="text-sm font-semibold text-jade-700 hover:underline"
       >
-        {mode === 'otp' ? 'Dùng mã khôi phục' : 'Dùng mã email'}
+        {mode === 'otp' ? w.useRecovery : w.useEmail}
       </button>
 
       <button
@@ -133,7 +136,7 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
         className="inline-flex items-center justify-center gap-1.5 text-sm text-slate-600 hover:text-slate-900"
       >
         <ArrowLeft aria-hidden="true" className="size-4" />
-        Quay lại
+        {w.back}
       </button>
     </form>
   )

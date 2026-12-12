@@ -1,7 +1,8 @@
 import type { LucideIcon } from 'lucide-react'
 import { ChartNoAxesColumn, Check, Folder, Gauge, LayoutTemplate, MonitorPlay, Sparkles, Zap } from 'lucide-react'
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
-import { comparisonRows, type ComparisonRowId, type SubscriptionPlan } from '../data/plans'
+import { getComparisonRows, type ComparisonRowId, type SubscriptionPlan } from '../data/plans'
 
 const rowIcons: Record<ComparisonRowId, LucideIcon> = {
   projects: Folder,
@@ -13,13 +14,15 @@ const rowIcons: Record<ComparisonRowId, LucideIcon> = {
 }
 
 export function FeatureComparison({ plans }: { plans: SubscriptionPlan[] }) {
+  const t = useT()
+  const comparisonRows = getComparisonRows(t)
   /** Tô nổi cột của gói nổi bật (giống trang chủ). */
   const highlightedPlan = plans.find((plan) => plan.featured)?.id
   return (
     <section aria-labelledby="feature-compare-title" className="rounded-2xl border border-slate-200/70 bg-white p-6 shadow-xs max-sm:p-4">
       <h2 id="feature-compare-title" className="m-0 flex items-center gap-3 text-xl leading-7 font-bold text-slate-900">
         <ChartNoAxesColumn aria-hidden="true" className="size-6 text-jade-500" strokeWidth={2.5} />
-        So sánh tính năng
+        {t.subscription.comparison.title}
       </h2>
 
       {/* relative: để các nhãn sr-only (position absolute) trong bảng bị khung cuộn cắt, không kéo giãn trang trên điện thoại */}
@@ -28,7 +31,7 @@ export function FeatureComparison({ plans }: { plans: SubscriptionPlan[] }) {
           <thead>
             <tr>
               <th className="px-4 py-3 text-left font-semibold text-slate-700" scope="col">
-                Tính năng
+                {t.subscription.comparison.feature}
               </th>
               {plans.map((plan) => (
                 <th
@@ -79,11 +82,12 @@ export function FeatureComparison({ plans }: { plans: SubscriptionPlan[] }) {
 }
 
 function CellValue({ value }: { value: string | boolean }) {
+  const t = useT()
   if (value === true) {
     return (
       <>
         <Check aria-hidden="true" className="mx-auto size-[18px] text-jade-500" strokeWidth={2.5} />
-        <span className="sr-only">Có</span>
+        <span className="sr-only">{t.common.yes}</span>
       </>
     )
   }
@@ -91,7 +95,7 @@ function CellValue({ value }: { value: string | boolean }) {
     return (
       <>
         <span aria-hidden="true" className="text-slate-300">–</span>
-        <span className="sr-only">Không</span>
+        <span className="sr-only">{t.common.no}</span>
       </>
     )
   }

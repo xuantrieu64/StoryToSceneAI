@@ -36,9 +36,9 @@ class LoginRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'email.required' => 'Vui lòng nhập email',
-            'email.email' => 'Email không hợp lệ',
-            'password.required' => 'Vui lòng nhập mật khẩu',
+            'email.required' => __('Vui lòng nhập email'),
+            'email.email' => __('Email không hợp lệ'),
+            'password.required' => __('Vui lòng nhập mật khẩu'),
         ];
     }
 }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
-import { ASSISTANT_GREETING, SAMPLE_SUMMARY, type OutputTabId } from '../data/output-tabs'
+import { getT, useT } from '@/i18n'
+import type { OutputTabId } from '../data/output-tabs'
 import { AssistantMessage } from './AssistantMessage'
 import { ChatComposer } from './ChatComposer'
 import { MemoryMenu, type MemoryAction } from './MemoryMenu'
@@ -11,28 +12,6 @@ import { UserMessage } from './UserMessage'
 type ChatMessage = { id: number; text: string }
 type ClearAction = Exclude<MemoryAction, 'reconnect'>
 
-/** Nội dung hộp xác nhận + thông báo thành công cho từng thao tác xóa bộ nhớ. */
-const clearCopy: Record<ClearAction, { title: string; description: string; confirmLabel: string; success: string }> = {
-  clearMessages: {
-    title: 'Xóa bộ nhớ tin nhắn?',
-    description: 'Toàn bộ lịch sử trò chuyện với trợ lý trong dự án này sẽ bị xóa. Bộ nhớ tóm tắt được giữ lại.',
-    confirmLabel: 'Xóa tin nhắn',
-    success: 'Đã xóa bộ nhớ tin nhắn',
-  },
-  clearSummary: {
-    title: 'Xóa bộ nhớ tóm tắt?',
-    description: 'Trợ lý sẽ quên phần tóm tắt nội dung truyện đã ghi nhớ. Lịch sử tin nhắn được giữ lại.',
-    confirmLabel: 'Xóa tóm tắt',
-    success: 'Đã xóa bộ nhớ tóm tắt',
-  },
-  clearAll: {
-    title: 'Xóa toàn bộ bộ nhớ?',
-    description:
-      'Thao tác này xóa cả lịch sử tin nhắn và bộ nhớ tóm tắt của trợ lý trong dự án này. Không thể hoàn tác.',
-    confirmLabel: 'Xóa toàn bộ',
-    success: 'Đã xóa toàn bộ bộ nhớ',
-  },
-}
 
 /** Thời gian giả lập kết nối lại (chưa có backend). */
 const RECONNECT_DELAY_MS = 1200
@@ -43,8 +22,12 @@ const RECONNECT_DELAY_MS = 1200
  * Trang gắn `key={project.id}` để đổi dự án thì làm mới hội thoại.
  */
 export function ScriptAssistantWorkspace() {
+  const a = useT().scriptAssistant
+  const m = a.memory
+  /** Nội dung hộp xác nhận + thông báo thành công cho từng thao tác xóa bộ nhớ. */
+  const clearCopy: Record<ClearAction, { title: string; description: string; confirmLabel: string; success: string }> = m.confirm
   const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [summary, setSummary] = useState<string | null>(SAMPLE_SUMMARY)
+  const [summary, setSummary] = useState<string | null>(() => getT().scriptAssistant.sampleSummary)
   const [activeTab, setActiveTab] = useState<OutputTabId>('outline')
   const [connecting, setConnecting] = useState(false)
   const [pendingClear, setPendingClear] = useState<ClearAction | null>(null)
@@ -64,10 +47,10 @@ export function ScriptAssistantWorkspace() {
   function reconnect() {
     if (connecting) return
     setConnecting(true)
-    const toastId = toast.loading('Đang kết nối lại trợ lý…')
+    const toastId = toast.loading(m.reconnecting)
     reconnectTimer.current = window.setTimeout(() => {
       setConnecting(false)
-      toast.success('Đã kết nối lại trợ lý', { id: toastId })
+      toast.success(m.reconnected, { id: toastId })
     }, RECONNECT_DELAY_MS)
   }
 
@@ -82,7 +65,7 @@ export function ScriptAssistantWorkspace() {
       (action === 'clearSummary' && summary === null) ||
       (action === 'clearAll' && messages.length === 0 && summary === null)
     if (empty) {
-      toast.info(action === 'clearSummary' ? 'Bộ nhớ tóm tắt đang trống' : action === 'clearMessages' ? 'Chưa có tin nhắn nào để xóa' : 'Bộ nhớ đang trống')
+      toast.info(action === 'clearSummary' ? m.summaryEmpty : action === 'clearMessages' ? m.noMessages : m.empty)
       return
     }
     setPendingClear(action)
@@ -93,7 +76,7 @@ export function ScriptAssistantWorkspace() {
     if (pendingClear !== 'clearSummary') setMessages([])
     if (pendingClear !== 'clearMessages') setSummary(null)
     if (pendingClear === 'clearAll') setActiveTab('outline')
-    toast.success(clearCopy[pendingClear].success)
+    toast.success(clearCopy[pendingClear as ClearAction].success)
     setPendingClear(null)
   }
 
@@ -103,11 +86,11 @@ export function ScriptAssistantWorkspace() {
     <div className="flex h-[calc(100vh-152px)] min-h-[560px] rounded-xl border border-[#eceef1] bg-white max-[900px]:h-auto max-[900px]:flex-col">
       {/* Cột chat */}
       <section
-        aria-label="Trò chuyện với trợ lý"
+        aria-label={a.chatLabel}
         className="flex w-[40%] min-w-[380px] flex-col p-6 pr-8 max-[1100px]:min-w-0 max-[900px]:min-h-[520px] max-[900px]:w-full max-[760px]:p-4"
       >
         <div className="-mr-2 min-h-0 flex-1 space-y-4 overflow-y-auto pr-2" ref={listRef}>
-          <AssistantMessage connecting={connecting} onStart={() => send('Bắt đầu')} text={ASSISTANT_GREETING} />
+          <AssistantMessage connecting={connecting} onStart={() => send(a.start)} text={a.greeting} />
           {messages.map((message) => (
             <UserMessage key={message.id} text={message.text} />
           ))}

@@ -1,6 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { Clock, X } from 'lucide-react'
 import { LogoMark } from '@/features/home/components/shared/Logo'
+import { useT } from '@/i18n'
 import type { TutorialLanguage, TutorialVideo } from '../data/tutorials'
 import { getYouTubeId, youTubeEmbedUrl } from '../lib/youtube'
 
@@ -23,7 +24,7 @@ type VideoDialogProps = {
  */
 export function VideoDialog({ open, onClose }: VideoDialogProps) {
   const id = getYouTubeId(open?.video.youtube)
-  const languageLabel = open?.language === 'en' ? 'tiếng Anh' : 'tiếng Việt'
+  const t = useT().tutorials.dialog
 
   return (
     <Dialog.Root open={!!open} onOpenChange={(next) => !next && onClose()}>
@@ -38,7 +39,7 @@ export function VideoDialog({ open, onClose }: VideoDialogProps) {
               )}
             </div>
             <Dialog.Close
-              aria-label="Đóng video"
+              aria-label={t.close}
               className="flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-jade-500/60 focus-visible:outline-none"
             >
               <X className="size-5" aria-hidden="true" />
@@ -58,14 +59,14 @@ export function VideoDialog({ open, onClose }: VideoDialogProps) {
             ) : (
               <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[radial-gradient(circle_at_50%_40%,#1d2a26_0%,#0b0f0e_70%)] px-6 text-center">
                 <LogoMark className="h-12 rounded-xl bg-white p-1.5" />
-                <p className="text-lg leading-7 font-semibold text-white">Video sắp ra mắt</p>
+                <p className="text-lg leading-7 font-semibold text-white">{t.comingSoonTitle}</p>
                 <p className="max-w-md text-sm leading-6 text-slate-400">
-                  Video {languageLabel} cho bài này đang được hoàn thiện và sẽ sớm được cập nhật trên kênh YouTube của StoryToScene.
+                  {t.comingSoonBody(open?.language ?? 'vi')}
                 </p>
                 {open?.video.duration && (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs text-slate-300">
                     <Clock className="size-3.5" aria-hidden="true" />
-                    Thời lượng dự kiến {open.video.duration}
+                    {t.expectedDuration(open.video.duration)}
                   </span>
                 )}
               </div>

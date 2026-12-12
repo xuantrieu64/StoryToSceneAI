@@ -22,6 +22,6 @@ class ResendTwoFactorRequest extends FormRequest
 
     public function messages(): array
     {
-        return ['two_factor_token.required' => 'Thiếu token xác minh hai lớp.'];
+        return ['two_factor_token.required' => __('Thiếu token xác minh hai lớp.')];
     }
 }

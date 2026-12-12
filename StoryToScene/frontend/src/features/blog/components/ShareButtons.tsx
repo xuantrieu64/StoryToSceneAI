@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check, Link2, Share2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 /* Logo thương hiệu (lucide không có icon Facebook/X/LinkedIn ở bản hiện tại) */
 function FacebookIcon() {
@@ -33,25 +34,26 @@ const buttonClass =
 
 /** Chia sẻ bài viết: Facebook, X, LinkedIn, sao chép link, chia sẻ hệ thống (điện thoại). */
 export function ShareButtons({ url, title, className }: { url: string; title: string; className?: string }) {
+  const s = useT().blog.share
   const [copied, setCopied] = useState(false)
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
   const encodedUrl = encodeURIComponent(url)
   const encodedTitle = encodeURIComponent(title)
 
   const targets = [
-    { label: 'Chia sẻ lên Facebook', href: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`, icon: <FacebookIcon /> },
-    { label: 'Chia sẻ lên X', href: `https://twitter.com/intent/tweet?url=${encodedUrl}&text=${encodedTitle}`, icon: <XIcon /> },
-    { label: 'Chia sẻ lên LinkedIn', href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`, icon: <LinkedInIcon /> },
+    { label: s.facebook, href: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`, icon: <FacebookIcon /> },
+    { label: s.x, href: `https://twitter.com/intent/tweet?url=${encodedUrl}&text=${encodedTitle}`, icon: <XIcon /> },
+    { label: s.linkedin, href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`, icon: <LinkedInIcon /> },
   ]
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)
-      toast.success('Đã sao chép liên kết bài viết.')
+      toast.success(s.copied)
       window.setTimeout(() => setCopied(false), 2000)
     } catch {
-      toast.error('Không sao chép được. Hãy sao chép từ thanh địa chỉ.')
+      toast.error(s.copyFailed)
     }
   }
 
@@ -65,9 +67,9 @@ export function ShareButtons({ url, title, className }: { url: string; title: st
 
   return (
     <div className={cn('flex flex-wrap items-center gap-2', className)}>
-      <span className="mr-1 text-xs leading-4 font-semibold tracking-[0.06em] text-slate-500 uppercase">Chia sẻ</span>
+      <span className="mr-1 text-xs leading-4 font-semibold tracking-[0.06em] text-slate-500 uppercase">{s.label}</span>
       {canNativeShare && (
-        <button type="button" onClick={nativeShare} aria-label="Chia sẻ bài viết" title="Chia sẻ" className={cn(buttonClass, 'sm:hidden')}>
+        <button type="button" onClick={nativeShare} aria-label={s.native} title={s.label} className={cn(buttonClass, 'sm:hidden')}>
           <Share2 aria-hidden="true" className="size-4" />
         </button>
       )}
@@ -76,7 +78,7 @@ export function ShareButtons({ url, title, className }: { url: string; title: st
           {t.icon}
         </a>
       ))}
-      <button type="button" onClick={copy} aria-label="Sao chép liên kết" title="Sao chép liên kết" className={buttonClass}>
+      <button type="button" onClick={copy} aria-label={s.copyLink} title={s.copyLink} className={buttonClass}>
         {copied ? <Check aria-hidden="true" className="size-4 text-jade-600" /> : <Link2 aria-hidden="true" className="size-4" />}
       </button>
     </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { AudioLines, BookOpen, Check, Download, LoaderCircle, Mic, PencilLine, RefreshCw, Users, Volume2 } from 'lucide-react'
 import { loadCharacters, nameKey, referenceSample } from '@/features/characters/lib/character-storage'
+import { formatNumber as formatLocaleNumber, useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { sceneCharacters, sceneTitle, type Storyboard } from '../lib/storyboard-storage'
 import {
@@ -19,7 +20,7 @@ import {
   type VoiceLine,
   type VoiceStatus,
 } from '../lib/voice'
-import { loadVoiceSettings, NARRATOR, saveVoiceSetting, speakerKey, VOICE_PRESETS, VOICE_SPEEDS, voiceSettingFor, type VoicePreset, type VoiceSetting } from '../lib/voice-settings'
+import { loadVoiceSettings, NARRATOR, saveVoiceSetting, speakerKey, speakerLabel, VOICE_PRESETS, VOICE_SPEEDS, voicePresetLabel, voiceSettingFor, type VoicePreset, type VoiceSetting } from '../lib/voice-settings'
 import { CharacterSampleImage } from './CharacterSampleImage'
 
 type VoiceWorkspaceProps = {
@@ -34,13 +35,15 @@ type VoiceWorkspaceProps = {
   onSettingsChanged: () => void
 }
 
-const formatNumber = (value: number) => value.toLocaleString('vi-VN')
+const formatNumber = (value: number) => formatLocaleNumber(value)
 
 /**
  * Bước 7 – Lồng tiếng (dùng chung cho tab "Lồng tiếng" ở mục 5 và mục 7 trên Sidebar):
  * tổng quan ký tự · giọng theo người nói · câu đọc theo cảnh. Chỉ mô phỏng, không gọi TTS.
  */
 export function VoiceWorkspace({ projectId, storyboard, now, onRead, onSaveLineText, onSettingsChanged }: VoiceWorkspaceProps) {
+  const sb = useT().storyboard
+  const vo = sb.voice
   const settings = loadVoiceSettings(projectId)
   const stats = voiceStats(storyboard, settings, now)
   const speakers = speakersOf(storyboard)
@@ -54,9 +57,9 @@ export function VoiceWorkspace({ projectId, storyboard, now, onRead, onSaveLineT
         <span className="grid size-14 place-items-center rounded-2xl border border-[#d6efd5] bg-[#ecf8eb] text-[#39b536]">
           <Mic aria-hidden="true" className="size-6" />
         </span>
-        <h3 className="mb-0 mt-4 text-base font-bold text-[#111827]">Tập này chưa có lời thoại hay lời dẫn</h3>
+        <h3 className="mb-0 mt-4 text-base font-bold text-[#111827]">{vo.emptyTitle}</h3>
         <p className="mb-0 mt-1.5 max-w-[380px] text-[13px] leading-[22px] text-[#6b7280]">
-          Câu đọc được lấy từ cột Thoại và Lời dẫn của bảng phân cảnh. Thêm thoại ở Bảng chi tiết hoặc mở một cú máy để thêm lời dẫn.
+          {vo.emptyBody}
         </p>
       </div>
     )
@@ -64,7 +67,7 @@ export function VoiceWorkspace({ projectId, storyboard, now, onRead, onSaveLineT
 
   function changeSetting(speaker: string, patch: Partial<VoiceSetting>) {
     if (!saveVoiceSetting(projectId, speaker, { ...voiceSettingFor(settings, speaker), ...patch })) {
-      toast.error('Không lưu được thiết lập giọng')
+      toast.error(vo.settingsSaveFailed)
       return
     }
     onSettingsChanged()
@@ -72,16 +75,16 @@ export function VoiceWorkspace({ projectId, storyboard, now, onRead, onSaveLineT
 
   const title =
     stats.pending > 0
-      ? `Đang lồng tiếng · còn ${stats.pending} câu`
+      ? vo.inProgress(stats.pending)
       : stats.ready === 0 && stats.outdated === 0
-        ? 'Chưa có giọng nào'
-        : `${stats.ready}/${stats.total} câu đã có giọng`
+        ? vo.none
+        : vo.readyCount(stats.ready, stats.total)
   const distinctVoices = new Set(speakers.map((item) => voiceSettingFor(settings, item.speaker).preset)).size
 
   return (
     <div className="space-y-4">
       {/* Tổng quan */}
-      <section aria-label="Tổng quan lồng tiếng" aria-live="polite" className="rounded-xl border border-[#eceef1] bg-white p-4">
+      <section aria-label={vo.overview} aria-live="polite" className="rounded-xl border border-[#eceef1] bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 items-start gap-3">
             <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#ecf8eb] text-[#39b536]">
@@ -90,15 +93,15 @@ export function VoiceWorkspace({ projectId, storyboard, now, onRead, onSaveLineT
             <div className="min-w-0">
               <p className="m-0 text-[15px] font-semibold text-[#111827]">
                 {title}
-                {stats.pending > 0 && <span className="text-[13px] font-normal text-[#6b7280]"> · khoảng {stats.secondsLeft} giây</span>}
-                {stats.outdated > 0 && stats.pending === 0 && <span className="text-[13px] font-normal text-[#b45309]"> · {stats.outdated} câu cần đọc lại</span>}
+                {stats.pending > 0 && <span className="text-[13px] font-normal text-[#6b7280]">{vo.secondsLeft(stats.secondsLeft)}</span>}
+                {stats.outdated > 0 && stats.pending === 0 && <span className="text-[13px] font-normal text-[#b45309]">{vo.outdated(stats.outdated)}</span>}
               </p>
               <p className="mb-0 mt-0.5 text-xs leading-5 text-[#6b7280]">
-                Tính theo số ký tự đọc · cả tập {formatNumber(stats.chars)} ký tự · hôm nay đã dùng {formatNumber(usedVoiceCharsToday())}, còn{' '}
+                {vo.usageLead(formatNumber(stats.chars), formatNumber(usedVoiceCharsToday()))}{' '}
                 <b className={cn('font-semibold', remaining === 0 ? 'text-[#dc2626]' : 'text-[#111827]')}>
                   {formatNumber(remaining)}/{formatNumber(VOICE_DAILY_CHAR_LIMIT)}
                 </b>{' '}
-                ký tự · file giữ tới khi đọc lại hoặc lập lại bảng
+                {vo.usageTail}
               </p>
             </div>
           </div>
@@ -106,15 +109,15 @@ export function VoiceWorkspace({ projectId, storyboard, now, onRead, onSaveLineT
             className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#39b536] px-4 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] disabled:cursor-not-allowed disabled:bg-[#a7dca5]"
             disabled={toRead.length === 0 || remaining === 0}
             onClick={() => onRead(toRead)}
-            title={toRead.length === 0 ? 'Mọi câu đã có hoặc đang đọc giọng' : `Đọc ${toRead.length} câu chưa có giọng / cần đọc lại`}
+            title={toRead.length === 0 ? vo.allBusy : vo.readMissing(toRead.length)}
             type="button"
           >
             <Mic aria-hidden="true" className="size-4" />
-            {toRead.length > 0 ? `Lồng tiếng cả tập · ${formatNumber(stats.toReadChars)} ký tự` : stats.pending > 0 ? 'Đang lồng tiếng…' : 'Đã lồng tiếng cả tập'}
+            {toRead.length > 0 ? vo.readAll(formatNumber(stats.toReadChars)) : stats.pending > 0 ? vo.reading : vo.allDone}
           </button>
         </div>
         <div
-          aria-label={`${stats.ready}/${stats.total} câu đã có giọng`}
+          aria-label={vo.readyCount(stats.ready, stats.total)}
           aria-valuemax={stats.total}
           aria-valuemin={0}
           aria-valuenow={stats.ready}
@@ -126,10 +129,10 @@ export function VoiceWorkspace({ projectId, storyboard, now, onRead, onSaveLineT
       </section>
 
       {/* Giọng nhân vật */}
-      <section aria-label="Giọng nhân vật" className="rounded-xl border border-[#eceef1] bg-white p-4">
+      <section aria-label={vo.voices} className="rounded-xl border border-[#eceef1] bg-white p-4">
         <h3 className="m-0 text-sm font-semibold text-[#111827]">
-          Giọng nhân vật{' '}
-          <span className="ml-1 text-xs font-normal text-[#6b7280]">Tự nhận từ cột Thoại · nhớ theo dự án · đổi giọng thì các câu của nhân vật đó cần đọc lại</span>
+          {vo.voices}{' '}
+          <span className="ml-1 text-xs font-normal text-[#6b7280]">{vo.voicesHint}</span>
         </h3>
         <ul className="m-0 mt-3 list-none space-y-2 p-0">
           {speakers.map((item) => {
@@ -150,26 +153,28 @@ export function VoiceWorkspace({ projectId, storyboard, now, onRead, onSaveLineT
                   />
                 )}
                 <div className="min-w-[120px] flex-1">
-                  <p className="m-0 text-[13px] font-semibold text-[#111827]">{item.speaker}</p>
+                  <p className="m-0 text-[13px] font-semibold text-[#111827]">{speakerLabel(item.speaker)}</p>
                   <p className="m-0 text-[11px] text-[#6b7280]">
-                    {item.lines} câu · {formatNumber(item.chars)} ký tự
-                    {!narrator && !character && <span className="text-[#b45309]"> · chưa có ở mục Nhân vật</span>}
+                    {vo.speakerStats(item.lines, formatNumber(item.chars))}
+                    {!narrator && !character && <span className="text-[#b45309]">{vo.notInCharacters}</span>}
                   </p>
                 </div>
                 <label className="relative">
-                  <span className="sr-only">Kiểu giọng của {item.speaker}</span>
+                  <span className="sr-only">{vo.presetOf(speakerLabel(item.speaker))}</span>
                   <select
                     className="h-8 w-[156px] cursor-pointer appearance-none rounded-md border border-[#e5e7eb] bg-white pl-2.5 pr-7 text-xs font-medium text-[#111827] outline-none hover:border-[#d1d5db] focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15"
                     onChange={(event) => changeSetting(item.speaker, { preset: event.target.value as VoicePreset })}
                     value={setting.preset}
                   >
                     {VOICE_PRESETS.map((preset) => (
-                      <option key={preset}>{preset}</option>
+                      <option key={preset} value={preset}>
+                        {voicePresetLabel(preset)}
+                      </option>
                     ))}
                   </select>
                   <AudioLines aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-[#9ca3af]" />
                 </label>
-                <div aria-label={`Tốc độ đọc của ${item.speaker}`} className="inline-flex rounded-md bg-[#f3f4f6] p-0.5" role="radiogroup">
+                <div aria-label={vo.speedOf(speakerLabel(item.speaker))} className="inline-flex rounded-md bg-[#f3f4f6] p-0.5" role="radiogroup">
                   {VOICE_SPEEDS.map((speed) => (
                     <button
                       aria-checked={setting.speed === speed.id}
@@ -182,7 +187,7 @@ export function VoiceWorkspace({ projectId, storyboard, now, onRead, onSaveLineT
                       role="radio"
                       type="button"
                     >
-                      {speed.label}
+                      {sb.voiceSpeeds[speed.id]}
                     </button>
                   ))}
                 </div>
@@ -192,7 +197,7 @@ export function VoiceWorkspace({ projectId, storyboard, now, onRead, onSaveLineT
           })}
         </ul>
         <p className="mb-0 mt-2.5 text-xs text-[#6b7280]">
-          Hiện có <b className="text-[#111827]">{distinctVoices}</b> kiểu giọng đang dùng cho {speakers.length} người nói.
+          {vo.distinctLead} <b className="text-[#111827]">{distinctVoices}</b> {vo.distinctTail(speakers.length)}
         </p>
       </section>
 
@@ -208,7 +213,7 @@ export function VoiceWorkspace({ projectId, storyboard, now, onRead, onSaveLineT
               {names.length > 0 && (
                 <span className="inline-flex items-center gap-1 text-xs font-normal text-[#6b7280]">
                   <Users aria-hidden="true" className="size-3.5" />
-                  Nhân vật: {names.join(', ')}
+                  {sb.charactersList(names.join(', '))}
                 </span>
               )}
             </h3>
@@ -234,12 +239,13 @@ export function VoiceWorkspace({ projectId, storyboard, now, onRead, onSaveLineT
 
 /** Nghe thử giọng – chỉ mô phỏng (chưa có TTS): hiện trạng thái "đang phát" trong chốc lát. */
 function PreviewButton({ speaker }: { speaker: string }) {
+  const vo = useT().storyboard.voice
   const [playing, setPlaying] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
   return (
     <button
-      aria-label={playing ? `Đang phát thử giọng ${speaker}` : `Nghe thử giọng ${speaker}`}
+      aria-label={playing ? vo.playingSample(speakerLabel(speaker)) : vo.playSample(speakerLabel(speaker))}
       className={cn(
         'grid size-8 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-[#39b536]',
         playing ? 'bg-[#ecf8eb] text-[#39b536]' : 'text-[#6b7280] hover:bg-[#f3f4f6] hover:text-[#111827]',
@@ -249,7 +255,7 @@ function PreviewButton({ speaker }: { speaker: string }) {
         window.clearTimeout(timer.current)
         timer.current = window.setTimeout(() => setPlaying(false), 1600)
       }}
-      title="Nghe thử (mô phỏng – chưa có âm thanh thật)"
+      title={vo.sampleTitle}
       type="button"
     >
       <Volume2 aria-hidden="true" className={cn('size-4', playing && 'animate-pulse')} />
@@ -266,27 +272,30 @@ type VoiceLineRowProps = {
   onSaveText: (text: string) => boolean
 }
 
-const STATUS_LABEL: Record<VoiceStatus, { label: string; dot: string; chip: string }> = {
-  none: { label: 'Chưa có giọng', dot: 'bg-[#d1d5db]', chip: 'bg-[#f3f4f6] text-[#6b7280]' },
-  queued: { label: 'Chờ đọc', dot: 'bg-[#f59e0b]', chip: 'bg-[#fffbeb] text-[#b45309]' },
-  generating: { label: 'Đang đọc', dot: 'bg-[#3b82f6] animate-pulse', chip: 'bg-[#eff6ff] text-[#1d4ed8]' },
-  ready: { label: 'Đã có giọng', dot: 'bg-[#39b536]', chip: 'bg-[#ecf8eb] text-[#198c22]' },
-  outdated: { label: 'Cần đọc lại', dot: 'bg-[#f59e0b]', chip: 'bg-[#fffbeb] text-[#b45309]' },
+/** Nhãn: `t.storyboard.voice.status[status]`. */
+const STATUS_LABEL: Record<VoiceStatus, { dot: string; chip: string }> = {
+  none: { dot: 'bg-[#d1d5db]', chip: 'bg-[#f3f4f6] text-[#6b7280]' },
+  queued: { dot: 'bg-[#f59e0b]', chip: 'bg-[#fffbeb] text-[#b45309]' },
+  generating: { dot: 'bg-[#3b82f6] animate-pulse', chip: 'bg-[#eff6ff] text-[#1d4ed8]' },
+  ready: { dot: 'bg-[#39b536]', chip: 'bg-[#ecf8eb] text-[#198c22]' },
+  outdated: { dot: 'bg-[#f59e0b]', chip: 'bg-[#fffbeb] text-[#b45309]' },
 }
 
 /** Một câu đọc: người nói (cách nói) · cú máy · ký tự · trạng thái · Đọc / tải / đọc lại · sửa lời. */
 function VoiceLineRow({ line, status, setting, now, onRead, onSaveText }: VoiceLineRowProps) {
+  const sb = useT().storyboard
+  const vo = sb.voice
   const [editing, setEditing] = useState<string | null>(null)
   const busy = status === 'queued' || status === 'generating'
   const progress = Math.round(voiceProgress(line, now) * 100)
   const seconds = estimateSeconds(line.chars, setting)
-  const config = STATUS_LABEL[status]
+  const config = { ...STATUS_LABEL[status], label: vo.status[status] }
 
   function save() {
     if (editing === null) return
     const text = editing.trim()
     if (!text) {
-      toast.error('Lời đọc không được để trống')
+      toast.error(vo.lineEmpty)
       return
     }
     if (text === line.text || onSaveText(text)) setEditing(null)
@@ -297,10 +306,10 @@ function VoiceLineRow({ line, status, setting, now, onRead, onSaveText }: VoiceL
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', config.dot)} />
         <p className="m-0 min-w-0 flex-1 text-[13px]">
-          <span className="font-semibold text-[#111827]">{line.speaker}</span>
+          <span className="font-semibold text-[#111827]">{speakerLabel(line.speaker)}</span>
           {line.delivery && <span className="text-[#6b7280]"> ({line.delivery})</span>}
           <span className="ml-2 text-xs text-[#9ca3af]">
-            Cú máy {line.shot.number} · {line.chars} ký tự · ~{seconds}s
+            {vo.lineMeta(line.shot.number, line.chars, seconds)}
           </span>
         </p>
         <span className={cn('inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-medium', config.chip)}>
@@ -315,26 +324,26 @@ function VoiceLineRow({ line, status, setting, now, onRead, onSaveText }: VoiceL
               type="button"
             >
               <Mic aria-hidden="true" className="size-3.5" />
-              Đọc · {line.chars} ký tự
+              {vo.read(line.chars)}
             </button>
           )}
           {busy && (
             <span className="inline-flex h-8 items-center gap-1.5 px-2 text-xs text-[#6b7280]">
               <LoaderCircle aria-hidden="true" className={cn('size-3.5 text-[#39b536]', status === 'generating' && 'animate-spin')} />
-              {status === 'queued' ? 'Chờ…' : 'Đang đọc…'}
+              {status === 'queued' ? vo.waiting : vo.readingShort}
             </span>
           )}
           <IconAction
             disabled={status !== 'ready'}
-            label={`Tải giọng câu cú máy ${line.shot.number} (.wav)`}
+            label={vo.downloadLine(line.shot.number)}
             onClick={() => downloadPlaceholderWav(`cu-may-${line.shot.number}-${line.kind === 'narration' ? 'loi-dan' : 'thoai'}.wav`, seconds)}
           >
             <Download className="size-3.5" />
           </IconAction>
-          <IconAction disabled={status === 'none' || busy} label={status === 'outdated' ? 'Đọc lại câu này (lời hoặc giọng đã đổi)' : 'Tạo lại giọng câu này'} onClick={onRead} tone={status === 'outdated' ? 'warn' : 'default'}>
+          <IconAction disabled={status === 'none' || busy} label={status === 'outdated' ? vo.reread : vo.regenerate} onClick={onRead} tone={status === 'outdated' ? 'warn' : 'default'}>
             <RefreshCw className="size-3.5" />
           </IconAction>
-          <IconAction disabled={busy} label="Sửa lời đọc" onClick={() => setEditing(line.text)}>
+          <IconAction disabled={busy} label={vo.editLine} onClick={() => setEditing(line.text)}>
             <PencilLine className="size-3.5" />
           </IconAction>
         </div>
@@ -345,7 +354,7 @@ function VoiceLineRow({ line, status, setting, now, onRead, onSaveText }: VoiceL
       ) : (
         <div className="ml-5 mt-2">
           <textarea
-            aria-label={`Sửa lời đọc của ${line.speaker}`}
+            aria-label={vo.editLineOf(speakerLabel(line.speaker))}
             autoFocus
             className="w-full resize-y rounded-md border border-[#e2e8f0] bg-white px-2.5 py-2 text-[13px] leading-5 text-[#1f2937] outline-none focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15"
             onChange={(event) => setEditing(event.target.value)}
@@ -357,13 +366,13 @@ function VoiceLineRow({ line, status, setting, now, onRead, onSaveText }: VoiceL
             value={editing}
           />
           <div className="mt-1.5 flex items-center justify-between gap-2">
-            <span className="text-[11px] text-[#9ca3af]">Lưu vào bảng phân cảnh · giọng cũ sẽ cần đọc lại · Ctrl + Enter lưu, Esc hủy</span>
+            <span className="text-[11px] text-[#9ca3af]">{vo.editHint}</span>
             <span className="flex gap-1.5">
               <button className="h-7 rounded-md px-2.5 text-xs text-[#4b5563] hover:bg-[#f3f4f6]" onClick={() => setEditing(null)} type="button">
-                Hủy
+                {sb.cancel}
               </button>
               <button className="h-7 rounded-md bg-[#39b536] px-3 text-xs font-medium text-white hover:bg-[#32a92f]" onClick={save} type="button">
-                Lưu
+                {sb.save}
               </button>
             </span>
           </div>

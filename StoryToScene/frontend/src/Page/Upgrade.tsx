@@ -10,16 +10,20 @@ import { PlanCard } from '@/features/subscription/components/PlanCard'
 import { UpgradeHeader } from '@/features/subscription/components/UpgradeHeader'
 import { UsageStats } from '@/features/subscription/components/UsageStats'
 import { sampleCurrentSubscription } from '@/features/subscription/data/current-subscription.sample'
-import { getPlan, subscriptionPlans, type BillingCycle } from '@/features/subscription/data/plans'
+import { getPlan, getSubscriptionPlans, type BillingCycle } from '@/features/subscription/data/plans'
+import { useT } from '@/i18n'
 
 /** Trang "Nâng cấp gói" (/upgrade). */
 function Upgrade() {
   const [cycle, setCycle] = useState<BillingCycle>('monthly')
   const [guideOpen, setGuideOpen] = useState(false)
+  const t = useT()
+  const s = t.subscription
+  const subscriptionPlans = getSubscriptionPlans(t)
 
   // TODO(api): thay dữ liệu mẫu bằng gói & mức sử dụng thật từ backend.
   const subscription = sampleCurrentSubscription
-  const currentPlan = getPlan(subscription.planId)
+  const currentPlan = getPlan(t, subscription.planId)
 
   return (
     <div className="flex min-h-screen bg-[#f8f9fa] font-sans text-slate-900">
@@ -30,12 +34,12 @@ function Upgrade() {
           <UpgradeHeader
             accountInitial="T"
             onOpenHelp={() => setGuideOpen(true)}
-            onOpenNotifications={() => toast.info('Chưa có thông báo mới.')}
+            onOpenNotifications={() => toast.info(s.noNotifications)}
           />
 
           {subscription.isSample && import.meta.env.DEV && (
             <p className="m-0 w-fit rounded-md border border-dashed border-amber-300 bg-amber-50 px-2.5 py-1 text-xs text-amber-700">
-              Dev: gói hiện tại và mức sử dụng đang là dữ liệu mẫu (chưa nối backend).
+              {s.devSampleNotice}
             </p>
           )}
 
@@ -45,7 +49,7 @@ function Upgrade() {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h2 id="choose-plan-title" className="m-0 flex items-center gap-3 text-xl leading-7 font-bold text-slate-900">
                 <Crown aria-hidden="true" className="size-6 text-jade-500" strokeWidth={2} />
-                Chọn gói nâng cấp
+                {s.choosePlan}
               </h2>
               <BillingCycleToggle value={cycle} onChange={setCycle} />
             </div>
@@ -57,8 +61,8 @@ function Upgrade() {
                   cycle={cycle}
                   key={plan.id}
                   onCheckoutUnavailable={(target) =>
-                    toast.info(`Thanh toán trực tuyến cho gói ${target.name} sắp ra mắt.`, {
-                      description: 'Chưa có giao dịch nào được tạo.',
+                    toast.info(s.checkoutComingSoon(target.name), {
+                      description: s.noTransaction,
                     })
                   }
                   plan={plan}

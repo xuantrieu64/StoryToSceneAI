@@ -387,7 +387,7 @@ class TokenService
         } catch (ExpiredException) {
             throw new AuthException(
                 AuthErrorCode::TOKEN_EXPIRED,
-                'Token đã hết hạn.',
+                __('Token đã hết hạn.'),
                 401,
             );
         } catch (Throwable) {
@@ -452,11 +452,11 @@ class TokenService
 
     private function invalidAccessToken(): AuthException
     {
-        return new AuthException(AuthErrorCode::TOKEN_INVALID, 'Token không hợp lệ.', 401);
+        return new AuthException(AuthErrorCode::TOKEN_INVALID, __('Token không hợp lệ.'), 401);
     }
 
     private function invalidRefreshToken(): AuthException
     {
-        return new AuthException(AuthErrorCode::TOKEN_INVALID, 'Refresh token không hợp lệ.', 401);
+        return new AuthException(AuthErrorCode::TOKEN_INVALID, __('Refresh token không hợp lệ.'), 401);
     }
 }

@@ -1,5 +1,6 @@
 import type { CharacterVersion } from '@/features/characters/lib/character-storage'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 type CharacterSampleImageProps = {
   /** null = chưa có ảnh mẫu → chữ cái đầu của tên. */
@@ -32,6 +33,8 @@ const CLOTHES = ['#39b536', '#475569', '#9a3412', '#1e3a8a', '#7c3aed', '#0f766e
  * Chưa có ảnh mẫu → vòng chữ cái đầu tên.
  */
 export function CharacterSampleImage({ sample, name, className, showLabel = false }: CharacterSampleImageProps) {
+  const sb = useT().storyboard
+  const f = sb.frame
   if (!sample) {
     return (
       <span aria-hidden="true" className={cn('grid select-none place-items-center bg-[#eef2ee] font-bold text-[#4b5563]', className)}>
@@ -41,7 +44,7 @@ export function CharacterSampleImage({ sample, name, className, showLabel = fals
   }
 
   if (sample.image) {
-    return <img alt={`Ảnh mẫu ${name}`} className={cn('object-cover', className)} src={sample.image} />
+    return <img alt={f.sampleAlt(name)} className={cn('object-cover', className)} src={sample.image} />
   }
 
   const seed = hash(sample.id)
@@ -54,7 +57,7 @@ export function CharacterSampleImage({ sample, name, className, showLabel = fals
 
   return (
     <span className={cn('relative block overflow-hidden', className)}>
-      <svg aria-label={`Ảnh mẫu ${name}`} className="block size-full" preserveAspectRatio="xMidYMid slice" role="img" viewBox="0 0 90 120">
+      <svg aria-label={f.sampleAlt(name)} className="block size-full" preserveAspectRatio="xMidYMid slice" role="img" viewBox="0 0 90 120">
         <defs>
           <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
             <stop offset="0" stopColor={bgTop} />
@@ -73,7 +76,7 @@ export function CharacterSampleImage({ sample, name, className, showLabel = fals
       </svg>
       {showLabel && (
         <span className="absolute bottom-1.5 left-1.5 rounded bg-black/45 px-1.5 py-0.5 text-2xs font-medium text-white">
-          Ảnh mẫu · {sample.tier === 'premium' ? 'Cao cấp' : 'Thường'}
+          {f.sampleLabel(sample.tier === 'premium' ? sb.premium : sb.standard)}
         </span>
       )}
     </span>

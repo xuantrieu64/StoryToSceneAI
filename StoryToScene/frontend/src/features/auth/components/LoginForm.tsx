@@ -8,14 +8,16 @@ import { authRoutes } from '../auth-config'
 import { FormNotice, OrDivider, PrimaryButton, TextField } from './FormControls'
 import { GoogleLoginButton } from './GoogleLoginButton'
 import { useAuth } from '@/auth/useAuth'
+import { getT, useT } from '@/i18n'
 import { isApiError } from '@/lib/api'
 import { TwoFactorVerificationForm } from './TwoFactorVerificationForm'
 
-const emailField = z.email('Vui lòng nhập email hợp lệ.')
+/** Thông báo lỗi là hàm → đọc theo ngôn ngữ hiện tại lúc kiểm tra. */
+const emailField = z.email({ error: () => getT().auth.validation.email })
 
 const passwordSchema = z.object({
   email: emailField,
-  password: z.string().min(1, 'Vui lòng nhập mật khẩu.'),
+  password: z.string().min(1, { error: () => getT().auth.validation.passwordRequired }),
 })
 
 /** Kiểu nút chính / nút Google cỡ lớn theo thiết kế Login. */
@@ -24,6 +26,8 @@ const bigGoogle = 'h-[52px] gap-3 rounded-xl text-base font-semibold [&_svg]:siz
 
 /** Đăng nhập bằng email và mật khẩu. */
 function PasswordForm({ onSubmitted, onForgot, submitting }: { onSubmitted: (values: z.infer<typeof passwordSchema>) => void; onForgot: () => void; submitting: boolean }) {
+  const t = useT()
+  const f = t.auth.form
   const id = useId()
   const [showPassword, setShowPassword] = useState(false)
   const { register, handleSubmit, formState } = useForm<z.infer<typeof passwordSchema>>({
@@ -35,34 +39,34 @@ function PasswordForm({ onSubmitted, onForgot, submitting }: { onSubmitted: (val
     <form noValidate onSubmit={handleSubmit(onSubmitted)} className="flex flex-col gap-5">
       <TextField
         id={`${id}-email`}
-        label="Email"
+        label={f.email}
         icon={Mail}
         inputSize="lg"
         type="email"
         autoComplete="email"
-        placeholder="ten@example.com"
+        placeholder={f.emailPlaceholder}
         error={formState.errors.email?.message}
         {...register('email')}
       />
       <TextField
         id={`${id}-password`}
-        label="Mật khẩu"
+        label={f.password}
         icon={Lock}
         inputSize="lg"
         type={showPassword ? 'text' : 'password'}
         autoComplete="current-password"
-        placeholder="Nhập mật khẩu"
+        placeholder={f.passwordPlaceholder}
         error={formState.errors.password?.message}
         labelAside={
           <button type="button" onClick={onForgot} className="text-sm leading-5 font-semibold text-jade-600 hover:text-jade-700 hover:underline">
-            Quên mật khẩu?
+            {f.forgotPassword}
           </button>
         }
         endAdornment={
           <button
             type="button"
             onClick={() => setShowPassword((v) => !v)}
-            aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+            aria-label={showPassword ? f.hidePassword : f.showPassword}
             aria-pressed={showPassword}
             className="flex size-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-jade-500/40 focus-visible:outline-none"
           >
@@ -72,7 +76,7 @@ function PasswordForm({ onSubmitted, onForgot, submitting }: { onSubmitted: (val
         {...register('password')}
       />
       <PrimaryButton type="submit" className={bigPrimary} disabled={submitting}>
-        {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
+        {submitting ? f.loggingIn : t.auth.login}
         <ArrowRight aria-hidden="true" className="size-5" />
       </PrimaryButton>
     </form>
@@ -80,6 +84,7 @@ function PasswordForm({ onSubmitted, onForgot, submitting }: { onSubmitted: (val
 }
 
 export function LoginForm() {
+  const t = useT()
   const [notice, setNotice] = useState<string | null>(null)
   const [noticeTone, setNoticeTone] = useState<'error' | 'info'>('error')
   const [submitting, setSubmitting] = useState(false)
@@ -108,12 +113,12 @@ export function LoginForm() {
       const result = await login({ email: values.email, password: values.password })
       if ('requires_2fa' in result) {
         setTwoFactorToken(result.two_factor_token)
-        setNotice('Mã xác minh đã được gửi đến email của bạn.')
+        setNotice(t.auth.form.codeSent)
         return
       }
       navigate(from, { replace: true })
     } catch (error) {
-      setNotice(isApiError(error) ? error.message : 'Đăng nhập không thành công.')
+      setNotice(isApiError(error) ? error.message : t.auth.form.loginFailed)
     } finally {
       setSubmitting(false)
     }
@@ -127,12 +132,12 @@ export function LoginForm() {
       const result = await loginWithGoogle(credential)
       if ('requires_2fa' in result) {
         setTwoFactorToken(result.two_factor_token)
-        setNotice('Mã xác minh đã được gửi đến email của bạn.')
+        setNotice(t.auth.form.codeSent)
         return
       }
       navigate(from, { replace: true })
     } catch (error) {
-      setNotice(isApiError(error) ? error.message : 'Google từ chối đăng nhập.')
+      setNotice(isApiError(error) ? error.message : t.auth.form.googleRejectedLogin)
     } finally {
       setSubmitting(false)
     }
@@ -154,12 +159,12 @@ export function LoginForm() {
   return (
     <div>
       <GoogleLoginButton className={bigGoogle} onCredential={handleGoogleLogin} onFailure={setNotice} />
-      <OrDivider label="HOẶC" />
+      <OrDivider label={t.auth.form.or} />
 
       <PasswordForm
         onSubmitted={handlePasswordLogin}
         onForgot={() => {
-          setNotice('Đặt lại mật khẩu chưa được cung cấp bởi API máy chủ.')
+          setNotice(t.auth.form.resetUnavailable)
           setNoticeTone('info')
         }}
         submitting={submitting}
@@ -168,9 +173,9 @@ export function LoginForm() {
       {notice && <FormNotice tone={noticeTone}>{notice}</FormNotice>}
 
       <p className="mt-7 text-center text-[15px] leading-6 text-slate-700">
-        Chưa có tài khoản?{' '}
+        {t.auth.form.noAccount}{' '}
         <Link to={authRoutes.register} className="font-semibold text-jade-600 hover:text-jade-700 hover:underline">
-          Đăng ký ngay
+          {t.auth.form.registerNow}
         </Link>
       </p>
     </div>

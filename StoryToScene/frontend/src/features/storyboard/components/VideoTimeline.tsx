@@ -2,9 +2,10 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Mic, Pause, Play, SkipBack, Video, Volume2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { clipProgress, clipStatus, type ClipStatus } from '../lib/clips'
-import { formatClock, sceneTitle, totalDuration, type Storyboard } from '../lib/storyboard-storage'
+import { formatClock, sceneTitle, shotSizeLabel, totalDuration, type Storyboard } from '../lib/storyboard-storage'
 import { sceneVoiceLines, voiceStatus } from '../lib/voice'
-import type { VoiceSetting } from '../lib/voice-settings'
+import { speakerLabel, type VoiceSetting } from '../lib/voice-settings'
+import { useT } from '@/i18n'
 
 type VideoTimelineProps = {
   storyboard: Storyboard
@@ -39,6 +40,8 @@ const CLIP_BLOCK: Record<ClipStatus, string> = {
  * phát / tạm dừng chạy vạch theo thời gian thực và chọn cú máy dưới vạch.
  */
 export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, onSelectShot }: VideoTimelineProps) {
+  const tr = useT()
+  const v = tr.storyboard.videoTimeline
   const total = Math.max(1, totalDuration(storyboard))
   const [playhead, setPlayhead] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -119,16 +122,16 @@ export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, on
 
   const lanes = [
     { id: 'video', label: 'Video', icon: Video },
-    { id: 'voice', label: 'Lồng tiếng', icon: Mic },
-    { id: 'sound', label: 'Âm thanh', icon: Volume2 },
+    { id: 'voice', label: v.lanes.voice, icon: Mic },
+    { id: 'sound', label: v.lanes.sound, icon: Volume2 },
   ] as const
 
   return (
-    <section aria-label="Bản dựng dòng thời gian" className="rounded-xl border border-[#eceef1] bg-white p-4">
+    <section aria-label={v.label} className="rounded-xl border border-[#eceef1] bg-white p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex items-center gap-2">
           <button
-            aria-label={playing ? 'Tạm dừng' : 'Phát bản dựng'}
+            aria-label={playing ? v.pause : v.play}
             className="grid size-8 place-items-center rounded-full bg-[#39b536] text-white shadow-sm hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22]"
             onClick={() => {
               if (!playing && playhead >= total) setPlayhead(0)
@@ -139,7 +142,7 @@ export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, on
             {playing ? <Pause aria-hidden="true" className="size-3.5" fill="currentColor" /> : <Play aria-hidden="true" className="ml-0.5 size-3.5" fill="currentColor" />}
           </button>
           <button
-            aria-label="Về đầu"
+            aria-label={v.toStart}
             className="grid size-8 place-items-center rounded-full text-[#6b7280] hover:bg-[#f3f4f6] hover:text-[#111827]"
             onClick={() => {
               setPlaying(false)
@@ -149,18 +152,18 @@ export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, on
           >
             <SkipBack aria-hidden="true" className="size-3.5" />
           </button>
-          <span className="text-xs font-semibold uppercase tracking-[0.04em] text-[#111827]">Bản dựng dòng thời gian · 3 làn</span>
+          <span className="text-xs font-semibold uppercase tracking-[0.04em] text-[#111827]">{v.title}</span>
           <span className="text-xs tabular-nums text-[#6b7280]">
             {formatClock(Math.floor(playhead))} / {formatClock(totalDuration(storyboard))}
           </span>
         </div>
-        <ul aria-label="Chú thích" className="m-0 flex list-none flex-wrap gap-x-3.5 gap-y-1 p-0 text-[11px] text-[#6b7280]">
+        <ul aria-label={v.legend} className="m-0 flex list-none flex-wrap gap-x-3.5 gap-y-1 p-0 text-[11px] text-[#6b7280]">
           {[
-            ['Clip xong', 'bg-[#39b536]'],
-            ['Đang tạo', 'bg-[#3b82f6]'],
-            ['Chờ / chưa tạo', 'bg-[#d1d5db]'],
-            ['Cần tạo lại', 'bg-[#f59e0b]'],
-            ['Lỗi', 'bg-[#dc2626]'],
+            [tr.storyboard.draft.status.ready, 'bg-[#39b536]'],
+            [v.legendItems.generating, 'bg-[#3b82f6]'],
+            [v.legendItems.pending, 'bg-[#d1d5db]'],
+            [v.legendItems.outdated, 'bg-[#f59e0b]'],
+            [v.legendItems.failed, 'bg-[#dc2626]'],
           ].map(([label, color]) => (
             <li className="inline-flex items-center gap-1.5" key={label}>
               <span aria-hidden="true" className={cn('size-2 rounded-full', color)} />
@@ -175,7 +178,7 @@ export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, on
           {/* Thước thời gian + mốc cảnh – bấm / kéo để di chuyển vạch phát */}
           <div />
           <div
-            aria-label="Thước thời gian – bấm hoặc kéo để di chuyển vạch phát"
+            aria-label={v.ruler}
             aria-valuemax={total}
             aria-valuemin={0}
             aria-valuenow={Math.round(playhead)}
@@ -221,7 +224,7 @@ export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, on
                     const active = shot.number === selectedShot
                     return (
                       <button
-                        aria-label={`Cú máy ${shot.number}, ${shot.duration} giây, ${status === 'ready' ? 'clip xong' : status === 'generating' ? 'đang tạo' : status === 'outdated' ? 'cần tạo lại' : status === 'failed' ? 'tạo thất bại' : 'chưa có clip'}`}
+                        aria-label={v.shotLabel(shot.number, shot.duration, v.clipStatus[status === 'ready' || status === 'generating' || status === 'outdated' || status === 'failed' ? status : 'none'])}
                         aria-pressed={active}
                         className={cn(
                           'absolute inset-y-1.5 overflow-hidden rounded-md border px-1.5 text-left transition-shadow focus-visible:outline-2 focus-visible:outline-[#39b536]',
@@ -239,7 +242,7 @@ export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, on
                           <span className="text-[13px] font-bold">{shot.number}</span>
                           <span className="text-2xs tabular-nums opacity-75">{shot.duration}s</span>
                         </span>
-                        <span className="relative block truncate text-2xs opacity-75">{shot.size}</span>
+                        <span className="relative block truncate text-2xs opacity-75">{shotSizeLabel(shot.size)}</span>
                       </button>
                     )
                   })}
@@ -261,12 +264,12 @@ export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, on
                           key={shot.id}
                           onClick={() => onSelectShot(shot.number)}
                           style={{ left: `calc(${percent(start)} + 1px)`, width: `calc(${percent(shot.duration)} - 2px)` }}
-                          title={shotLines.map((line) => `${line.speaker}: ${line.text}`).join('\n')}
+                          title={shotLines.map((line) => `${speakerLabel(line.speaker)}: ${line.text}`).join('\n')}
                           type="button"
                         >
                           <span className="block truncate leading-[30px]">
-                            {shotLines.length} câu · {shotLines.map((line) => line.speaker).join(', ')}
-                            {!ready && ' · chưa đọc'}
+                            {v.lineSummary(shotLines.length, shotLines.map((line) => speakerLabel(line.speaker)).join(', '))}
+                            {!ready && v.notRead}
                           </span>
                         </button>
                       )

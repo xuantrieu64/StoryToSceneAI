@@ -55,15 +55,15 @@ class StoreProjectRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'title.required' => 'Vui lòng nhập tên dự án.',
-            'title.max' => 'Tên dự án không được vượt quá 120 ký tự.',
-            'project_type.required' => 'Vui lòng chọn loại dự án.',
-            'project_type.in' => 'Loại dự án không hợp lệ.',
-            'genre_id.exists' => 'Thể loại không tồn tại hoặc không còn hoạt động.',
-            'visual_style_id.exists' => 'Phong cách hình ảnh không tồn tại hoặc không còn hoạt động.',
-            'aspect_ratio.in' => 'Tỷ lệ video không hợp lệ.',
-            'ai_language.in' => 'Ngôn ngữ AI không hợp lệ.',
-            'setting.array' => 'Dữ liệu bối cảnh không hợp lệ.',
+            'title.required' => __('Vui lòng nhập tên dự án.'),
+            'title.max' => __('Tên dự án không được vượt quá 120 ký tự.'),
+            'project_type.required' => __('Vui lòng chọn loại dự án.'),
+            'project_type.in' => __('Loại dự án không hợp lệ.'),
+            'genre_id.exists' => __('Thể loại không tồn tại hoặc không còn hoạt động.'),
+            'visual_style_id.exists' => __('Phong cách hình ảnh không tồn tại hoặc không còn hoạt động.'),
+            'aspect_ratio.in' => __('Tỷ lệ video không hợp lệ.'),
+            'ai_language.in' => __('Ngôn ngữ AI không hợp lệ.'),
+            'setting.array' => __('Dữ liệu bối cảnh không hợp lệ.'),
         ];
     }
 }

@@ -2,13 +2,14 @@
  * Dữ liệu các gói dịch vụ trên trang Nâng cấp gói (/upgrade).
  *
  * Nội dung hiển thị trên thẻ gói (tên, đối tượng, giá, mô tả, tính năng, nút)
- * lấy TRỰC TIẾP từ `pricingPlans` của trang chủ – sửa tại
- * `src/features/home/data/home-content.ts` thì cả hai trang cùng cập nhật.
+ * lấy TRỰC TIẾP từ Bảng giá trang chủ (`getPricingPlans`, chữ trong `src/i18n/locales/{vi,en}/home.ts`)
+ * – sửa tại đó thì cả hai trang cùng cập nhật.
  *
  * File này chỉ bổ sung phần trang chủ không có: hạn mức (cho khối sử dụng /
  * thống kê) và các cờ tính năng (cho bảng so sánh). Khi backend có API gói, thay tại đây.
  */
-import { pricingPlans, type PricingPlan } from '@/features/home/data/home-content'
+import { getPricingPlans, type PricingPlan } from '@/features/home/data/home-content'
+import type { Messages } from '@/i18n'
 
 export type PlanId = PricingPlan['id']
 export type BillingCycle = 'monthly' | 'yearly'
@@ -17,8 +18,6 @@ export type ExportResolution = '720p' | '1080p' | '4K'
 /** Mức giảm khi thanh toán theo năm (nhãn "Tiết kiệm 20%"). */
 export const YEARLY_DISCOUNT = 0.2
 
-/** Nhãn của gói nổi bật – giống nhãn trong PricingSection trang chủ. */
-export const FEATURED_BADGE = 'Phổ biến nhất • Tiết kiệm 40%'
 
 type PlanDetails = {
   limits: {
@@ -67,24 +66,26 @@ const planDetails: Record<PlanId, PlanDetails> = {
   },
 }
 
-/** "99.000" → 99000 */
+/** "99.000" / "99,000" → 99000 */
 const parseVnd = (value: string) => Number(value.replace(/\D/g, '')) || 0
 
-export const subscriptionPlans: SubscriptionPlan[] = pricingPlans.map((content) => ({
-  id: content.id,
-  name: content.name,
-  content,
-  monthlyPrice: parseVnd(content.price),
-  featured: content.highlighted === true,
-  checkoutHref: content.id === 'free' || !content.cta.href ? undefined : { monthly: content.cta.href },
-  ...planDetails[content.id],
-}))
+export function getSubscriptionPlans(t: Messages): SubscriptionPlan[] {
+  return getPricingPlans(t).map((content) => ({
+    id: content.id,
+    name: content.name,
+    content,
+    monthlyPrice: parseVnd(content.price),
+    featured: content.highlighted === true,
+    checkoutHref: content.id === 'free' || !content.cta.href ? undefined : { monthly: content.cta.href },
+    ...planDetails[content.id],
+  }))
+}
 
 export const planRank: Record<PlanId, number> = { free: 0, basic: 1, pro: 2 }
 
-export function getPlan(id: PlanId) {
-  const plan = subscriptionPlans.find((item) => item.id === id)
-  if (!plan) throw new Error(`Không tìm thấy gói "${id}"`)
+export function getPlan(t: Messages, id: PlanId) {
+  const plan = getSubscriptionPlans(t).find((item) => item.id === id)
+  if (!plan) throw new Error(`Plan "${id}" not found`)
   return plan
 }
 
@@ -104,11 +105,14 @@ export type ComparisonRow = {
   value: (plan: SubscriptionPlan) => string | boolean
 }
 
-export const comparisonRows: ComparisonRow[] = [
-  { id: 'projects', label: 'Số dự án tối đa', value: (p) => (p.limits.projects === null ? 'Không giới hạn' : String(p.limits.projects)) },
-  { id: 'aiCredits', label: 'Lượt AI / tháng', value: (p) => String(p.limits.aiCreditsPerMonth) },
-  { id: 'resolution', label: 'Độ phân giải xuất video', value: (p) => p.limits.exportResolution },
-  { id: 'templates', label: 'Thư viện mẫu', value: (p) => p.features.templateLibrary },
-  { id: 'priority', label: 'Ưu tiên xử lý', value: (p) => p.features.priorityProcessing },
-  { id: 'earlyAccess', label: 'Tính năng mới (sớm)', value: (p) => p.features.earlyAccess },
-]
+export function getComparisonRows(t: Messages): ComparisonRow[] {
+  const c = t.subscription.comparison
+  return [
+    { id: 'projects', label: c.projects, value: (p) => (p.limits.projects === null ? t.common.unlimited : String(p.limits.projects)) },
+    { id: 'aiCredits', label: c.aiCredits, value: (p) => String(p.limits.aiCreditsPerMonth) },
+    { id: 'resolution', label: c.resolution, value: (p) => p.limits.exportResolution },
+    { id: 'templates', label: c.templates, value: (p) => p.features.templateLibrary },
+    { id: 'priority', label: c.priority, value: (p) => p.features.priorityProcessing },
+    { id: 'earlyAccess', label: c.earlyAccess, value: (p) => p.features.earlyAccess },
+  ]
+}

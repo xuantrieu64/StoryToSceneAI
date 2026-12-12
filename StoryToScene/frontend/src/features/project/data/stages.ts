@@ -11,6 +11,7 @@ import { episodeClipProgress } from '@/features/storyboard/lib/clips'
 import { episodeFrameProgress } from '@/features/storyboard/lib/frames'
 import { storyboardProgress } from '@/features/storyboard/lib/storyboard-storage'
 import { episodeVoiceProgress } from '@/features/storyboard/lib/voice'
+import { getT, type Messages } from '@/i18n'
 
 export type StageId = 'story' | 'scriptAssistant' | 'script' | 'characters' | 'storyboard' | 'frames' | 'voice' | 'video'
 
@@ -31,124 +32,111 @@ export type Stage = {
 
 const never = () => false
 
-export const stages: Stage[] = [
+const characterList = (p: Project) => loadCharacters(p.id).filter((character) => character.kind === 'character')
+
+/** Phần logic (không phụ thuộc ngôn ngữ) của 8 công đoạn. Chữ hiển thị: `t.project.stages` / `t.project.status`. */
+type StageDef = Pick<Stage, 'id' | 'number' | 'isDone' | 'path'> & { status: (project: Project, s: Messages['project']['status']) => string }
+
+const stageDefs: StageDef[] = [
   {
     id: 'story',
     number: 1,
-    title: 'Truyện',
-    description: 'Dán hoặc tải truyện, tự tách chương.',
-    status: (p) => (p.chapterCount > 0 ? `${p.chapterCount} chương` : 'Chưa nhập'),
+    status: (p, s) => (p.chapterCount > 0 ? s.chapters(p.chapterCount) : s.notImported),
     isDone: (p) => p.chapterCount > 0,
     path: projectPaths.story,
-    next: {
-      title: 'Đưa truyện vào dự án',
-      description: 'Dán hoặc tải file truyện lên. StoryToScene tự tách chương để bạn chọn chương làm kịch bản.',
-      cta: 'Mở Truyện',
-    },
   },
   {
     id: 'scriptAssistant',
     number: 2,
-    title: 'Trợ lý kịch bản',
-    description: 'Trò chuyện để chuyển chương thành tập kịch bản.',
-    status: () => 'Chưa bắt đầu',
+    status: (_p, s) => s.notStarted,
     isDone: never,
     path: projectPaths.scriptAssistant,
-    next: { title: 'Chuyển chương thành kịch bản', description: 'Trò chuyện với trợ lý để chuyển chương truyện thành tập kịch bản.', cta: 'Mở Trợ lý kịch bản' },
   },
   {
     id: 'script',
     number: 3,
-    title: 'Kịch bản',
-    description: 'Xem và sửa từng tập kịch bản.',
-    status: (p) => (p.scriptCount > 0 ? `${p.scriptCount} kịch bản` : 'Chưa có'),
+    status: (p, s) => (p.scriptCount > 0 ? s.scripts(p.scriptCount) : s.none),
     isDone: (p) => p.scriptCount > 0,
     path: projectPaths.scripts,
-    next: { title: 'Hoàn thiện kịch bản', description: 'Xem và sửa từng tập kịch bản.', cta: 'Mở Kịch bản' },
   },
   {
     id: 'characters',
     number: 4,
-    title: 'Nhân vật',
-    description: 'Tạo ảnh mẫu, duyệt và khóa ngoại hình.',
-    status: (p) => {
-      const list = loadCharacters(p.id).filter((character) => character.kind === 'character')
-      return list.length > 0 ? `${list.filter((character) => isApproved(character)).length}/${list.length} đã duyệt` : 'Chưa có'
+    status: (p, s) => {
+      const list = characterList(p)
+      return list.length > 0 ? s.approved(list.filter((character) => isApproved(character)).length, list.length) : s.none
     },
     isDone: (p) => {
-      const list = loadCharacters(p.id).filter((character) => character.kind === 'character')
+      const list = characterList(p)
       return list.length > 0 && list.every((character) => isApproved(character))
     },
     path: projectPaths.characters,
-    next: { title: 'Tạo nhân vật', description: 'Tạo ảnh mẫu, duyệt và khóa ngoại hình nhân vật.', cta: 'Mở Nhân vật' },
   },
   {
     id: 'storyboard',
     number: 5,
-    title: 'Phân cảnh',
-    description: 'Chia cảnh và cú máy cho từng tập.',
-    status: (p) => {
+    status: (p, s) => {
       const { done, total } = storyboardProgress(p.id, loadScripts(p.id))
-      return total > 0 ? `${done}/${total} tập` : 'Chưa có'
+      return total > 0 ? s.episodes(done, total) : s.none
     },
     isDone: (p) => {
       const { done, total } = storyboardProgress(p.id, loadScripts(p.id))
       return total > 0 && done === total
     },
     path: projectPaths.storyboard,
-    next: { title: 'Chia phân cảnh', description: 'Chia cảnh và cú máy cho từng tập.', cta: 'Mở Phân cảnh' },
   },
   {
     id: 'frames',
     number: 6,
-    title: 'Khung hình',
-    description: 'Tạo hình cho từng cú máy.',
-    status: (p) => {
+    status: (p, s) => {
       const { ready, total } = episodeFrameProgress(p.id, loadScripts(p.id))
-      return total > 0 ? `${ready}/${total} cú` : 'Chưa có'
+      return total > 0 ? s.shots(ready, total) : s.none
     },
     isDone: (p) => {
       const { ready, total } = episodeFrameProgress(p.id, loadScripts(p.id))
       return total > 0 && ready === total
     },
     path: projectPaths.frames,
-    next: { title: 'Tạo khung hình', description: 'Tạo hình cho từng cú máy.', cta: 'Mở Khung hình' },
   },
   {
     id: 'voice',
     number: 7,
-    title: 'Lồng tiếng',
-    description: 'Đọc lời thoại bằng giọng AI.',
-    status: (p) => {
+    status: (p, s) => {
       const { ready, total } = episodeVoiceProgress(p.id, loadScripts(p.id))
-      return total > 0 ? `${ready}/${total} câu` : 'Chưa có'
+      return total > 0 ? s.lines(ready, total) : s.none
     },
     isDone: (p) => {
       const { ready, total } = episodeVoiceProgress(p.id, loadScripts(p.id))
       return total > 0 && ready === total
     },
     path: projectPaths.voice,
-    next: { title: 'Lồng tiếng', description: 'Đọc lời thoại bằng giọng AI.', cta: 'Mở Lồng tiếng' },
   },
   {
     id: 'video',
     number: 8,
-    title: 'Video',
-    description: 'Biến hình thành clip, xem thử cả tập.',
-    status: (p) => {
+    status: (p, s) => {
       const { ready, total } = episodeClipProgress(p.id, loadScripts(p.id))
-      return total > 0 ? `${ready}/${total} clip` : 'Chưa có'
+      return total > 0 ? s.clips(ready, total) : s.none
     },
     isDone: (p) => {
       const { ready, total } = episodeClipProgress(p.id, loadScripts(p.id))
       return total > 0 && ready === total
     },
     path: projectPaths.video,
-    next: { title: 'Dựng video', description: 'Biến hình thành clip, xem thử cả tập.', cta: 'Mở Video' },
   },
 ]
 
-/** Công đoạn tiếp theo = công đoạn đầu tiên chưa xong (null nếu đã xong hết). */
-export const nextStage = (project: Project) => stages.find((stage) => !stage.isDone(project)) ?? null
+export const stageCount = stageDefs.length
 
-export const completedStageCount = (project: Project) => stages.filter((stage) => stage.isDone(project)).length
+export function getStages(t: Messages): Stage[] {
+  return stageDefs.map((def) => ({
+    ...def,
+    ...t.project.stages[def.id],
+    status: (project: Project) => def.status(project, t.project.status),
+  }))
+}
+
+/** Công đoạn tiếp theo = công đoạn đầu tiên chưa xong (null nếu đã xong hết). */
+export const nextStage = (project: Project, t: Messages = getT()) => getStages(t).find((stage) => !stage.isDone(project)) ?? null
+
+export const completedStageCount = (project: Project) => stageDefs.filter((stage) => stage.isDone(project)).length

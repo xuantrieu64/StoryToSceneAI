@@ -1,5 +1,6 @@
 import { useRef, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 type OtpInputProps = {
   id: string
@@ -17,6 +18,7 @@ type OtpInputProps = {
  * Tự chuyển ô khi gõ, Backspace lùi về ô trước, dán cả mã vào ô bất kỳ.
  */
 export function OtpInput({ id, value, onChange, onBlur, length = 6, invalid, describedBy, disabled = false }: OtpInputProps) {
+  const t = useT()
   const refs = useRef<(HTMLInputElement | null)[]>([])
   const digits = Array.from({ length }, (_, i) => value[i] ?? '')
 
@@ -70,7 +72,7 @@ export function OtpInput({ id, value, onChange, onBlur, length = 6, invalid, des
           autoComplete={i === 0 ? 'one-time-code' : 'off'}
           maxLength={length}
           disabled={disabled}
-          aria-label={`Chữ số ${i + 1}`}
+          aria-label={t.auth.form.otpDigit(i + 1)}
           aria-invalid={invalid || undefined}
           onChange={(e) => handleInput(i, e.target.value)}
           onKeyDown={(e) => handleKeyDown(i, e)}

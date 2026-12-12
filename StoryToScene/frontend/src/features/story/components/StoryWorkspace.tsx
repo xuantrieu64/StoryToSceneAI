@@ -5,11 +5,12 @@ import { patchProject } from '@/features/Dashboard/lib/project-storage'
 import type { Project } from '@/features/Dashboard/types/project'
 import { normalizeStoryText, type ParsedChapter } from '../lib/chapter-parser'
 import { ACCEPTED_STORY_FILES, readStoryFile, StoryFileError } from '../lib/read-story-file'
-import { CHAPTER_PAGE_SIZES, DEFAULT_VOLUME, loadStory, saveStory, type StoredStory, type StoryChapter } from '../lib/story-storage'
+import { CHAPTER_PAGE_SIZES, defaultVolume, loadStory, saveStory, type StoredStory, type StoryChapter } from '../lib/story-storage'
 import { ChapterTable } from './ChapterTable'
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog'
 import { EditChapterDialog } from './EditChapterDialog'
 import { ImportStoryDialog } from './ImportStoryDialog'
+import { useT } from '@/i18n'
 
 const byChapterNumber = (a: StoryChapter, b: StoryChapter) => a.index - b.index
 
@@ -21,6 +22,8 @@ type StoryWorkspaceProps = {
 
 /** Nội dung màn hình Truyện: thanh công cụ, trạng thái trống hoặc danh sách chương, modal nhập bản gốc. */
 export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps) {
+  const t = useT()
+  const w = t.story.workspace
   // Lưu theo ID dự án (xem lib/story-storage.ts) – component được gắn key theo project.id
   const [story, setStory] = useState<StoredStory>(() => loadStory(project.id))
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -54,7 +57,7 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
   function persistChapters(chapters: StoryChapter[]) {
     const next: StoredStory = { ...story, chapters }
     if (!saveStory(project.id, next)) {
-      toast.error('Không lưu được thay đổi', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
+      toast.error(w.saveFailed, { description: w.storageFull })
       return false
     }
     setStory(next)
@@ -78,7 +81,7 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
     const ok = persistChapters(story.chapters.map((chapter) => (chapter.id === updated.id ? updated : chapter)))
     if (ok) {
       setEditing(null)
-      toast.success(`Đã lưu ${updated.label}`)
+      toast.success(w.saved(updated.label))
     }
     return ok
   }
@@ -89,7 +92,7 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
     setPendingDelete(null)
     if (!ok) return
     setSelectedIds((current) => new Set([...current].filter((id) => !ids.has(id))))
-    toast.success(targets.length === 1 ? `Đã xóa ${targets[0].label}` : `Đã xóa ${targets.length} chương`)
+    toast.success(targets.length === 1 ? w.deletedOne(targets[0].label) : w.deletedMany(targets.length))
   }
 
   function openDialog(text?: string) {
@@ -101,10 +104,10 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
     if (!file) return
     try {
       const content = await readStoryFile(file)
-      if (!content.trim()) throw new StoryFileError('Tệp không có nội dung văn bản.')
+      if (!content.trim()) throw new StoryFileError(t.story.file.empty)
       openDialog(content)
     } catch (error) {
-      toast.error(error instanceof StoryFileError ? error.message : 'Không đọc được tệp.')
+      toast.error(error instanceof StoryFileError ? error.message : t.story.file.readFailed)
     } finally {
       if (fileInput.current) fileInput.current.value = ''
     }
@@ -122,7 +125,7 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
     const next: StoredStory = {
       source,
       sourceSavedAt: now,
-      chapters: chapters.map((chapter) => ({ ...chapter, id: crypto.randomUUID(), volume: DEFAULT_VOLUME })),
+      chapters: chapters.map((chapter) => ({ ...chapter, id: crypto.randomUUID(), volume: defaultVolume() })),
       importedAt: now,
     }
     if (!saveStory(project.id, next)) return false
@@ -132,7 +135,7 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
     patchProject(project.id, { chapterCount: chapters.length })
     onProjectChange()
     setDialogOpen(false)
-    toast.success(`Đã nhập ${chapters.length} chương vào dự án`)
+    toast.success(w.imported(chapters.length))
     return true
   }
 
@@ -152,40 +155,40 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
             type="button"
           >
             <Plus aria-hidden="true" className="size-4" />
-            Nhập bản gốc
+            {w.importSource}
           </button>
           <button
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#eaf7e9] px-3.5 text-[13px] font-medium text-[#39b536] hover:bg-[#dcf2da] disabled:cursor-not-allowed disabled:opacity-60"
             disabled={selectedChapters.length === 0}
             onClick={() => setPendingDelete(selectedChapters)}
-            title={selectedChapters.length === 0 ? 'Tích chọn chương để xóa hàng loạt' : undefined}
+            title={selectedChapters.length === 0 ? w.bulkDeleteHint : undefined}
             type="button"
           >
             <Trash2 aria-hidden="true" className="size-4" />
-            Xóa hàng loạt
+            {w.bulkDelete}
             {selectedChapters.length > 0 && <span className="rounded-full bg-white px-1.5 text-[11px] font-semibold">{selectedChapters.length}</span>}
           </button>
           <button
             aria-disabled="true"
             className="inline-flex min-h-9 cursor-not-allowed items-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3.5 text-[13px] font-medium text-[#374151] opacity-70"
-            title="Sắp ra mắt"
+            title={w.comingSoon}
             type="button"
           >
             <AlignJustify aria-hidden="true" className="size-4" />
-            Phân tích sự kiện
+            {w.analyzeEvents}
           </button>
         </div>
 
         <form className="flex items-center gap-2 max-[560px]:w-full" onSubmit={submitSearch} role="search">
           <input
-            aria-label="Tìm theo tên chương"
+            aria-label={w.searchLabel}
             className="h-9 w-[230px] rounded-lg border border-[#e5e7eb] bg-white px-3 text-[13px] text-[#1f2937] outline-none placeholder:text-[#9ca3af] focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15 disabled:bg-[#f9fafb] max-[560px]:min-w-0 max-[560px]:flex-1"
             disabled={!hasChapters}
             onChange={(event) => {
               setQueryInput(event.target.value)
               if (!event.target.value) setQuery('')
             }}
-            placeholder="Tìm theo tên chương..."
+            placeholder={w.searchPlaceholder}
             type="search"
             value={queryInput}
           />
@@ -195,7 +198,7 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
             type="submit"
           >
             <Search aria-hidden="true" className="size-4" />
-            <span className="max-[420px]:sr-only">Tìm kiếm</span>
+            <span className="max-[420px]:sr-only">{w.search}</span>
           </button>
         </form>
       </div>
@@ -203,7 +206,7 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
       {hasChapters ? (
         visibleChapters.length === 0 ? (
           <p className="mt-5 rounded-xl border border-[#e5e7eb] bg-white px-5 py-10 text-center text-sm text-[#6b7280]">
-            Không có chương nào khớp với “{query}”.
+            {w.noMatch(query)}
           </p>
         ) : (
           <ChapterTable
@@ -230,10 +233,10 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
               <BookOpen aria-hidden="true" className="size-6" strokeWidth={1.75} />
             </span>
             <h2 id="story-empty-title" className="mb-0 mt-4 text-base font-bold leading-6 text-[#111827]">
-              Dự án chưa có truyện
+              {w.emptyTitle}
             </h2>
             <p className="mb-0 mt-1.5 text-[13px] leading-[22px] text-[#4b5563]">
-              Dán truyện hoặc tải file lên. StoryToScene tự tách chương theo các dòng “Chương N” hoặc “Hồi N”.
+              {w.emptyBody}
             </p>
             <div className="mt-5 flex gap-2.5">
               <button
@@ -241,17 +244,17 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
                 onClick={() => openDialog()}
                 type="button"
               >
-                Dán truyện
+                {w.paste}
               </button>
               <button
                 className="min-h-10 rounded-lg border border-[#d1d5db] bg-white px-6 text-[13px] font-medium text-[#111827] hover:bg-gray-50"
                 onClick={() => fileInput.current?.click()}
                 type="button"
               >
-                Tải file
+                {w.upload}
               </button>
             </div>
-            <p className="mb-0 mt-3 text-[11px] leading-4 text-[#9ca3af]">File .txt hoặc .docx, nên dưới 10 MB</p>
+            <p className="mb-0 mt-3 text-[11px] leading-4 text-[#9ca3af]">{w.fileHint}</p>
           </div>
         </section>
       )}
@@ -274,16 +277,16 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
       />
 
       <ConfirmDeleteDialog
-        confirmLabel={pendingDelete && pendingDelete.length > 1 ? `Xóa ${pendingDelete.length} chương` : 'Xóa chương'}
+        confirmLabel={pendingDelete && pendingDelete.length > 1 ? w.deleteMany(pendingDelete.length) : w.deleteOne}
         description={
           pendingDelete?.length === 1
-            ? `${pendingDelete[0].label}${pendingDelete[0].title ? `: ${pendingDelete[0].title}` : ''} sẽ bị xóa khỏi dự án. Không thể hoàn tác.`
-            : `${pendingDelete?.length ?? 0} chương đã chọn sẽ bị xóa khỏi dự án. Không thể hoàn tác.`
+            ? w.deleteOneBody(`${pendingDelete[0].label}${pendingDelete[0].title ? `: ${pendingDelete[0].title}` : ''}`)
+            : w.deleteManyBody(pendingDelete?.length ?? 0)
         }
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => pendingDelete && deleteChapters(pendingDelete)}
         open={pendingDelete !== null}
-        title={pendingDelete && pendingDelete.length > 1 ? 'Xóa các chương đã chọn?' : 'Xóa chương?'}
+        title={pendingDelete && pendingDelete.length > 1 ? w.deleteManyTitle : w.deleteOneTitle}
       />
 
       <ImportStoryDialog
