@@ -67,6 +67,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/{project}', [ProjectController::class, 'show']);
         Route::patch('/{project}', [ProjectController::class, 'update']);
         Route::delete('/{project}', [ProjectController::class, 'destroy']);
+        Route::post('/{project}/context/suggest', [ProjectController::class, 'suggestContext']);
 
         Route::get('/{project}/story', [StoryController::class, 'show']);
         Route::put('/{project}/story/source', [StoryController::class, 'saveSource']);

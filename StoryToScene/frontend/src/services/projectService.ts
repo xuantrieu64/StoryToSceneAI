@@ -12,6 +12,7 @@ import type {
     ProjectListResponse,
     StorytellingStyle,
     StorytellingStyleResponse,
+    SuggestContextResponse,
     UpdateProjectPayload,
     VisualStyle,
     VisualStyleResponse,
@@ -80,6 +81,14 @@ export const projectService = {
 
     async getProjectById(id: number | string): Promise<ProjectDetailResponse> {
         const { data } = await api.get<ProjectDetailResponse>(`/projects/${encodeURIComponent(String(id))}`);
+        return data;
+    },
+
+    async suggestContext(id: number | string): Promise<SuggestContextResponse> {
+        requireAccessToken();
+        const { data } = await api.post<SuggestContextResponse>(
+            `/projects/${encodeURIComponent(String(id))}/context/suggest`
+        );
         return data;
     },
 

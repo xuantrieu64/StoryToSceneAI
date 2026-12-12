@@ -50,7 +50,7 @@ export function toUpdateProjectPayload(input: CreateProjectInput): UpdateProject
   }
 }
 
-function dashboardSetting(context: ApiProject['context']): ProjectSetting | null {
+export function toDashboardSetting(context: ApiProject['context']): ProjectSetting | null {
   if (!context) return null
 
   const setting: ProjectSetting = {
@@ -93,7 +93,7 @@ export function toDashboardProject(
     storytellingStyle: project.storytelling_style ?? cached?.storytellingStyle ?? null,
     aspectRatio: project.aspect_ratio,
     aiLanguage: project.target_language,
-    setting: dashboardSetting(project.context),
+    setting: toDashboardSetting(project.context),
     chapterCount: project.chapter_count ?? cached?.chapterCount ?? 0,
     scriptCount: project.script_count ?? cached?.scriptCount ?? 0,
     characterCount: project.character_count ?? cached?.characterCount ?? 0,

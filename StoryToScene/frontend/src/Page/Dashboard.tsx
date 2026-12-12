@@ -9,7 +9,7 @@ import { projectService } from '@/services/projectService'
 import type { ProjectQuota } from '@/types/project'
 import { FormCreateStory } from '../features/Dashboard/FormCreateStory/FormCreateStory'
 import { createProject, loadProjects, saveProjects, toProjectInput, updateProject } from '../features/Dashboard/lib/project-storage'
-import { toCreateProjectPayload, toDashboardProject, toUpdateProjectPayload } from '../features/Dashboard/lib/project-api'
+import { toCreateProjectPayload, toDashboardProject, toDashboardSetting, toUpdateProjectPayload } from '../features/Dashboard/lib/project-api'
 import { ProjectCard } from '../features/Dashboard/ProjectCard/ProjectCard'
 import { Sidebar } from '../features/Dashboard/Sidebar/Sidebar'
 import { TutorialPanel } from '../features/Dashboard/TutorialPanel/TutorialPanel'
@@ -279,7 +279,17 @@ function Dashboard() {
         initialValues={editingProject ? toProjectInput(editingProject) : undefined}
         mode={editingProject ? 'edit' : 'create'}
         onClose={closeForm}
+        onContextSuggested={(projectId, context) => {
+          const nextSetting = toDashboardSetting(context)
+          setProjects((current) => current.map((item) => (
+            item.id === projectId ? { ...item, setting: nextSetting } : item
+          )))
+          setEditingProject((current) => (
+            current && current.id === projectId ? { ...current, setting: nextSetting } : current
+          ))
+        }}
         onSubmit={handleSubmit}
+        projectId={editingProject?.id}
       />
       <TutorialPanel open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
