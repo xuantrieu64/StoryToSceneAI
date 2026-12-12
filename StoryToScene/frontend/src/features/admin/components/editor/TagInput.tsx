@@ -1,5 +1,6 @@
 import { useId, useState, type KeyboardEvent } from 'react'
 import { X } from 'lucide-react'
+import { useT } from '@/i18n'
 
 type TagInputProps = {
   value: string[]
@@ -10,6 +11,7 @@ type TagInputProps = {
 
 /** Nhập thẻ: Enter hoặc dấu phẩy để thêm, Backspace để xóa thẻ cuối; gợi ý từ thẻ đã có. */
 export function TagInput({ value, onChange, suggestions, max = 15 }: TagInputProps) {
+  const g = useT().admin.tagInput
   const listId = useId()
   const [draft, setDraft] = useState('')
 
@@ -36,7 +38,7 @@ export function TagInput({ value, onChange, suggestions, max = 15 }: TagInputPro
         {value.map((tag) => (
           <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-jade-50 py-0.5 pr-1 pl-2.5 text-xs font-medium text-jade-700">
             {tag}
-            <button type="button" onClick={() => onChange(value.filter((t) => t !== tag))} aria-label={`Bỏ thẻ ${tag}`} className="grid size-4 place-items-center rounded-full hover:bg-jade-100">
+            <button type="button" onClick={() => onChange(value.filter((t) => t !== tag))} aria-label={g.remove(tag)} className="grid size-4 place-items-center rounded-full hover:bg-jade-100">
               <X aria-hidden="true" className="size-3" />
             </button>
           </span>
@@ -47,8 +49,8 @@ export function TagInput({ value, onChange, suggestions, max = 15 }: TagInputPro
           onKeyDown={onKeyDown}
           onBlur={() => draft && add(draft)}
           list={listId}
-          placeholder={value.length ? '' : 'Thêm thẻ…'}
-          aria-label="Thêm thẻ"
+          placeholder={value.length ? '' : g.placeholder}
+          aria-label={g.label}
           className="h-7 min-w-24 flex-1 bg-transparent text-sm outline-none"
         />
       </div>
@@ -57,7 +59,7 @@ export function TagInput({ value, onChange, suggestions, max = 15 }: TagInputPro
           <option key={s} value={s} />
         ))}
       </datalist>
-      <p className="mt-1.5 text-xs leading-4 text-slate-500">Enter hoặc dấu phẩy để thêm. Tối đa {max} thẻ.</p>
+      <p className="mt-1.5 text-xs leading-4 text-slate-500">{g.hint(max)}</p>
     </div>
   )
 }
