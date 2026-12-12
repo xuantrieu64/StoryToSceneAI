@@ -3,23 +3,25 @@ import { Clapperboard, PencilLine, Sparkle, UserRound } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { authRoutes } from '../auth-config'
+import { useT } from '@/i18n'
 
 /** Hai tab Đăng nhập / Đăng ký – điều hướng giữa /login và /register. */
 function AuthModeTabs() {
+  const t = useT()
   const tab = ({ isActive }: { isActive: boolean }) =>
     cn(
       'flex h-12 items-center justify-center gap-2 rounded-xl text-[15px] leading-5 font-semibold transition-colors outline-none focus-visible:ring-3 focus-visible:ring-jade-500/40',
       isActive ? 'bg-jade-800 text-white shadow-[0_8px_18px_-10px_rgb(3_108_69/0.8)]' : 'text-slate-700 hover:bg-white hover:text-jade-700',
     )
   return (
-    <nav aria-label="Đăng nhập hoặc đăng ký" className="grid grid-cols-2 gap-1 rounded-2xl border border-slate-100 bg-slate-50/80 p-1">
+    <nav aria-label={t.auth.panelNav} className="grid grid-cols-2 gap-1 rounded-2xl border border-slate-100 bg-slate-50/80 p-1">
       <NavLink to={authRoutes.login} className={tab} end>
         <UserRound aria-hidden="true" className="size-[18px]" />
-        Đăng nhập
+        {t.auth.login}
       </NavLink>
       <NavLink to={authRoutes.register} className={tab} end>
         <PencilLine aria-hidden="true" className="size-[18px]" />
-        Đăng ký
+        {t.auth.register}
       </NavLink>
     </nav>
   )

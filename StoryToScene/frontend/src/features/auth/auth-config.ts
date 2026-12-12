@@ -12,17 +12,21 @@ export const authRoutes = {
 const homeSection = (id: string) => `/#${id}`
 
 /** Menu header trang Đăng nhập / Đăng ký – trỏ tới các section đã có trên trang chủ. */
-export const authNav = {
+/** Nhãn hiển thị: `t.auth.header.nav[id]`. */
+export const authNav: {
+  features: { id: 'pipeline' | 'genres' | 'steps'; href: string }[]
+  links: { id: 'pricing' | 'tutorials' | 'blog'; href: string | undefined }[]
+} = {
   /** Dropdown "Tính năng" */
   features: [
-    { label: 'Cách hoạt động', href: homeSection(sectionIds.pipeline) },
-    { label: 'Thể loại truyện', href: homeSection(sectionIds.genres) },
-    { label: 'Quy trình sản xuất', href: homeSection(sectionIds.steps) },
+    { id: 'pipeline', href: homeSection(sectionIds.pipeline) },
+    { id: 'genres', href: homeSection(sectionIds.genres) },
+    { id: 'steps', href: homeSection(sectionIds.steps) },
   ],
   links: [
-    { label: 'Bảng giá', href: homeSection(sectionIds.pricing) },
-    { label: 'Hướng dẫn', href: homeSection(sectionIds.faq) },
-    { label: 'Blog', href: siteLinks.blog },
+    { id: 'pricing', href: homeSection(sectionIds.pricing) },
+    { id: 'tutorials', href: homeSection(sectionIds.faq) },
+    { id: 'blog', href: siteLinks.blog },
   ],
 }
 

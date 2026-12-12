@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useT } from '@/i18n'
 import { toast } from 'sonner'
 import { AudioLines, BookOpen, Check, Download, LoaderCircle, Mic, Pause, PencilLine, Play, RefreshCw, Users, Volume2 } from 'lucide-react'
 import { nameKey } from '@/features/characters/lib/character-storage'
@@ -74,6 +75,7 @@ export function VoiceWorkspace({
   onSaveLineText,
   onUpdateSetting,
 }: VoiceWorkspaceProps) {
+  const sb = useT().storyboard
   const [savingSpeaker, setSavingSpeaker] = useState<string | null>(null)
   const voices = voiceWorkspace?.voices ?? []
   const defaultVoiceId = voices[0]?.id ?? null
@@ -313,7 +315,7 @@ export function VoiceWorkspace({
                       role="radio"
                       type="button"
                     >
-                      {speed.label}
+                      {sb.voiceSpeeds[speed.id]}
                     </button>
                   ))}
                 </div>

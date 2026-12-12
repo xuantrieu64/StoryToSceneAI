@@ -17,6 +17,7 @@ import {
   type Storyboard,
   type VideoSettings,
 } from './storyboard-storage'
+import { getT } from '@/i18n'
 
 /** Thời gian mô phỏng tạo một clip 5 giây (clip dài hơn / model cao hơn thì lâu hơn). */
 export const CLIP_MS = 6000
@@ -24,11 +25,20 @@ export const CLIP_MS = 6000
 export type ClipStatus = 'none' | 'queued' | 'generating' | 'ready' | 'outdated' | 'failed'
 
 /** Model tạo video (mô phỏng – tên chung, không gắn dịch vụ thật). */
-export const VIDEO_MODELS = [
-  { id: 'draft', label: 'Nháp nhanh', credits: 1, speed: 0.7, note: 'nhanh, đủ để duyệt nhịp' },
-  { id: 'standard', label: 'Tiêu chuẩn', credits: 1, speed: 1, note: 'cân bằng chất lượng và tốc độ' },
-  { id: 'cinematic', label: 'Điện ảnh', credits: 2, speed: 1.6, note: 'chuyển động mượt, ánh sáng đẹp hơn' },
-] as const
+/** `label` / `note` là getter → theo ngôn ngữ giao diện (`t.storyboard.videoModels`). */
+const videoModel = <Id extends 'draft' | 'standard' | 'cinematic'>(id: Id, credits: number, speed: number) => ({
+  id,
+  credits,
+  speed,
+  get label() {
+    return getT().storyboard.videoModels[id].label
+  },
+  get note() {
+    return getT().storyboard.videoModels[id].note
+  },
+})
+
+export const VIDEO_MODELS = [videoModel('draft', 1, 0.7), videoModel('standard', 1, 1), videoModel('cinematic', 2, 1.6)] as const
 
 export const videoModelById = (id: string | undefined) => VIDEO_MODELS.find((model) => model.id === id) ?? VIDEO_MODELS[1]
 
@@ -272,19 +282,19 @@ export function downloadEdl(storyboard: Storyboard, title: string, fileName: str
  * bằng MediaRecorder đúng thời lượng cú máy. Là video hợp lệ, không phải video AI.
  */
 export async function recordPlaceholderClip(shot: Shot, sceneHeading: string, fileName: string) {
-  if (typeof MediaRecorder === 'undefined') throw new Error('Trình duyệt không hỗ trợ ghi video.')
+  if (typeof MediaRecorder === 'undefined') throw new Error(getT().storyboard.recorder.unsupported)
   const canvas = document.createElement('canvas')
   canvas.width = 640
   canvas.height = 360
   const context = canvas.getContext('2d')
-  if (!context) throw new Error('Trình duyệt không vẽ được video.')
+  if (!context) throw new Error(getT().storyboard.recorder.noCanvas)
   const stream = canvas.captureStream(25)
   const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((type) => MediaRecorder.isTypeSupported(type))
-  if (!mimeType) throw new Error('Trình duyệt không hỗ trợ định dạng WebM.')
+  if (!mimeType) throw new Error(getT().storyboard.recorder.noWebm)
   const recorder = new MediaRecorder(stream, { mimeType })
   const chunks: Blob[] = []
   recorder.ondataavailable = (event) => event.data.size > 0 && chunks.push(event.data)
-  const night = /đêm|tối|khuya/u.test(sceneHeading.toLocaleLowerCase('vi'))
+  const night = /đêm|tối|khuya|night|dark/u.test(sceneHeading.toLocaleLowerCase('vi'))
   const durationMs = shot.duration * 1000
 
   const wrap = (text: string, maxWidth: number) => {
@@ -317,7 +327,7 @@ export async function recordPlaceholderClip(shot: Shot, sceneHeading: string, fi
     context.restore()
     context.fillStyle = night ? '#f8fafc' : '#111827'
     context.font = 'bold 26px sans-serif'
-    context.fillText(`Cú máy ${shot.number} · ${shot.size}`, 32, 56)
+    context.fillText(getT().storyboard.recorder.caption(shot.number, getT().storyboard.shotSizes[shot.size] ?? shot.size), 32, 56)
     context.font = '16px sans-serif'
     context.fillStyle = night ? '#cbd5e1' : '#374151'
     context.fillText(sceneHeading, 32, 84)

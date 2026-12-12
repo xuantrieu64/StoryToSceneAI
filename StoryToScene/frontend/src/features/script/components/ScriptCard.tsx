@@ -2,6 +2,7 @@ import { Trash2, Triangle } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { contentExcerpt, sceneHeading, scriptHeading, type Script } from '../lib/script-storage'
+import { useT } from '@/i18n'
 
 type ScriptCardProps = {
   script: Script
@@ -14,6 +15,7 @@ type ScriptCardProps = {
 
 /** Thẻ một tập kịch bản: tiêu đề, checkbox chọn, dòng cảnh mở đầu và nút xóa. */
 export function ScriptCard({ script, href, selected, onToggle, onDelete }: ScriptCardProps) {
+  const c = useT().script.card
   const heading = scriptHeading(script)
   const firstScene = script.scenes[0]
   const excerpt = contentExcerpt(script.content)
@@ -28,12 +30,12 @@ export function ScriptCard({ script, href, selected, onToggle, onDelete }: Scrip
     >
       <div className="flex items-start justify-between gap-3">
         <h3 className="m-0 min-w-0 break-words text-[15px] font-semibold leading-6 text-[#111827]">
-          <Link className="outline-none after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:text-[#2f9a2d]" title="Mở biên tập" to={href}>
+          <Link className="outline-none after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:text-[#2f9a2d]" title={c.openEditor} to={href}>
             {heading}
           </Link>
         </h3>
         <input
-          aria-label={`Chọn ${heading}`}
+          aria-label={c.select(heading)}
           checked={selected}
           className="relative z-10 mt-1 size-4 shrink-0 cursor-pointer accent-[#39b536]"
           onChange={(event) => onToggle(event.target.checked)}
@@ -52,7 +54,7 @@ export function ScriptCard({ script, href, selected, onToggle, onDelete }: Scrip
               </>
             )}
             {script.scenes.length > 1 && (
-              <span className="shrink-0 rounded-full bg-[#f3f4f6] px-1.5 text-[11px] text-[#6b7280]">+{script.scenes.length - 1} cảnh</span>
+              <span className="shrink-0 rounded-full bg-[#f3f4f6] px-1.5 text-[11px] text-[#6b7280]">{c.moreScenes(script.scenes.length - 1)}</span>
             )}
           </p>
         ) : excerpt ? (
@@ -61,13 +63,13 @@ export function ScriptCard({ script, href, selected, onToggle, onDelete }: Scrip
             {excerpt}
           </p>
         ) : (
-          <p className="m-0 text-[13px] leading-5 text-[#9ca3af]">Chưa có cảnh nào</p>
+          <p className="m-0 text-[13px] leading-5 text-[#9ca3af]">{c.noScenes}</p>
         )}
         <button
-          aria-label={`Xóa ${heading}`}
+          aria-label={c.deleteLabel(heading)}
           className="relative z-10 grid size-8 shrink-0 place-items-center rounded-lg text-[#9ca3af] transition-colors hover:bg-[#fef2f2] hover:text-[#dc2626] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
           onClick={onDelete}
-          title="Xóa kịch bản"
+          title={c.delete}
           type="button"
         >
           <Trash2 aria-hidden="true" className="size-4" strokeWidth={1.8} />

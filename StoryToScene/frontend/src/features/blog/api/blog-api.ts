@@ -12,6 +12,24 @@ export function isApiNotFound(error: unknown): boolean {
   return contentType.includes('application/json') && typeof data?.message === 'string'
 }
 
+/**
+ * Giới hạn thời gian cho request Blog công khai: không để skeleton loading treo vô thời hạn
+ * khi máy chủ không phản hồi (rootApi dùng chung với khu quản trị/upload nên không đặt timeout chung).
+ */
+const PUBLIC_REQUEST_TIMEOUT = 15_000
+
+/**
+ * Chính sách thử lại cho query Blog: lỗi 4xx (404, 422, 429…) là kết quả xác định → không thử lại;
+ * lỗi mạng / timeout / 5xx chỉ thử lại 1 lần để người dùng sớm thấy trạng thái lỗi và nút "Thử lại".
+ */
+export function shouldRetryBlogQuery(failureCount: number, error: unknown): boolean {
+  if (error instanceof AxiosError) {
+    const status = error.response?.status
+    if (status !== undefined && status >= 400 && status < 500) return false
+  }
+  return failureCount < 1
+}
+
 /* ---------------------------------- Kiểu dữ liệu ---------------------------------- */
 
 export type BlogCategoryRef = { id: number; name: string; slug: string }
@@ -69,18 +87,18 @@ export type BlogCategoryWithCount = BlogCategoryRef & { description: string | nu
 
 export type BlogListParams = { category?: string; tag?: string; q?: string; page?: number; per_page?: number }
 
-export async function fetchBlogPosts(params: BlogListParams = {}): Promise<BlogListResponse> {
-  const { data } = await api.get<BlogListResponse>('/blog/posts', { params })
+export async function fetchBlogPosts(params: BlogListParams = {}, signal?: AbortSignal): Promise<BlogListResponse> {
+  const { data } = await api.get<BlogListResponse>('/blog/posts', { params, signal, timeout: PUBLIC_REQUEST_TIMEOUT })
   return data
 }
 
-export async function fetchBlogPost(slug: string): Promise<BlogPostDetail> {
-  const { data } = await api.get<{ data: BlogPostDetail }>(`/blog/posts/${encodeURIComponent(slug)}`)
+export async function fetchBlogPost(slug: string, signal?: AbortSignal): Promise<BlogPostDetail> {
+  const { data } = await api.get<{ data: BlogPostDetail }>(`/blog/posts/${encodeURIComponent(slug)}`, { signal, timeout: PUBLIC_REQUEST_TIMEOUT })
   return data.data
 }
 
 export async function fetchBlogCategories(): Promise<BlogCategoryWithCount[]> {
-  const { data } = await api.get<{ data: BlogCategoryWithCount[] }>('/blog/categories')
+  const { data } = await api.get<{ data: BlogCategoryWithCount[] }>('/blog/categories', { timeout: PUBLIC_REQUEST_TIMEOUT })
   return data.data
 }
 

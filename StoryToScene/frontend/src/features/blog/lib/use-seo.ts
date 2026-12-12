@@ -1,10 +1,6 @@
 import { useEffect } from 'react'
+import { getT } from '@/i18n'
 import type { BlogSeo } from '../api/blog-api'
-
-/** Giá trị mặc định – trùng với index.html, khôi phục khi rời trang Blog. */
-const DEFAULT_TITLE = 'StoryToScene – Biến truyện thành kịch bản phim ngắn'
-const DEFAULT_DESCRIPTION =
-  'StoryToScene – Dán một chương truyện, AI tự động bóc tách sự kiện và tạo kịch bản phân cảnh chuẩn điện ảnh cho phim ngắn.'
 
 const MANAGED = 'data-seo'
 
@@ -85,8 +81,9 @@ export function useSeo(seo: BlogSeo | null | undefined) {
 
     return () => {
       document.head.querySelectorAll(`[${MANAGED}]`).forEach((el) => el.remove())
-      document.title = DEFAULT_TITLE
-      upsertMeta('name', 'description', DEFAULT_DESCRIPTION)
+      // Giá trị mặc định – trùng với index.html (theo ngôn ngữ hiện tại), khôi phục khi rời trang Blog.
+      document.title = getT().blog.seoDefaultTitle
+      upsertMeta('name', 'description', getT().blog.seoDefaultDescription)
     }
   }, [seo])
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { BULK_SCRIPT_LIMIT, parseBulkTitles } from '../lib/script-storage'
 import { ScriptDialogShell, scriptLabelClass } from './ScriptDialogShell'
+import { useT } from '@/i18n'
 
 type BulkAddScriptsDialogProps = {
   open: boolean
@@ -18,30 +19,31 @@ type BulkAddScriptsDialogProps = {
  * Trang cha đổi `key` mỗi lần mở để form luôn trống.
  */
 export function BulkAddScriptsDialog({ open, startEpisode, chapterTitles, onClose, onAdd }: BulkAddScriptsDialogProps) {
+  const b = useT().script.bulk
   const [text, setText] = useState('')
   const titles = useMemo(() => parseBulkTitles(text), [text])
   const overLimit = titles.length > BULK_SCRIPT_LIMIT
 
   return (
     <ScriptDialogShell
-      description="Mỗi dòng là một kịch bản. Số tập được đánh nối tiếp từ tập cuối cùng."
+      description={b.description}
       onClose={onClose}
       onSubmit={() => onAdd(titles)}
       open={open}
       submitDisabled={titles.length === 0 || overLimit}
-      submitLabel={titles.length > 0 ? `Thêm ${titles.length} kịch bản` : 'Thêm kịch bản'}
-      title="Thêm kịch bản hàng loạt"
+      submitLabel={titles.length > 0 ? b.submitCount(titles.length) : b.submit}
+      title={b.title}
     >
       <label className="flex flex-col gap-1.5">
         <span className="flex items-end justify-between gap-3">
-          <span className={scriptLabelClass}>Danh sách tên kịch bản</span>
+          <span className={scriptLabelClass}>{b.listLabel}</span>
           {chapterTitles.length > 0 && (
             <button
               className="rounded-md px-1.5 py-0.5 text-xs font-medium text-[#39b536] hover:bg-[#eaf7e9]"
               onClick={() => setText(chapterTitles.join('\n'))}
               type="button"
             >
-              Điền từ {chapterTitles.length} chương đã nhập
+              {b.fillFromChapters(chapterTitles.length)}
             </button>
           )}
         </span>
@@ -49,17 +51,17 @@ export function BulkAddScriptsDialog({ open, startEpisode, chapterTitles, onClos
           autoFocus
           className="h-[220px] w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 text-sm leading-6 text-[#1f2937] outline-none placeholder:text-[#9ca3af] focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15"
           onChange={(event) => setText(event.target.value)}
-          placeholder={'Lá thư không tên\nBến xe cuối đường\nNgười gác đèn'}
+          placeholder={b.placeholder}
           value={text}
         />
       </label>
 
       <p aria-live="polite" className={`mb-0 mt-2 text-xs leading-5 ${overLimit ? 'text-[#dc2626]' : 'text-[#6b7280]'}`}>
         {overLimit
-          ? `Tối đa ${BULK_SCRIPT_LIMIT} kịch bản mỗi lần (đang có ${titles.length}).`
+          ? b.tooMany(BULK_SCRIPT_LIMIT, titles.length)
           : titles.length > 0
-            ? `Sẽ tạo Tập ${startEpisode}${titles.length > 1 ? ` – Tập ${startEpisode + titles.length - 1}` : ''}.`
-            : 'Dòng bắt đầu bằng “Tập N:” sẽ được bỏ phần số tập.'}
+            ? b.willCreate(startEpisode, titles.length)
+            : b.prefixHint}
       </p>
     </ScriptDialogShell>
   )

@@ -23,8 +23,8 @@ class ConfirmOtpRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'otp.required' => 'Vui lòng nhập mã xác minh.',
-            'otp.digits' => 'Mã xác minh phải gồm 6 chữ số.',
+            'otp.required' => __('Vui lòng nhập mã xác minh.'),
+            'otp.digits' => __('Mã xác minh phải gồm 6 chữ số.'),
         ];
     }
 }

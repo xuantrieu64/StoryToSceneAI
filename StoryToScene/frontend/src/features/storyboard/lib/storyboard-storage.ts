@@ -1,8 +1,11 @@
 import { renameVoiceSetting } from './voice-settings'
+import { getT } from '@/i18n'
 
+/** Giá trị lưu trong dữ liệu (định danh, tiếng Việt). Hiển thị: `shotSizeLabel()`. */
 export const SHOT_SIZES = ['Viễn cảnh', 'Toàn cảnh', 'Trung cảnh', 'Cận cảnh', 'Đặc tả'] as const
 export type ShotSize = (typeof SHOT_SIZES)[number]
 
+/** Giá trị lưu trong dữ liệu (định danh, tiếng Việt). Hiển thị: `cameraMoveLabel()`. */
 export const CAMERA_MOVES = ['Đứng yên', 'Đẩy chậm vào', 'Kéo ra', 'Lia máy', 'Máy cầm tay'] as const
 export type CameraMove = (typeof CAMERA_MOVES)[number]
 
@@ -342,13 +345,20 @@ export const totalDuration = (storyboard: Storyboard) => allShots(storyboard).re
 export const sceneCharacters = (scene: StoryboardScene) => [...new Set(scene.shots.flatMap((shot) => shot.characters))]
 
 /** "Cảnh 1: Tiệm sách cũ · Đêm mưa" / "Mở đầu". */
-export const sceneTitle = (scene: StoryboardScene) => (scene.number > 0 ? `Cảnh ${scene.number}: ${scene.heading}` : scene.heading)
+export const sceneTitle = (scene: StoryboardScene) => (scene.number > 0 ? getT().storyboard.sceneTitle(scene.number, scene.heading) : scene.heading)
+
+/* --------------------- Nhãn hiển thị theo ngôn ngữ giao diện --------------------- */
+
+export const shotSizeLabel = (size: string) => getT().storyboard.shotSizes[size] ?? size
+export const cameraMoveLabel = (move: string) => getT().storyboard.cameraMoves[move] ?? move
+export const exportQualityLabel = (quality: string) => getT().storyboard.exportQualities[quality] ?? quality
 
 /** "1 phút 05 giây" / "45 giây". */
 export function formatDuration(seconds: number) {
   const minutes = Math.floor(seconds / 60)
   const rest = seconds % 60
-  return minutes > 0 ? `${minutes} phút ${String(rest).padStart(2, '0')} giây` : `${rest} giây`
+  const s = getT().storyboard
+  return minutes > 0 ? s.duration(minutes, String(rest).padStart(2, '0')) : s.durationSeconds(rest)
 }
 
 /** "0:31" – dùng cho thước Timeline. */

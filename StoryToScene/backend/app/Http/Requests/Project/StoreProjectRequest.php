@@ -80,16 +80,16 @@ class StoreProjectRequest extends FormRequest
     // public function messages(): array
     // {
     //     return [
-    //         'title.required' => 'Vui lòng nhập tên dự án.',
-    //         'title.max' => 'Tên dự án không được vượt quá 120 ký tự.',
-    //         'project_type.required' => 'Vui lòng chọn loại dự án.',
-    //         'project_type.in' => 'Loại dự án không hợp lệ.',
-    //         'aspect_ratio.in' => 'Tỷ lệ video không hợp lệ.',
-    //         'target_language.in' => 'Ngôn ngữ AI không hợp lệ.',
+    //         'title.required' => __('Vui lòng nhập tên dự án.'),
+    //         'title.max' => __('Tên dự án không được vượt quá 120 ký tự.'),
+    //         'project_type.required' => __('Vui lòng chọn loại dự án.'),
+    //         'project_type.in' => __('Loại dự án không hợp lệ.'),
+    //         'aspect_ratio.in' => __('Tỷ lệ video không hợp lệ.'),
+    //         'target_language.in' => __('Ngôn ngữ AI không hợp lệ.'),
     //         'visual_style_id.exists'       => 'Phong cách hình ảnh không tồn tại.',
     //         'storytelling_style_id.exists' => 'Phong cách kể chuyện không tồn tại.',
     //         'original_story_text.required' => 'Nội dung câu chuyện gốc không hợp lệ.',
-    //         'context.array' => 'Dữ liệu bối cảnh không hợp lệ.',
+    //         'context.array' => __('Dữ liệu bối cảnh không hợp lệ.'),
     //     ];
     // }
 }

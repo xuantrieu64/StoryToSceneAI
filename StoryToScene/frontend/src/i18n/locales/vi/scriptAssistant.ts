@@ -1,0 +1,53 @@
+/** Trợ lý kịch bản (chat + khung kết quả). */
+export const scriptAssistant = {
+  connecting: 'Đang kết nối',
+  connected: 'Đã kết nối',
+  start: 'Bắt đầu',
+  greeting: 'Xin chào! Tôi là trợ lý thông minh StoryToScene, bạn có muốn tôi bắt đầu tạo kịch bản cho bạn không?',
+  sampleSummary: 'Tóm tắt mẫu: nhân vật chính, bối cảnh và các sự kiện chính của các chương đã nhập.',
+  composerLabel: 'Nhắn cho trợ lý kịch bản',
+  composerPlaceholder: 'Nhập yêu cầu cho trợ lý…',
+  send: 'Gửi',
+  chatLabel: 'Trò chuyện với trợ lý',
+  memory: {
+    menu: 'Tùy chỉnh bộ nhớ AI',
+    reconnect: 'Kết nối lại',
+    clearMessages: 'Xóa bộ nhớ tin nhắn',
+    clearSummary: 'Xóa bộ nhớ tóm tắt',
+    clearAll: 'Xóa toàn bộ bộ nhớ',
+    connectingEllipsis: 'Đang kết nối…',
+    reconnecting: 'Đang kết nối lại trợ lý…',
+    reconnected: 'Đã kết nối lại trợ lý',
+    summaryEmpty: 'Bộ nhớ tóm tắt đang trống',
+    noMessages: 'Chưa có tin nhắn nào để xóa',
+    empty: 'Bộ nhớ đang trống',
+    confirm: {
+      clearMessages: {
+        title: 'Xóa bộ nhớ tin nhắn?',
+        description: 'Toàn bộ lịch sử trò chuyện với trợ lý trong dự án này sẽ bị xóa. Bộ nhớ tóm tắt được giữ lại.',
+        confirmLabel: 'Xóa tin nhắn',
+        success: 'Đã xóa bộ nhớ tin nhắn',
+      },
+      clearSummary: {
+        title: 'Xóa bộ nhớ tóm tắt?',
+        description: 'Trợ lý sẽ quên phần tóm tắt nội dung truyện đã ghi nhớ. Lịch sử tin nhắn được giữ lại.',
+        confirmLabel: 'Xóa tóm tắt',
+        success: 'Đã xóa bộ nhớ tóm tắt',
+      },
+      clearAll: {
+        title: 'Xóa toàn bộ bộ nhớ?',
+        description: 'Thao tác này xóa cả lịch sử tin nhắn và bộ nhớ tóm tắt của trợ lý trong dự án này. Không thể hoàn tác.',
+        confirmLabel: 'Xóa toàn bộ',
+        success: 'Đã xóa toàn bộ bộ nhớ',
+      },
+    },
+  },
+  output: {
+    label: 'Kết quả',
+    tabsLabel: 'Nội dung kết quả',
+    tabs: { outline: 'Khung truyện', strategy: 'Chiến lược chuyển thể', script: 'Kịch bản' },
+    nothingToEdit: 'Chưa có nội dung để chỉnh sửa',
+    edit: 'Chỉnh sửa',
+    empty: 'Chưa có nội dung',
+  },
+}

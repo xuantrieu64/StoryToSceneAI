@@ -23,8 +23,8 @@ class VerifyOtpRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'code.required' => 'Vui lòng nhập mã xác minh.',
-            'code.digits' => 'Mã xác minh phải gồm 6 chữ số.',
+            'code.required' => __('Vui lòng nhập mã xác minh.'),
+            'code.digits' => __('Mã xác minh phải gồm 6 chữ số.'),
         ];
     }
 }

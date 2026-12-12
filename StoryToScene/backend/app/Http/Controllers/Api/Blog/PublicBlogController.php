@@ -30,7 +30,7 @@ class PublicBlogController extends Controller
         ]);
 
         $result = $this->pages->index($data);
-        abort_if($result === null, 404, 'Không tìm thấy danh mục hoặc thẻ.');
+        abort_if($result === null, 404, __('Không tìm thấy danh mục hoặc thẻ.'));
 
         $posts = $result['posts'];
 
@@ -51,7 +51,7 @@ class PublicBlogController extends Controller
     public function show(Request $request, string $slug): JsonResponse
     {
         $post = $this->blog->findPublishedBySlug($slug);
-        abort_unless($post, 404, 'Không tìm thấy bài viết.');
+        abort_unless($post, 404, __('Không tìm thấy bài viết.'));
 
         return response()->json(['data' => $this->pages->post($post, $request)]);
     }

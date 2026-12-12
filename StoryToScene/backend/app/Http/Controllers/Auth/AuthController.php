@@ -40,7 +40,7 @@ class AuthController extends Controller
         $this->auth->register($request->validated());
 
         return response()->json([
-            'message' => 'Mã xác minh đã được gửi đến email của bạn.',
+            'message' => __('Mã xác minh đã được gửi đến email của bạn.'),
             'email' => $request->validated('email'),
         ], 202);
     }
@@ -62,7 +62,7 @@ class AuthController extends Controller
         );
 
         return response()->json([
-            'message' => 'Nếu tài khoản đang chờ xác minh, mã mới sẽ được gửi đến email.',
+            'message' => __('Nếu tài khoản đang chờ xác minh, mã mới sẽ được gửi đến email.'),
         ], 202);
     }
 
@@ -97,7 +97,7 @@ class AuthController extends Controller
         $this->requireChallenge($request);
         $this->twoFactor->resendLoginOtp((int) $request->user()->getKey());
 
-        return response()->json(['message' => 'Mã xác minh đã được gửi lại.'], 202);
+        return response()->json(['message' => __('Mã xác minh đã được gửi lại.')], 202);
     }
 
     public function cancelTwoFactor(Request $request): JsonResponse
@@ -114,7 +114,7 @@ class AuthController extends Controller
     {
         $this->twoFactor->requestEnable($this->authenticatedUser($request), $this->password($request));
 
-        return response()->json(['message' => 'Mã xác minh đã được gửi đến email của bạn.'], 202);
+        return response()->json(['message' => __('Mã xác minh đã được gửi đến email của bạn.')], 202);
     }
 
     public function confirmEnableTwoFactor(ConfirmOtpRequest $request): JsonResponse
@@ -125,7 +125,7 @@ class AuthController extends Controller
         );
 
         return response()->json([
-            'message' => 'Đã bật xác thực hai lớp. Hãy lưu các mã khôi phục ở nơi an toàn.',
+            'message' => __('Đã bật xác thực hai lớp. Hãy lưu các mã khôi phục ở nơi an toàn.'),
             'recovery_codes' => $codes,
         ]);
     }
@@ -134,7 +134,7 @@ class AuthController extends Controller
     {
         $this->twoFactor->requestDisable($this->authenticatedUser($request), $this->password($request));
 
-        return response()->json(['message' => 'Mã xác minh đã được gửi đến email của bạn.'], 202);
+        return response()->json(['message' => __('Mã xác minh đã được gửi đến email của bạn.')], 202);
     }
 
     public function confirmDisableTwoFactor(ConfirmOtpRequest $request): JsonResponse
@@ -160,11 +160,11 @@ class AuthController extends Controller
         if (!is_string($otp)) {
             $this->twoFactor->requestRecoveryCodeRegeneration($user, $password);
 
-            return response()->json(['message' => 'Mã xác minh đã được gửi đến email của bạn.'], 202);
+            return response()->json(['message' => __('Mã xác minh đã được gửi đến email của bạn.')], 202);
         }
 
         return response()->json([
-            'message' => 'Mã khôi phục mới đã được tạo. Hãy lưu chúng ở nơi an toàn.',
+            'message' => __('Mã khôi phục mới đã được tạo. Hãy lưu chúng ở nơi an toàn.'),
             'recovery_codes' => $this->twoFactor->regenerateRecoveryCodes($user, $password, $otp),
         ]);
     }
@@ -195,7 +195,7 @@ class AuthController extends Controller
     {
         $request->user()->currentAccessToken()?->delete();
 
-        return response()->json(['message' => 'Đăng xuất thành công.']);
+        return response()->json(['message' => __('Đăng xuất thành công.')]);
     }
 
     public function me(Request $request): JsonResponse

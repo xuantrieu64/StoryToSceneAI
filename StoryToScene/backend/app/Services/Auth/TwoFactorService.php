@@ -26,7 +26,7 @@ class TwoFactorService
 
         $failureKey = 'auth:two-factor-login:user:' . $userId;
         if (RateLimiter::tooManyAttempts($failureKey, 5)) {
-            throw new AuthException(AuthErrorCode::OTP_THROTTLED, 'Bạn đã thao tác quá nhanh. Vui lòng thử lại sau.', 429);
+            throw new AuthException(AuthErrorCode::OTP_THROTTLED, __('Bạn đã thao tác quá nhanh. Vui lòng thử lại sau.'), 429);
         }
 
         $isValid = false;
@@ -44,7 +44,7 @@ class TwoFactorService
         if (!$isValid) {
             RateLimiter::hit($failureKey, 300);
             if (RateLimiter::tooManyAttempts($failureKey, 5)) {
-                throw new AuthException(AuthErrorCode::OTP_THROTTLED, 'Bạn đã thao tác quá nhanh. Vui lòng thử lại sau.', 429);
+                throw new AuthException(AuthErrorCode::OTP_THROTTLED, __('Bạn đã thao tác quá nhanh. Vui lòng thử lại sau.'), 429);
             }
             throw $this->invalidOtp();
         }
@@ -68,7 +68,7 @@ class TwoFactorService
         if ($user->hasTwoFactorEnabled()) {
             throw new AuthException(
                 AuthErrorCode::TWO_FACTOR_ALREADY_ENABLED,
-                'Xác thực hai lớp đã được bật.',
+                __('Xác thực hai lớp đã được bật.'),
                 409,
             );
         }
@@ -91,7 +91,7 @@ class TwoFactorService
             if ($lockedUser->hasTwoFactorEnabled()) {
                 throw new AuthException(
                     AuthErrorCode::TWO_FACTOR_ALREADY_ENABLED,
-                    'Xác thực hai lớp đã được bật.',
+                    __('Xác thực hai lớp đã được bật.'),
                     409,
                 );
             }
@@ -111,7 +111,7 @@ class TwoFactorService
         if (!$user->hasTwoFactorEnabled()) {
             throw new AuthException(
                 AuthErrorCode::TWO_FACTOR_NOT_ENABLED,
-                'Xác thực hai lớp chưa được bật.',
+                __('Xác thực hai lớp chưa được bật.'),
                 409,
             );
         }
@@ -125,7 +125,7 @@ class TwoFactorService
         $disabledUser = DB::transaction(function () use ($user, $otp, $currentTokenId): User {
             $lockedUser = User::query()->lockForUpdate()->findOrFail($user->getKey());
             if (!$lockedUser->hasTwoFactorEnabled()) {
-                throw new AuthException(AuthErrorCode::TWO_FACTOR_NOT_ENABLED, 'Xác thực hai lớp chưa được bật.', 409);
+                throw new AuthException(AuthErrorCode::TWO_FACTOR_NOT_ENABLED, __('Xác thực hai lớp chưa được bật.'), 409);
             }
 
             if (!$this->otpService->verify($lockedUser->email, OtpService::PURPOSE_DISABLE_2FA, $otp)) {
@@ -159,7 +159,7 @@ class TwoFactorService
         if (!$user->hasTwoFactorEnabled()) {
             throw new AuthException(
                 AuthErrorCode::TWO_FACTOR_NOT_ENABLED,
-                'Xác thực hai lớp chưa được bật.',
+                __('Xác thực hai lớp chưa được bật.'),
                 409,
             );
         }
@@ -180,7 +180,7 @@ class TwoFactorService
         if (!$user->hasTwoFactorEnabled()) {
             throw new AuthException(
                 AuthErrorCode::TWO_FACTOR_NOT_ENABLED,
-                'Xác thực hai lớp chưa được bật.',
+                __('Xác thực hai lớp chưa được bật.'),
                 409,
             );
         }
@@ -195,7 +195,7 @@ class TwoFactorService
             if (!$lockedUser->hasTwoFactorEnabled()) {
                 throw new AuthException(
                     AuthErrorCode::TWO_FACTOR_NOT_ENABLED,
-                    'Xác thực hai lớp chưa được bật.',
+                    __('Xác thực hai lớp chưa được bật.'),
                     409,
                 );
             }
@@ -220,7 +220,7 @@ class TwoFactorService
         if (! Hash::check($password, $user->password)) {
             throw new AuthException(
                 AuthErrorCode::INVALID_CREDENTIALS,
-                'Mật khẩu không chính xác.',
+                __('Mật khẩu không chính xác.'),
                 401,
             );
         }
@@ -230,7 +230,7 @@ class TwoFactorService
     if ($user->last_login_at === null || $user->last_login_at->lt(now()->subMinutes(10))) {
         throw new AuthException(
             AuthErrorCode::RECENT_AUTHENTICATION_REQUIRED,
-            'Vui lòng đăng nhập lại trước khi thay đổi cài đặt bảo mật.',
+            __('Vui lòng đăng nhập lại trước khi thay đổi cài đặt bảo mật.'),
             403,
         );
     }
@@ -281,7 +281,7 @@ class TwoFactorService
     {
         return new AuthException(
             AuthErrorCode::OTP_INVALID,
-            'Mã xác minh không hợp lệ hoặc đã hết hạn.',
+            __('Mã xác minh không hợp lệ hoặc đã hết hạn.'),
             422,
         );
     }

@@ -1,10 +1,9 @@
-
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="{{ app()->getLocale() }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Xác minh tài khoản StoryToScene</title>
+    <title>{{ __('Xác minh tài khoản StoryToScene') }}</title>
 </head>
 
 <body style="
@@ -27,15 +26,15 @@
             StoryToScene
         </h2>
 
-        <h3>Xin chào!</h3>
+        <h3>{{ __('Xin chào!') }}</h3>
 
         <p>
-            Bạn đang thực hiện thao tác
+            {{ __('Bạn đang thực hiện thao tác') }}
             <strong>{{ $purposeLabel }}</strong>
-            trên hệ thống StoryToScene.
+            {{ __('trên hệ thống StoryToScene.') }}
         </p>
 
-        <p>Mã xác minh OTP của bạn:</p>
+        <p>{{ __('Mã xác minh OTP của bạn:') }}</p>
 
         <div style="
             margin: 25px 0;
@@ -55,18 +54,16 @@
         </div>
 
         <p>
-            <strong>Thời hạn:</strong>
+            <strong>{{ __('Thời hạn:') }}</strong>
             {{ $expiresAt }}
         </p>
 
         <p>
-            Không chia sẻ mã OTP này với bất kỳ ai,
-            kể cả nhân viên hỗ trợ.
+            {{ __('Không chia sẻ mã OTP này với bất kỳ ai, kể cả nhân viên hỗ trợ.') }}
         </p>
 
         <p>
-            Nếu bạn không thực hiện thao tác này,
-            vui lòng bỏ qua email.
+            {{ __('Nếu bạn không thực hiện thao tác này, vui lòng bỏ qua email.') }}
         </p>
 
         <hr style="border: 0; border-top: 1px solid #eeeeee;">

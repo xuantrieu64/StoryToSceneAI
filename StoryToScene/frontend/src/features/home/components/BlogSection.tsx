@@ -3,6 +3,7 @@ import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { sectionIds } from '@/config/site-links'
 import { blogKeys, fetchBlogPosts } from '@/features/blog/api/blog-api'
+import { useT } from '@/i18n'
 import { BlogCard, BlogCardSkeleton } from '@/features/blog/components/BlogCard'
 import { homeButton } from './shared/button-styles'
 import { Container } from './shared/Container'
@@ -12,6 +13,7 @@ const HOME_POST_COUNT = 3
 
 /** Khối "Góc điện ảnh & Kinh nghiệm chuyển thể" – 3 bài mới nhất đã xuất bản. */
 export function BlogSection() {
+  const b = useT().home.blog
   const params = { per_page: HOME_POST_COUNT }
   const { data, isPending, isError } = useQuery({
     queryKey: blogKeys.list(params),
@@ -30,9 +32,9 @@ export function BlogSection() {
         <SectionHeading
           id="blog-title"
           layout="split"
-          eyebrow="Học viện biên kịch & điện ảnh AI"
-          title="Góc điện ảnh & Kinh nghiệm chuyển thể"
-          description="Cập nhật mẹo viết kịch bản, kỹ thuật phân rã nhịp truyện và xu hướng ứng dụng AI trong quy trình tiền kỳ sản xuất phim."
+          eyebrow={b.eyebrow}
+          title={b.title}
+          description={b.description}
         />
         <ul className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-3 lg:mt-12 lg:gap-8" aria-busy={isPending}>
           {isPending
@@ -49,7 +51,7 @@ export function BlogSection() {
         </ul>
         <div className="mt-10 flex justify-center">
           <Link to="/blog" className={homeButton({ variant: 'soft', size: 'sm', className: 'rounded-full px-6 text-xs' })}>
-            {total > HOME_POST_COUNT ? `Xem toàn bộ ${total} bài viết chuyên sâu` : 'Xem tất cả bài viết'}
+            {total > HOME_POST_COUNT ? b.viewAllCount(total) : b.viewAll}
             <ArrowRight aria-hidden="true" className="!size-3.5" />
           </Link>
         </div>

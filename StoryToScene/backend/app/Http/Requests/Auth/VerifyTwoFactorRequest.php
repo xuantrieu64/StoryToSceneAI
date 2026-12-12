@@ -37,12 +37,12 @@ class VerifyTwoFactorRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'otp.required_without' => 'Vui lòng nhập mã OTP hoặc mã khôi phục.',
-            'otp.digits' => 'Mã OTP phải gồm 6 chữ số.',
-            'otp.prohibits' => 'Chỉ được cung cấp OTP hoặc mã khôi phục.',
-            'recovery_code.required_without' => 'Vui lòng nhập mã OTP hoặc mã khôi phục.',
-            'recovery_code.regex' => 'Mã khôi phục không đúng định dạng.',
-            'recovery_code.prohibits' => 'Chỉ được cung cấp OTP hoặc mã khôi phục.',
+            'otp.required_without' => __('Vui lòng nhập mã OTP hoặc mã khôi phục.'),
+            'otp.digits' => __('Mã OTP phải gồm 6 chữ số.'),
+            'otp.prohibits' => __('Chỉ được cung cấp OTP hoặc mã khôi phục.'),
+            'recovery_code.required_without' => __('Vui lòng nhập mã OTP hoặc mã khôi phục.'),
+            'recovery_code.regex' => __('Mã khôi phục không đúng định dạng.'),
+            'recovery_code.prohibits' => __('Chỉ được cung cấp OTP hoặc mã khôi phục.'),
         ];
     }
 }

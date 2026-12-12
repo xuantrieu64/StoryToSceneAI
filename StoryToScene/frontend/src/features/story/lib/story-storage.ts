@@ -13,12 +13,13 @@
  *  TODO(api): thay bằng API lưu bản gốc & chương truyện khi backend sẵn sàng.
  * ============================================================================
  */
+import { getT } from '@/i18n'
 import type { ParsedChapter } from './chapter-parser'
 
 const keyFor = (projectId: string) => `storytoscene.story.v1.${projectId}`
 
-/** Chưa nhận diện "Quyển / Tập" → mặc định mọi chương thuộc phần chính văn. */
-export const DEFAULT_VOLUME = 'Chính văn'
+/** Chưa nhận diện "Quyển / Tập" → mặc định mọi chương thuộc phần chính văn (tên theo ngôn ngữ giao diện). */
+export const defaultVolume = () => getT().story.defaultVolume
 
 export type StoryChapter = ParsedChapter & {
   id: string
@@ -32,7 +33,7 @@ export type StoryChapter = ParsedChapter & {
 /** Số chương mỗi trang trong bảng chương. */
 export const CHAPTER_PAGE_SIZES = [10, 20, 50] as const
 
-export const chapterVolume = (chapter: StoryChapter) => chapter.volume?.trim() || DEFAULT_VOLUME
+export const chapterVolume = (chapter: StoryChapter) => chapter.volume?.trim() || defaultVolume()
 
 /** Đổi số trên nhãn, giữ loại tiêu đề: ("Hồi III", 4) → "Hồi 4"; ("Chương 2", 5) → "Chương 5". */
 export function relabelChapter(label: string, number: number) {

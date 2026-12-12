@@ -25,6 +25,6 @@ class GoogleLoginRequest extends FormRequest
 
     public function messages(): array
     {
-        return ['credential.required' => 'Thiếu thông tin xác thực Google.'];
+        return ['credential.required' => __('Thiếu thông tin xác thực Google.')];
     }
 }

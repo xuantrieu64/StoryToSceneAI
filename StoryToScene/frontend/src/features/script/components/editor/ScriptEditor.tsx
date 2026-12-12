@@ -22,6 +22,7 @@ import { EditorToolbar, type EditorMode } from './EditorToolbar'
 import { HistoryPanel } from './HistoryPanel'
 import { ReadingView } from './ReadingView'
 import type { CommitIntent, LineDraft } from './LineEditor'
+import { formatNumber, useT } from '@/i18n'
 
 type ScriptEditorProps = {
   projectId: string
@@ -30,7 +31,7 @@ type ScriptEditorProps = {
   scripts: Script[]
 }
 
-const formatCount = (value: number) => value.toLocaleString('vi-VN')
+const formatCount = (value: number) => formatNumber(value)
 const Kbd = ({ children }: { children: ReactNode }) => (
   <kbd className="rounded border border-[#e5e7eb] bg-white px-1 font-sans text-[11px] font-medium text-[#374151]">{children}</kbd>
 )
@@ -40,6 +41,8 @@ const Kbd = ({ children }: { children: ReactNode }) => (
  * (xem saveScriptBlocks), nên quay lại danh sách là thấy nội dung mới.
  */
 export function ScriptEditor({ projectId, script, scripts }: ScriptEditorProps) {
+  const t = useT()
+  const e = t.script.editor
   const [blocks, setBlocks] = useState<ScriptBlock[]>(() => blocksFromScript(script))
   /*
    * Luôn tính từ bản mới nhất: khi đang sửa một dòng mà bấm nút khác, "blur" (lưu dòng)
@@ -71,7 +74,7 @@ export function ScriptEditor({ projectId, script, scripts }: ScriptEditorProps) 
    */
   function apply(next: ScriptBlock[], nextEditing?: string | null, recordAs: 'manual' | false = 'manual') {
     if (countCharacters(next) > SCRIPT_EDITOR_LIMIT) {
-      toast.error(`Kịch bản vượt giới hạn ${formatCount(SCRIPT_EDITOR_LIMIT)} ký tự`, { description: 'Hãy rút gọn nội dung dòng đang sửa.' })
+      toast.error(e.overLimit(formatCount(SCRIPT_EDITOR_LIMIT)), { description: e.overLimitHint })
       return false
     }
     latest.current = next
@@ -82,7 +85,7 @@ export function ScriptEditor({ projectId, script, scripts }: ScriptEditorProps) 
     }
     const saved = saveScriptBlocks(projectId, script.id, next)
     if (!saved) {
-      toast.error('Không lưu được thay đổi', { description: 'Bộ nhớ trình duyệt có thể đã đầy.' })
+      toast.error(t.script.saveFailed, { description: t.script.storageFull })
     } else if (recordAs) {
       // Nội dung không đổi (vd. vừa thêm một dòng trống) → recordVersion không tạo bản mới
       setHistory(recordVersion(projectId, script.id, saved.blocks ?? [], { source: recordAs, sessionId: sessionId.current }))
@@ -99,7 +102,7 @@ export function ScriptEditor({ projectId, script, scripts }: ScriptEditorProps) 
     sessionId.current = crypto.randomUUID()
     // Đóng panel để thấy ngay nội dung đã khôi phục (thông báo góc phải không còn đè lên nút đóng panel)
     setHistoryOpen(false)
-    toast.success(`Đã khôi phục v${version.number}`, { description: 'Mở Lịch sử để xem hoặc khôi phục lại bản trước.' })
+    toast.success(e.restored(version.number), { description: e.restoredHint })
   }
 
   function commit(id: string, value: LineDraft, intent: CommitIntent) {
@@ -140,9 +143,9 @@ export function ScriptEditor({ projectId, script, scripts }: ScriptEditorProps) 
       current.filter((block) => block.id !== id),
       editingId === id ? null : undefined,
     )
-    toast.success(`Đã xóa dòng ${removed.type === 'scene' ? 'Cảnh' : ''}`.trim(), {
+    toast.success(e.deletedLine(removed.type === 'scene'), {
       action: {
-        label: 'Hoàn tác',
+        label: e.undo,
         onClick: () => {
           const now = latest.current
           // Chèn lại sau dòng đứng trước nó (nếu còn), không thì về đầu
@@ -269,7 +272,7 @@ export function ScriptEditor({ projectId, script, scripts }: ScriptEditorProps) 
         ) : (
           <>
             <p className="mb-4 mt-0 text-xs leading-5 text-[#9ca3af] max-[560px]:hidden">
-              Bấm vào một dòng để sửa · <Kbd>Enter</Kbd> thêm dòng · <Kbd>Shift+Enter</Kbd> xuống dòng · <Kbd>Esc</Kbd> xong · Bấm nhãn bên trái để đổi loại hoặc xóa dòng
+              {e.helpClick} · <Kbd>Enter</Kbd> {e.helpEnter} · <Kbd>Shift+Enter</Kbd> {e.helpShiftEnter} · <Kbd>Esc</Kbd> {e.helpEsc} · {e.helpLabel}
             </p>
             <div className="flex flex-col gap-9">
               {groups.map((group) => (
@@ -305,15 +308,16 @@ export function ScriptEditor({ projectId, script, scripts }: ScriptEditorProps) 
 }
 
 function EmptyScript({ mode, onAdd }: { mode: EditorMode; onAdd: (type: BlockType) => void }) {
+  const e = useT().script.editor
   return (
     <section className="grid min-h-[320px] place-items-center px-4 text-center">
       <div className="flex max-w-[420px] flex-col items-center">
         <span className="grid size-12 place-items-center rounded-xl border border-[#d7efd5] bg-[#f3faf2] text-[#39b536]">
           <FileText aria-hidden="true" className="size-6" strokeWidth={1.75} />
         </span>
-        <h2 className="mb-0 mt-4 text-base font-bold leading-6 text-[#111827]">Tập này chưa có nội dung</h2>
+        <h2 className="mb-0 mt-4 text-base font-bold leading-6 text-[#111827]">{e.emptyTitle}</h2>
         <p className="mb-0 mt-1.5 text-[13px] leading-[22px] text-[#4b5563]">
-          {mode === 'edit' ? 'Bắt đầu bằng một cảnh mới, hoặc viết ngay dòng hành động đầu tiên.' : 'Chuyển sang Biên tập để bắt đầu viết.'}
+          {mode === 'edit' ? e.emptyEdit : e.emptyRead}
         </p>
         {mode === 'edit' && (
           <div className="mt-5 flex flex-wrap justify-center gap-2.5">
@@ -323,14 +327,14 @@ function EmptyScript({ mode, onAdd }: { mode: EditorMode; onAdd: (type: BlockTyp
               type="button"
             >
               <Plus aria-hidden="true" className="size-4" />
-              Cảnh mới
+              {e.newScene}
             </button>
             <button
               className="min-h-10 rounded-lg border border-[#d1d5db] bg-white px-5 text-[13px] font-medium text-[#111827] hover:bg-gray-50"
               onClick={() => onAdd('action')}
               type="button"
             >
-              Thêm hành động
+              {e.addAction}
             </button>
           </div>
         )}

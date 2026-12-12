@@ -46,7 +46,7 @@ class BlogTaxonomyController extends Controller
     {
         $category->delete();
 
-        return response()->json(['message' => 'Đã xóa danh mục.']);
+        return response()->json(['message' => __('Đã xóa danh mục.')]);
     }
 
     /** @return array{name: string, slug: string, description: ?string} */
@@ -61,9 +61,9 @@ class BlogTaxonomyController extends Controller
             'slug' => ['required', 'string', 'max:140', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('blog_categories', 'slug')->ignore($category?->id)],
             'description' => ['nullable', 'string', 'max:500'],
         ], [
-            'slug.unique' => 'Slug danh mục đã tồn tại.',
-            'slug.required' => 'Tên danh mục cần có chữ hoặc số.',
-        ], ['name' => 'tên danh mục', 'description' => 'mô tả']);
+            'slug.unique' => __('Slug danh mục đã tồn tại.'),
+            'slug.required' => __('Tên danh mục cần có chữ hoặc số.'),
+        ], ['name' => __('tên danh mục'), 'description' => __('mô tả')]);
 
         $data['name'] = trim($data['name']);
 
@@ -98,7 +98,7 @@ class BlogTaxonomyController extends Controller
     {
         $tag->delete();
 
-        return response()->json(['message' => 'Đã xóa thẻ.']);
+        return response()->json(['message' => __('Đã xóa thẻ.')]);
     }
 
     /** @return array{name: string, slug: string} */
@@ -110,9 +110,9 @@ class BlogTaxonomyController extends Controller
             'name' => ['required', 'string', 'min:1', 'max:60'],
             'slug' => ['required', 'string', 'max:100', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('blog_tags', 'slug')->ignore($tag?->id)],
         ], [
-            'slug.unique' => 'Thẻ này đã tồn tại.',
-            'slug.required' => 'Tên thẻ cần có chữ hoặc số.',
-        ], ['name' => 'tên thẻ']);
+            'slug.unique' => __('Thẻ này đã tồn tại.'),
+            'slug.required' => __('Tên thẻ cần có chữ hoặc số.'),
+        ], ['name' => __('tên thẻ')]);
 
         $data['name'] = trim($data['name']);
 

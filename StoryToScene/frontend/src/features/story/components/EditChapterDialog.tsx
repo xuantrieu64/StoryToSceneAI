@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { X } from 'lucide-react'
 import { countWords } from '../lib/chapter-parser'
-import { chapterVolume, DEFAULT_VOLUME, relabelChapter, type StoryChapter } from '../lib/story-storage'
+import { chapterVolume, defaultVolume, relabelChapter, type StoryChapter } from '../lib/story-storage'
 
 type EditChapterDialogProps = {
   /** Chương đang sửa; null = đóng. */
@@ -53,7 +53,7 @@ function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditC
         id: chapter.id,
         index: parsedNumber,
         label: relabelChapter(chapter.label, parsedNumber),
-        volume: volume.trim() || DEFAULT_VOLUME,
+        volume: volume.trim() || defaultVolume(),
         title: title.trim(),
         content: content.trim(),
         wordCount: countWords(content),
@@ -96,7 +96,7 @@ function EditChapterForm({ chapter, otherChapters, onClose, onSave }: Omit<EditC
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-bold text-[#334155]">Tập</span>
-          <input className={inputClass} onChange={(event) => setVolume(event.target.value)} placeholder={DEFAULT_VOLUME} value={volume} />
+          <input className={inputClass} onChange={(event) => setVolume(event.target.value)} placeholder={defaultVolume()} value={volume} />
         </label>
         {numberError && (
           <p className="col-span-full -mt-2 mb-0 text-xs text-[#dc2626]" id="chapter-number-error" role="alert">

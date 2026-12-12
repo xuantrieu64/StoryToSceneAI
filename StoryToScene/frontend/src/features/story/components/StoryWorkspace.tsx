@@ -9,7 +9,7 @@ import { normalizeStoryText, type ParsedChapter } from '../lib/chapter-parser'
 import { ACCEPTED_STORY_FILES, readStoryFile, StoryFileError } from '../lib/read-story-file'
 import {
   CHAPTER_PAGE_SIZES,
-  DEFAULT_VOLUME,
+  defaultVolume,
   emptyStory,
   saveStory,
   type StoredStory,
@@ -197,7 +197,7 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
         source,
         chapters: chapters.map((chapter) => ({
           index: chapter.index,
-          volume: DEFAULT_VOLUME,
+          volume: defaultVolume(),
           title: chapter.title,
           content: chapter.content,
         })),

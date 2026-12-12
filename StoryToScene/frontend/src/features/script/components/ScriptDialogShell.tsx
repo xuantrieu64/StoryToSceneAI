@@ -1,6 +1,7 @@
 import type { FormEvent, ReactNode } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { X } from 'lucide-react'
+import { useT } from '@/i18n'
 
 type ScriptDialogShellProps = {
   open: boolean
@@ -19,6 +20,7 @@ const POPUP_WIDTH = { md: 'w-[min(calc(100vw-24px),600px)]', lg: 'w-[min(calc(10
 
 /** Khung hộp thoại dùng chung cho Kịch bản (cùng kiểu với "Chỉnh sửa chương" ở trang Truyện). */
 export function ScriptDialogShell({ open, title, description, submitLabel, submitDisabled = false, size = 'md', onClose, onSubmit, children }: ScriptDialogShellProps) {
+  const t = useT()
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!submitDisabled) onSubmit()
@@ -38,7 +40,7 @@ export function ScriptDialogShell({ open, title, description, submitLabel, submi
                 {description && <Dialog.Description className="mb-0 mt-0.5 text-xs leading-5 text-[#6b7280]">{description}</Dialog.Description>}
               </div>
               <Dialog.Close
-                aria-label="Đóng"
+                aria-label={t.common.close}
                 className="grid size-8 shrink-0 place-items-center rounded-lg text-[#9ca3af] hover:bg-gray-50 hover:text-[#4b5563] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
               >
                 <X aria-hidden="true" className="size-5" />
@@ -53,7 +55,7 @@ export function ScriptDialogShell({ open, title, description, submitLabel, submi
                 onClick={onClose}
                 type="button"
               >
-                Hủy
+                {t.common.cancel}
               </button>
               <button
                 className="min-h-10 rounded-lg bg-[#39b536] px-6 text-sm font-semibold text-white shadow-sm hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:opacity-50"

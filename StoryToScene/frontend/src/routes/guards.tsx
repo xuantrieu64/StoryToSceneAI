@@ -2,11 +2,13 @@ import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/auth/useAuth'
 import { paths } from './paths'
+import { useT } from '@/i18n'
 
 function AuthLoadingScreen() {
+  const t = useT()
   return (
     <div className="grid min-h-svh place-items-center text-sm text-slate-600">
-      Đang khôi phục phiên đăng nhập...
+      {t.auth.restoringSession}
     </div>
   )
 }

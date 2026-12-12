@@ -36,6 +36,7 @@ import { ShotDetailTable } from './ShotDetailTable'
 import { FramesWorkspace } from './FramesWorkspace'
 import { ShotTimeline } from './ShotTimeline'
 import { StoryboardGrid } from './StoryboardViews'
+import { intlLocale, useT } from '@/i18n'
 
 export type EpisodeStatus = 'none' | 'generating' | 'ready'
 
@@ -107,22 +108,24 @@ const isRouteTab = (tab: ResultTab): tab is RouteTab => tab === 'frames' || tab 
 type ResultTab = 'storyboard' | 'frames' | 'voice' | 'video' | 'plan'
 type BoardView = 'grid' | 'table' | 'timeline'
 
-const RESULT_TABS: { id: ResultTab; label: string; icon: typeof LayoutGrid }[] = [
-  { id: 'storyboard', label: 'Bảng phân cảnh', icon: Table2 },
-  { id: 'frames', label: 'Khung hình', icon: ImageIcon },
-  { id: 'voice', label: 'Lồng tiếng', icon: Mic },
-  { id: 'video', label: 'Video', icon: Film },
-  { id: 'plan', label: 'Kế hoạch đạo diễn', icon: ClipboardList },
+/** Nhãn: `t.storyboard.panel.tabs[id]` / `t.storyboard.panel.views[id]`. */
+const RESULT_TABS: { id: ResultTab; icon: typeof LayoutGrid }[] = [
+  { id: 'storyboard', icon: Table2 },
+  { id: 'frames', icon: ImageIcon },
+  { id: 'voice', icon: Mic },
+  { id: 'video', icon: Film },
+  { id: 'plan', icon: ClipboardList },
 ]
 
-const BOARD_VIEWS: { id: BoardView; label: string; icon: typeof LayoutGrid }[] = [
-  { id: 'grid', label: 'Storyboard', icon: LayoutGrid },
-  { id: 'table', label: 'Bảng chi tiết', icon: Table2 },
-  { id: 'timeline', label: 'Timeline', icon: GalleryHorizontal },
+const BOARD_VIEWS: { id: BoardView; icon: typeof LayoutGrid }[] = [
+  { id: 'grid', icon: LayoutGrid },
+  { id: 'table', icon: Table2 },
+  { id: 'timeline', icon: GalleryHorizontal },
 ]
 
 /** Cột phải: chọn tập · tổng quan · tab kết quả · chế độ xem Storyboard / Bảng chi tiết / Timeline. */
 export function StoryboardPanel(props: StoryboardPanelProps) {
+  const p = useT().storyboard.panel
   const { scripts, episode, status, storyboard, onEpisodeChange, onSaveShot, routeTab, frames, voice } = props
   /** Tab của mục 5 (không gồm Khung hình – tab đó gắn với route mục 6). */
   const [localTab, setLocalTab] = useState<Exclude<ResultTab, RouteTab>>('storyboard')
@@ -150,11 +153,11 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
   const editing = ready && editor ? findShot(storyboard, editor.shot) : null
 
   return (
-    <section aria-label="Bảng phân cảnh" className="flex min-h-0 min-w-0 flex-col">
+    <section aria-label={p.label} className="flex min-h-0 min-w-0 flex-col">
       <div className="shrink-0 border-b border-[#eceef1] px-6 pt-3 max-[760px]:px-4">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <label className="relative min-w-0">
-            <span className="sr-only">Chọn tập</span>
+            <span className="sr-only">{p.chooseEpisode}</span>
             <Clapperboard aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#6b7280]" />
             <select
               className="h-9 w-[280px] max-w-full cursor-pointer appearance-none truncate rounded-lg border border-[#e5e7eb] bg-white pl-9 pr-8 text-[13px] font-medium text-[#111827] outline-none transition-colors hover:border-[#d1d5db] focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15 disabled:cursor-not-allowed disabled:bg-[#f9fafb] disabled:text-[#9ca3af] max-[560px]:w-[200px]"
@@ -169,7 +172,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
                   </option>
                 ))
               ) : (
-                <option value="">Chưa có tập</option>
+                <option value="">{p.noEpisode}</option>
               )}
             </select>
             <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-[#6b7280]" />
@@ -180,16 +183,16 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
               <button
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e5e7eb] bg-white px-3.5 text-[13px] font-medium text-[#374151] transition-colors hover:bg-[#f9fafb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
                 onClick={() => openShot(selectedShot ?? allShots(storyboard)[0]?.number ?? 1)}
-                title={selectedShot ? `Sửa cú máy ${selectedShot}` : 'Sửa cú máy đầu tiên (chọn thẻ để sửa cú máy khác)'}
+                title={selectedShot ? p.editShot(selectedShot) : p.editFirstShot}
                 type="button"
               >
                 <PencilLine aria-hidden="true" className="size-4" />
-                Sửa tay
+                {p.manualEdit}
               </button>
               {routeTab === 'video' ? (
                 <>
                   <span className="hidden h-9 items-center rounded-lg bg-[#f3f4f6] px-3 text-xs font-medium text-[#4b5563] min-[1100px]:inline-flex">
-                    Tỉ lệ {defaultExportSettings(storyboard).aspect} · {defaultExportSettings(storyboard).resolution}
+                    {p.exportSpec(defaultExportSettings(storyboard).aspect, defaultExportSettings(storyboard).resolution)}
                   </span>
                   <button
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#39b536] px-3.5 text-[13px] font-medium text-white shadow-sm transition-colors hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22]"
@@ -197,7 +200,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
                     type="button"
                   >
                     <Film aria-hidden="true" className="size-4" />
-                    Xuất phim
+                    {p.exportFilm}
                   </button>
                 </>
               ) : (
@@ -207,7 +210,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
           ) : (
             episode && (
               <p className="m-0 flex items-center gap-2 text-xs text-[#6b7280]">
-                Trạng thái:
+                {p.status}
                 <StatusBadge status={status} />
               </p>
             )
@@ -217,8 +220,8 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
         {ready ? (
           <>
             <Overview onRegenerate={props.onGenerate} regenerateDisabled={props.remainingRuns === 0} storyboard={storyboard} />
-            <div aria-label="Kết quả phân cảnh" className="-mb-px mt-3 flex gap-6 overflow-x-auto max-[1100px]:gap-4" role="tablist">
-              {RESULT_TABS.map(({ id, label, icon: Icon }) => (
+            <div aria-label={p.resultTabs} className="-mb-px mt-3 flex gap-6 overflow-x-auto max-[1100px]:gap-4" role="tablist">
+              {RESULT_TABS.map(({ id, icon: Icon }) => (
                 <button
                   aria-selected={tab === id}
                   className={cn(
@@ -238,7 +241,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
                   type="button"
                 >
                   <Icon aria-hidden="true" className="size-4" />
-                  {label}
+                  {p.tabs[id]}
                 </button>
               ))}
             </div>
@@ -253,8 +256,8 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
           <>
             {tab === 'storyboard' && (
               <>
-                <div aria-label="Chế độ xem" className="mb-4 inline-flex rounded-lg bg-[#f3f4f6] p-1" role="group">
-                  {BOARD_VIEWS.map(({ id, label, icon: Icon }) => (
+                <div aria-label={p.viewMode} className="mb-4 inline-flex rounded-lg bg-[#f3f4f6] p-1" role="group">
+                  {BOARD_VIEWS.map(({ id, icon: Icon }) => (
                     <button
                       aria-pressed={view === id}
                       className={cn(
@@ -266,7 +269,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
                       type="button"
                     >
                       <Icon aria-hidden="true" className="size-4" />
-                      {label}
+                      {p.views[id]}
                     </button>
                   ))}
                 </div>
@@ -363,6 +366,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
 }
 
 function ExcelButton({ storyboard, episode, variant }: { storyboard: Storyboard; episode: Script; variant: 'primary' | 'secondary' }) {
+  const p = useT().storyboard.panel
   return (
     <button
       className={cn(
@@ -371,12 +375,12 @@ function ExcelButton({ storyboard, episode, variant }: { storyboard: Storyboard;
       )}
       onClick={() => {
         downloadStoryboardExcel(storyboard, scriptHeading(episode))
-        toast.success('Đã tải file Excel bảng phân cảnh')
+        toast.success(p.excelDownloaded)
       }}
       type="button"
     >
       <Download aria-hidden="true" className="size-4" />
-      Tải file Excel
+      {p.downloadExcel}
     </button>
   )
 }
@@ -391,28 +395,30 @@ function findShot(storyboard: Storyboard, shotNumber: number) {
 
 function formatUpdated(iso: string) {
   const date = new Date(iso)
-  const time = date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-  return date.toDateString() === new Date().toDateString() ? time : `${time} ${date.toLocaleDateString('vi-VN')}`
+  const time = date.toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })
+  return date.toDateString() === new Date().toDateString() ? time : `${time} ${date.toLocaleDateString(intlLocale())}`
 }
 
 function Overview({ storyboard, onRegenerate, regenerateDisabled }: { storyboard: Storyboard; onRegenerate: () => void; regenerateDisabled: boolean }) {
+  const tr = useT()
+  const p = tr.storyboard.panel
   const strong = 'font-semibold text-[#111827]'
   const dot = <span aria-hidden="true">·</span>
   return (
     <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[#6b7280]">
       <span>
-        <b className={strong}>{storyboard.scenes.length}</b> cảnh
+        <b className={strong}>{storyboard.scenes.length}</b> {p.scenesLabel}
       </span>
       {dot}
       <span>
-        <b className={strong}>{allShots(storyboard).length}</b> cú máy
+        <b className={strong}>{allShots(storyboard).length}</b> {p.shotsLabel}
       </span>
       {dot}
       <b className={strong}>{formatDuration(totalDuration(storyboard))}</b>
       {dot}
-      <span>Khung {storyboard.aspectRatio}</span>
+      <span>{tr.project.summary.frame(storyboard.aspectRatio)}</span>
       {dot}
-      <span>Cập nhật {formatUpdated(storyboard.updatedAt)}</span>
+      <span>{p.updated(formatUpdated(storyboard.updatedAt))}</span>
       <button
         className="ml-1 inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-[#6b7280] transition-colors hover:bg-[#f3f4f6] hover:text-[#111827] disabled:cursor-not-allowed disabled:opacity-50"
         disabled={regenerateDisabled}
@@ -420,7 +426,7 @@ function Overview({ storyboard, onRegenerate, regenerateDisabled }: { storyboard
         type="button"
       >
         <RotateCcw aria-hidden="true" className="size-3.5" />
-        Lập lại
+        {p.regenerate}
       </button>
     </div>
   )
@@ -428,13 +434,14 @@ function Overview({ storyboard, onRegenerate, regenerateDisabled }: { storyboard
 
 /** Nội dung khi tập chưa có bảng: chưa có tập / tập trống / đang lập / chưa lập. */
 function PanelState({ projectId, episode, status, hasContent, remainingRuns, onGenerate, routeTab }: StoryboardPanelProps) {
+  const p = useT().storyboard.panel
   if (!episode) {
     return (
       <EmptyState
-        action={<LinkButton to={projectPaths.scripts(projectId)}>Mở Kịch bản</LinkButton>}
-        description="Phân cảnh được lập từ từng tập kịch bản. Hãy tạo ít nhất một tập ở màn hình Kịch bản trước."
+        action={<LinkButton to={projectPaths.scripts(projectId)}>{p.openScripts}</LinkButton>}
+        description={p.noScriptsBody}
         icon={<FileText aria-hidden="true" className="size-6" />}
-        title="Dự án chưa có tập kịch bản"
+        title={p.noScriptsTitle}
       />
     )
   }
@@ -444,7 +451,7 @@ function PanelState({ projectId, episode, status, hasContent, remainingRuns, onG
       <div aria-live="polite" className="@container">
         <p className="m-0 mb-4 flex items-center gap-2 text-sm font-medium text-[#374151]">
           <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-[#39b536]" />
-          Trợ lý đạo diễn đang đọc kịch bản và chia cú máy…
+          {p.generatingBody}
         </p>
         <span className="mb-3 block h-4 w-56 animate-pulse rounded bg-[#f3f4f6]" />
         <div className="grid grid-cols-1 gap-3 @md:grid-cols-2 @min-[620px]:grid-cols-3">
@@ -464,10 +471,10 @@ function PanelState({ projectId, episode, status, hasContent, remainingRuns, onG
   if (!hasContent) {
     return (
       <EmptyState
-        action={<LinkButton to={projectPaths.scriptEditor(projectId, episode.id)}>Mở biên tập kịch bản</LinkButton>}
-        description="Tập này chưa có cảnh, hành động hay lời thoại nào. Hãy viết kịch bản cho tập trước rồi quay lại lập phân cảnh."
+        action={<LinkButton to={projectPaths.scriptEditor(projectId, episode.id)}>{p.openEditor}</LinkButton>}
+        description={p.emptyEpisodeBody}
         icon={<FileText aria-hidden="true" className="size-6" />}
-        title={`${scriptHeading(episode)} chưa có nội dung`}
+        title={p.emptyEpisodeTitle(scriptHeading(episode))}
       />
     )
   }
@@ -482,16 +489,15 @@ function PanelState({ projectId, episode, status, hasContent, remainingRuns, onG
           type="button"
         >
           <Clapperboard aria-hidden="true" className="size-4" />
-          Lập bảng phân cảnh
+          {p.generate}
         </button>
       }
       description={
         <>
-          {routeTab === 'frames' && 'Khung hình được tạo cho từng cú máy của bảng phân cảnh (bước 5), nên cần lập bảng trước. '}
-          {routeTab === 'video' && 'Video được dựng từ các cú máy của bảng phân cảnh (bước 5), nên cần lập bảng trước. '}
-          {routeTab === 'voice' && 'Lồng tiếng đọc lời thoại và lời dẫn của từng cú máy trong bảng phân cảnh (bước 5), nên cần lập bảng trước. '}
-          Trợ lý đạo diễn đọc kịch bản tập này, chia cảnh rồi viết từng cú máy: cỡ cảnh, chuyển động máy, thoại, âm thanh. Dùng 1 lượt AI, hôm nay
-          còn{' '}
+          {routeTab === 'frames' && p.framesNeedBoard}
+          {routeTab === 'video' && p.videoNeedsBoard}
+          {routeTab === 'voice' && p.voiceNeedsBoard}
+          {p.generateHintLead} {p.generateHintRemaining}{' '}
           <span className={cn('font-semibold', remainingRuns === 0 ? 'text-[#dc2626]' : 'text-[#111827]')}>
             {remainingRuns}/{STORYBOARD_DAILY_LIMIT}
           </span>
@@ -499,16 +505,17 @@ function PanelState({ projectId, episode, status, hasContent, remainingRuns, onG
         </>
       }
       icon={<Clapperboard aria-hidden="true" className="size-6" />}
-      title={`${scriptHeading(episode)} chưa có bảng phân cảnh`}
+      title={p.noBoardTitle(scriptHeading(episode))}
     />
   )
 }
 
 function StatusBadge({ status }: { status: EpisodeStatus }) {
+  const badges = useT().storyboard.panel.statusBadges
   const config = {
-    none: { label: 'Chưa tạo phân cảnh', className: 'border-[#fde68a] bg-[#fffbeb] text-[#b45309]' },
-    generating: { label: 'Đang lập…', className: 'border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8]' },
-    ready: { label: 'Đã có phân cảnh', className: 'border-[#b9e3b6] bg-[#ecf8eb] text-[#198c22]' },
+    none: { label: badges.none, className: 'border-[#fde68a] bg-[#fffbeb] text-[#b45309]' },
+    generating: { label: badges.generating, className: 'border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8]' },
+    ready: { label: badges.ready, className: 'border-[#b9e3b6] bg-[#ecf8eb] text-[#198c22]' },
   }[status]
   return <span className={cn('inline-flex h-6 items-center rounded-md border px-2 text-xs font-medium', config.className)}>{config.label}</span>
 }

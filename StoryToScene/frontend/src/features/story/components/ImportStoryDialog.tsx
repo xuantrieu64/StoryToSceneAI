@@ -4,7 +4,7 @@ import { ChevronRight, CloudUpload, TriangleAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { parseChapters, type ParsedChapter } from '../lib/chapter-parser'
 import { ACCEPTED_STORY_FILES, readStoryFile, StoryFileError } from '../lib/read-story-file'
-import { DEFAULT_VOLUME } from '../lib/story-storage'
+import { defaultVolume } from '../lib/story-storage'
 
 type ImportStoryDialogProps = {
   open: boolean
@@ -374,7 +374,7 @@ function ChapterSelectTable({ chapters, existingChapterCount, selectedIndexes, s
                     <td className="px-3 py-3.5 align-top font-medium text-[#111827]" title={chapter.label}>
                       {chapter.index}
                     </td>
-                    <td className="px-3 py-3.5 align-top font-medium text-[#111827]">{DEFAULT_VOLUME}</td>
+                    <td className="px-3 py-3.5 align-top font-medium text-[#111827]">{defaultVolume()}</td>
                     <td className="px-3 py-3.5 align-top font-medium text-[#111827]">
                       <span className="line-clamp-2 break-words">{name}</span>
                     </td>

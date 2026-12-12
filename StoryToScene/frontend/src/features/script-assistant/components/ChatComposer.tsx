@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Send } from 'lucide-react'
+import { useT } from '@/i18n'
 
 type ChatComposerProps = {
   onSend: (text: string) => void
@@ -18,10 +19,13 @@ export function ChatComposer({
   onSend,
   tools,
   inputId = 'script-assistant-input',
-  label = 'Nhắn cho trợ lý kịch bản',
-  placeholder = 'Nhập yêu cầu cho trợ lý…',
+  label: labelProp,
+  placeholder: placeholderProp,
   disabled = false,
 }: ChatComposerProps) {
+  const a = useT().scriptAssistant
+  const label = labelProp ?? a.composerLabel
+  const placeholder = placeholderProp ?? a.composerPlaceholder
   const [value, setValue] = useState('')
   const canSend = !disabled && value.trim().length > 0
 
@@ -58,7 +62,7 @@ export function ChatComposer({
       <div className="mt-2 flex items-center justify-between">
         <div>{tools}</div>
         <button
-          aria-label="Gửi"
+          aria-label={a.send}
           className="grid size-9 place-items-center rounded-full bg-[#39b536] text-white shadow-sm transition-colors hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:bg-[#a7dca5]"
           disabled={!canSend}
           type="submit"

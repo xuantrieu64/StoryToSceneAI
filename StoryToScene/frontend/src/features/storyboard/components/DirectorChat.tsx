@@ -3,7 +3,8 @@ import { Clapperboard } from 'lucide-react'
 import { ChatComposer } from '@/features/script-assistant/components/ChatComposer'
 import { UserMessage } from '@/features/script-assistant/components/UserMessage'
 import { cn } from '@/lib/utils'
-import type { DirectorMessage } from '../lib/director-session'
+import { DIRECTOR_GREETING, type DirectorMessage } from '../lib/director-session'
+import { useT } from '@/i18n'
 
 type DirectorChatProps = {
   messages: DirectorMessage[]
@@ -14,6 +15,8 @@ type DirectorChatProps = {
 
 /** Cột giữa: header Trợ lý đạo diễn + trạng thái, hội thoại, ô nhập. */
 export function DirectorChat({ messages, processingLabel, onSend }: DirectorChatProps) {
+  const sb = useT().storyboard
+  const c = sb.chat
   const listRef = useRef<HTMLDivElement>(null)
   const busy = processingLabel !== null
 
@@ -22,15 +25,15 @@ export function DirectorChat({ messages, processingLabel, onSend }: DirectorChat
   }, [messages.length, busy])
 
   return (
-    <section aria-label="Trò chuyện với Trợ lý đạo diễn" className="flex min-h-0 min-w-0 flex-col">
+    <section aria-label={c.label} className="flex min-h-0 min-w-0 flex-col">
       <header className="flex h-[60px] shrink-0 items-center gap-2.5 border-b border-[#eceef1] px-5 max-[760px]:px-4">
         <span className="grid size-8 place-items-center rounded-lg bg-[#ecf8eb] text-[#39b536]">
           <Clapperboard aria-hidden="true" className="size-4" strokeWidth={2} />
         </span>
-        <h2 className="m-0 text-[15px] font-semibold leading-6 text-[#111827]">Trợ lý đạo diễn</h2>
+        <h2 className="m-0 text-[15px] font-semibold leading-6 text-[#111827]">{c.title}</h2>
         <span className="ml-1 inline-flex items-center gap-1.5 text-xs text-[#6b7280]" role="status">
           <span className={cn('size-2 rounded-full', busy ? 'animate-pulse bg-[#f59e0b]' : 'bg-[#22c55e]')} />
-          {busy ? 'Đang xử lý' : 'Sẵn sàng'}
+          {busy ? c.busy : c.ready}
         </span>
       </header>
 
@@ -46,7 +49,7 @@ export function DirectorChat({ messages, processingLabel, onSend }: DirectorChat
               )}
               key={message.id}
             >
-              {message.text}
+              {message.text === DIRECTOR_GREETING ? sb.greeting : message.text}
             </div>
           ),
         )}
@@ -66,9 +69,9 @@ export function DirectorChat({ messages, processingLabel, onSend }: DirectorChat
         <ChatComposer
           disabled={busy}
           inputId="director-assistant-input"
-          label="Nhắn cho Trợ lý đạo diễn"
+          label={c.composerLabel}
           onSend={onSend}
-          placeholder="Nhắn trợ lý, ví dụ: cú máy 5 đổi sang toàn cảnh…"
+          placeholder={c.composerPlaceholder}
         />
       </div>
     </section>

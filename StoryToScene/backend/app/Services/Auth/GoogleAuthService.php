@@ -164,7 +164,7 @@ class GoogleAuthService
     {
         return new AuthException(
             AuthErrorCode::INVALID_CREDENTIALS,
-            'Thông tin đăng nhập Google không hợp lệ.',
+            __('Thông tin đăng nhập Google không hợp lệ.'),
             401,
         );
     }
@@ -173,7 +173,7 @@ class GoogleAuthService
     {
         return new AuthException(
             AuthErrorCode::ACCOUNT_DELETED,
-            'Tài khoản đã bị xóa. Vui lòng liên hệ bộ phận hỗ trợ để được xem xét khôi phục.',
+            __('Tài khoản đã bị xóa. Vui lòng liên hệ bộ phận hỗ trợ để được xem xét khôi phục.'),
             403,
         );
     }

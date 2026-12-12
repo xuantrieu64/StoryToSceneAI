@@ -2,8 +2,9 @@ import { useRef, useState, type ReactNode } from 'react'
 import { ImagePlus, RotateCcw } from 'lucide-react'
 import { ScriptDialogShell, scriptInputClass, scriptLabelClass } from '@/features/script/components/ScriptDialogShell'
 import { readShotImage, SHOT_IMAGE_ACCEPT, ShotImageError } from '../lib/shot-image'
-import { CAMERA_MOVES, SHOT_SIZES, type CameraMove, type Shot, type ShotPatch, type ShotSize } from '../lib/storyboard-storage'
+import { CAMERA_MOVES, cameraMoveLabel, SHOT_SIZES, shotSizeLabel, type CameraMove, type Shot, type ShotPatch, type ShotSize } from '../lib/storyboard-storage'
 import { ShotFrame } from './ShotFrame'
+import { useT } from '@/i18n'
 
 type ShotEditorDialogProps = {
   open: boolean
@@ -20,6 +21,9 @@ const textareaClass = `${scriptInputClass} h-auto min-h-[76px] resize-y py-2 lea
 
 /** Xem & sửa chi tiết một cú máy: ảnh minh họa, cỡ cảnh, chuyển động, thời lượng, mô tả, nhân vật, thoại, lời dẫn, âm thanh. */
 export function ShotEditorDialog({ open, shot, sceneTitle, heading, onClose, onSave }: ShotEditorDialogProps) {
+  const tr = useT()
+  const sb = tr.storyboard
+  const ed = sb.editor
   // Trang cha đặt `key` theo cú máy + lần mở nên state luôn bắt đầu từ dữ liệu mới nhất
   const [draft, setDraft] = useState(() => toDraft(shot))
   const [imageError, setImageError] = useState<string | null>(null)
@@ -40,7 +44,7 @@ export function ShotEditorDialog({ open, shot, sceneTitle, heading, onClose, onS
     try {
       set('image', await readShotImage(file))
     } catch (error) {
-      setImageError(error instanceof ShotImageError ? error.message : 'Không đọc được ảnh này.')
+      setImageError(error instanceof ShotImageError ? error.message : ed.imageReadFailed)
     } finally {
       setReadingImage(false)
       if (fileRef.current) fileRef.current.value = ''
@@ -72,8 +76,8 @@ export function ShotEditorDialog({ open, shot, sceneTitle, heading, onClose, onS
       open={open}
       size="lg"
       submitDisabled={!valid}
-      submitLabel="Lưu cú máy"
-      title={`Cú máy ${shot.number}`}
+      submitLabel={ed.saveShot}
+      title={sb.shot(shot.number)}
     >
       <div className="grid grid-cols-[minmax(0,240px)_1fr] gap-5 max-[640px]:grid-cols-1">
         {/* Ảnh minh họa */}
@@ -88,7 +92,7 @@ export function ShotEditorDialog({ open, shot, sceneTitle, heading, onClose, onS
               type="button"
             >
               <ImagePlus aria-hidden="true" className="size-3.5" />
-              {readingImage ? 'Đang xử lý ảnh…' : draft.image ? 'Đổi ảnh' : 'Tải ảnh lên'}
+              {readingImage ? ed.processingImage : draft.image ? ed.changeImage : ed.uploadImage}
             </button>
             {draft.image && (
               <button
@@ -97,47 +101,51 @@ export function ShotEditorDialog({ open, shot, sceneTitle, heading, onClose, onS
                 type="button"
               >
                 <RotateCcw aria-hidden="true" className="size-3.5" />
-                Bỏ ảnh tải lên
+                {ed.removeImage}
               </button>
             )}
           </div>
           <p className={`mb-0 mt-1.5 text-[11px] leading-4 ${imageError ? 'text-[#dc2626]' : 'text-[#9ca3af]'}`} role={imageError ? 'alert' : undefined}>
-            {imageError ?? 'PNG, JPG, WEBP · tối đa 10 MB. Ảnh được thu nhỏ để lưu trên trình duyệt.'}
+            {imageError ?? ed.imageHint}
           </p>
         </div>
 
         {/* Thông số máy quay */}
         <div className="grid grid-cols-2 content-start gap-3.5 max-[420px]:grid-cols-1">
-          <Field label="Cỡ cảnh">
+          <Field label={ed.size}>
             <select className={scriptInputClass} onChange={(event) => set('size', event.target.value as ShotSize)} value={draft.size}>
               {SHOT_SIZES.map((size) => (
-                <option key={size}>{size}</option>
+                <option key={size} value={size}>
+                  {shotSizeLabel(size)}
+                </option>
               ))}
             </select>
           </Field>
-          <Field label="Chuyển động máy">
+          <Field label={ed.movement}>
             <select className={scriptInputClass} onChange={(event) => set('movement', event.target.value as CameraMove)} value={draft.movement}>
               {CAMERA_MOVES.map((move) => (
-                <option key={move}>{move}</option>
+                <option key={move} value={move}>
+                  {cameraMoveLabel(move)}
+                </option>
               ))}
             </select>
           </Field>
-          <Field error={durationValid ? undefined : `Từ 1 đến ${MAX_DURATION} giây (số nguyên).`} label="Thời lượng (giây)">
+          <Field error={durationValid ? undefined : ed.durationError(MAX_DURATION)} label={ed.duration}>
             <input className={scriptInputClass} inputMode="numeric" max={MAX_DURATION} min={1} onChange={(event) => set('duration', event.target.value)} type="number" value={draft.duration} />
           </Field>
-          <Field label="Chuyển cảnh sau cú máy">
-            <input className={scriptInputClass} onChange={(event) => set('transition', event.target.value)} placeholder="vd. Cắt sang" value={draft.transition} />
+          <Field label={ed.transition}>
+            <input className={scriptInputClass} onChange={(event) => set('transition', event.target.value)} placeholder={ed.transitionPlaceholder} value={draft.transition} />
           </Field>
           <div className="col-span-full">
-            <Field label="Nhân vật trong khung">
-              <input className={scriptInputClass} onChange={(event) => set('characters', event.target.value)} placeholder="Cách nhau bằng dấu phẩy, vd. Linh, Bà Hạnh" value={draft.characters} />
+            <Field label={ed.characters}>
+              <input className={scriptInputClass} onChange={(event) => set('characters', event.target.value)} placeholder={ed.charactersPlaceholder} value={draft.characters} />
             </Field>
           </div>
         </div>
       </div>
 
       <div className="mt-5 space-y-3.5">
-        <Field error={draft.description.trim() ? undefined : 'Cần mô tả hình ảnh của cú máy.'} label="Mô tả hành động, bối cảnh, hình ảnh">
+        <Field error={draft.description.trim() ? undefined : ed.descriptionError} label={ed.description}>
           <textarea className={textareaClass} onChange={(event) => set('description', event.target.value)} value={draft.description} />
         </Field>
         <Field label="Mô tả chuyển động Video (tiếng Anh · dùng cho Bước 8 I2V)">
@@ -149,18 +157,18 @@ export function ShotEditorDialog({ open, shot, sceneTitle, heading, onClose, onS
           />
         </Field>
         <div className="grid grid-cols-[180px_1fr] gap-3.5 max-[560px]:grid-cols-1">
-          <Field label="Người nói">
-            <input className={scriptInputClass} onChange={(event) => set('character', event.target.value)} placeholder="vd. Linh" value={draft.character} />
+          <Field label={ed.speaker}>
+            <input className={scriptInputClass} onChange={(event) => set('character', event.target.value)} placeholder={tr.characters.form.fields.character.namePlaceholder} value={draft.character} />
           </Field>
-          <Field label="Lời thoại">
-            <input className={scriptInputClass} onChange={(event) => set('dialogue', event.target.value)} placeholder="Để trống nếu cú máy không có thoại" value={draft.dialogue} />
+          <Field label={ed.line}>
+            <input className={scriptInputClass} onChange={(event) => set('dialogue', event.target.value)} placeholder={ed.linePlaceholder} value={draft.dialogue} />
           </Field>
         </div>
-        <Field label="Lời dẫn">
-          <textarea className={textareaClass} onChange={(event) => set('narration', event.target.value)} placeholder="Lời thuyết minh đọc trên cú máy (nếu có)" value={draft.narration} />
+        <Field label={ed.narration}>
+          <textarea className={textareaClass} onChange={(event) => set('narration', event.target.value)} placeholder={ed.narrationPlaceholder} value={draft.narration} />
         </Field>
-        <Field label="Âm thanh">
-          <input className={scriptInputClass} onChange={(event) => set('sound', event.target.value)} placeholder="vd. Tiếng mưa rơi, chuông cửa" value={draft.sound} />
+        <Field label={ed.sound}>
+          <input className={scriptInputClass} onChange={(event) => set('sound', event.target.value)} placeholder={ed.soundPlaceholder} value={draft.sound} />
         </Field>
       </div>
     </ScriptDialogShell>

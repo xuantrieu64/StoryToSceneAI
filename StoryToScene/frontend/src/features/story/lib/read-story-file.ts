@@ -1,3 +1,4 @@
+import { getT } from '@/i18n'
 /**
  * Đọc nội dung tệp truyện ngay trên trình duyệt (không tải lên server).
  *  - .txt  : đọc UTF-8.
@@ -12,10 +13,10 @@ export class StoryFileError extends Error {}
 
 export async function readStoryFile(file: File): Promise<string> {
   const name = file.name.toLowerCase()
-  if (file.size > MAX_STORY_FILE_BYTES) throw new StoryFileError('Tệp lớn hơn 10 MB. Vui lòng chia nhỏ hoặc dán từng phần nội dung.')
+  if (file.size > MAX_STORY_FILE_BYTES) throw new StoryFileError(getT().story.file.tooLarge)
   if (name.endsWith('.txt')) return file.text()
   if (name.endsWith('.docx')) return readDocx(await file.arrayBuffer())
-  throw new StoryFileError('Chỉ hỗ trợ tệp .txt hoặc .docx.')
+  throw new StoryFileError(getT().story.file.unsupported)
 }
 
 /* ------------------------------- .docx (zip) ------------------------------- */
@@ -23,7 +24,7 @@ export async function readStoryFile(file: File): Promise<string> {
 async function readDocx(buffer: ArrayBuffer): Promise<string> {
   const xml = await extractZipEntry(buffer, 'word/document.xml')
   const doc = new DOMParser().parseFromString(xml, 'application/xml')
-  if (doc.getElementsByTagName('parsererror').length) throw new StoryFileError('Không đọc được nội dung tệp .docx.')
+  if (doc.getElementsByTagName('parsererror').length) throw new StoryFileError(getT().story.file.docxUnreadable)
 
   const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
   const paragraphs = [...doc.getElementsByTagNameNS(W, 'p')].map((paragraph) => {
@@ -42,7 +43,7 @@ async function readDocx(buffer: ArrayBuffer): Promise<string> {
 async function extractZipEntry(buffer: ArrayBuffer, entryName: string): Promise<string> {
   const view = new DataView(buffer)
   const bytes = new Uint8Array(buffer)
-  const invalid = () => new StoryFileError('Tệp .docx không hợp lệ hoặc đã bị hỏng.')
+  const invalid = () => new StoryFileError(getT().story.file.docxInvalid)
 
   // Tìm "End of central directory" (chữ ký 0x06054b50) từ cuối tệp
   let eocd = -1
@@ -79,5 +80,5 @@ async function extractZipEntry(buffer: ArrayBuffer, entryName: string): Promise<
     }
     offset += 46 + nameLength + extraLength + commentLength
   }
-  throw new StoryFileError('Không tìm thấy nội dung văn bản trong tệp .docx.')
+  throw new StoryFileError(getT().story.file.docxNoText)
 }

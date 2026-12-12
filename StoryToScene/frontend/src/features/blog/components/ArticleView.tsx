@@ -8,9 +8,11 @@ import { BlogCard } from './BlogCard'
 import { Breadcrumbs } from './Breadcrumbs'
 import { ShareButtons } from './ShareButtons'
 import { TableOfContents } from './TableOfContents'
+import { useT } from '@/i18n'
 
 /** Thân trang bài viết (dùng cho trang công khai và chế độ xem trước trong quản trị). */
 export function Article({ post, preview = false }: { post: BlogPostDetail; preview?: boolean }) {
+  const b = useT().blog
   const modified = post.updated_at && post.published_at && new Date(post.updated_at).getTime() - new Date(post.published_at).getTime() > 86_400_000
   const shareUrl = post.seo?.canonical || (typeof window !== 'undefined' ? window.location.href : '')
 
@@ -21,8 +23,8 @@ export function Article({ post, preview = false }: { post: BlogPostDetail; previ
           <div className="mx-auto max-w-5xl">
             <Breadcrumbs
               items={[
-                { name: 'Trang chủ', to: '/' },
-                { name: 'Blog', to: '/blog' },
+                { name: b.home, to: '/' },
+                { name: b.blog, to: '/blog' },
                 ...(post.category ? [{ name: post.category.name, to: blogListPath({ category: post.category.slug }) }] : []),
                 { name: post.title },
               ]}
@@ -55,11 +57,11 @@ export function Article({ post, preview = false }: { post: BlogPostDetail; previ
                 </span>
                 <span className="flex items-center gap-1.5">
                   <Clock3 aria-hidden="true" className="size-4 text-slate-400" />
-                  {post.reading_minutes} phút đọc
+                  {b.readingMinutes(post.reading_minutes)}
                 </span>
                 {modified && (
                   <span className="text-xs text-slate-400">
-                    Cập nhật <time dateTime={post.updated_at}>{formatBlogDate(post.updated_at)}</time>
+                    {b.updated} <time dateTime={post.updated_at}>{formatBlogDate(post.updated_at)}</time>
                   </span>
                 )}
               </div>
@@ -88,7 +90,7 @@ export function Article({ post, preview = false }: { post: BlogPostDetail; previ
                 <ArticleContent html={post.content_html} className="max-w-[720px]" />
 
                 {post.tags.length > 0 && (
-                  <ul aria-label="Thẻ" className="mt-10 flex max-w-[720px] flex-wrap gap-2">
+                  <ul aria-label={b.tags} className="mt-10 flex max-w-[720px] flex-wrap gap-2">
                     {post.tags.map((tag) => (
                       <li key={tag.id}>
                         <Link to={blogListPath({ tag: tag.slug })} className="inline-flex rounded-full bg-slate-100 px-3 py-1.5 text-[13px] leading-4 font-medium text-slate-600 hover:bg-jade-50 hover:text-jade-700">
@@ -99,9 +101,9 @@ export function Article({ post, preview = false }: { post: BlogPostDetail; previ
                   </ul>
                 )}
 
-                <div className="mt-8 flex max-w-[720px] flex-col-reverse gap-5 border-t border-slate-100 pt-6 sm:flex-row sm:items-center sm:justify-between">
+                <div className="mt-10 flex max-w-[720px] flex-col-reverse items-start gap-5 border-t border-slate-100 pt-8 pb-2 sm:mt-12 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-8 sm:gap-y-4 sm:pt-10">
                   <Link to="/blog" className="inline-flex w-fit items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-jade-700 ring-1 ring-jade-200 transition-colors hover:bg-jade-50">
-                    <ArrowLeft aria-hidden="true" className="size-4" /> Danh sách bài viết
+                    <ArrowLeft aria-hidden="true" className="size-4" /> {b.backToList}
                   </Link>
                   {!preview && <ShareButtons url={shareUrl} title={post.title} />}
                 </div>
@@ -110,7 +112,6 @@ export function Article({ post, preview = false }: { post: BlogPostDetail; previ
               <aside className="hidden lg:block">
                 <div className="sticky top-24 flex flex-col gap-8">
                   <TableOfContents items={post.toc} variant="sidebar" />
-                  {!preview && <ShareButtons url={shareUrl} title={post.title} className="border-t border-slate-100 pt-6" />}
                 </div>
               </aside>
             </div>
@@ -123,10 +124,10 @@ export function Article({ post, preview = false }: { post: BlogPostDetail; previ
           <Container>
             <div className="flex flex-wrap items-end justify-between gap-4">
               <h2 id="related-title" className="text-2xl leading-8 font-bold tracking-[-0.02em] text-slate-900 sm:text-[28px] sm:leading-9">
-                Bài viết liên quan
+                {b.related}
               </h2>
               <Link to="/blog" className="text-sm font-semibold text-jade-700 hover:underline">
-                Xem tất cả
+                {b.seeAll}
               </Link>
             </div>
             <ul className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3 lg:gap-8">

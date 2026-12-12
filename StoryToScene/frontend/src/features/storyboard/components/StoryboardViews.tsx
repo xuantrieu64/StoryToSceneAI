@@ -1,6 +1,7 @@
 import { Users } from 'lucide-react'
 import { sceneCharacters, sceneTitle, type Storyboard } from '../lib/storyboard-storage'
 import { ShotCard } from './ShotCard'
+import { useT } from '@/i18n'
 
 export type StoryboardViewProps = {
   storyboard: Storyboard
@@ -11,6 +12,7 @@ export type StoryboardViewProps = {
 
 /** Chế độ Storyboard: nhóm theo cảnh, mỗi cú máy một thẻ có hình (lưới 1 → 2 → 3 cột theo bề rộng cột kết quả). */
 export function StoryboardGrid({ storyboard, selectedShot, highlightedShot, onOpenShot }: StoryboardViewProps) {
+  const sb = useT().storyboard
   return (
     <div className="@container space-y-7">
       {storyboard.scenes.map((scene) => {
@@ -22,10 +24,10 @@ export function StoryboardGrid({ storyboard, selectedShot, highlightedShot, onOp
               {characters.length > 0 && (
                 <span className="inline-flex items-center gap-1 text-xs font-normal text-[#6b7280]">
                   <Users aria-hidden="true" className="size-3.5" />
-                  Nhân vật: {characters.join(', ')}
+                  {sb.charactersList(characters.join(', '))}
                 </span>
               )}
-              <span className="ml-auto text-xs font-normal text-[#9ca3af]">{scene.shots.length} cú máy</span>
+              <span className="ml-auto text-xs font-normal text-[#9ca3af]">{sb.shots(scene.shots.length)}</span>
             </h3>
             <ol className="m-0 grid list-none grid-cols-1 gap-3 p-0 @md:grid-cols-2 @min-[620px]:grid-cols-3">
               {scene.shots.map((shot) => (
