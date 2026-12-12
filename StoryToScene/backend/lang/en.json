@@ -106,5 +106,13 @@
     "Mã có hiệu lực đến :time.": "This code is valid until :time.",
     "Nếu bạn không thực hiện, hãy bỏ qua và đổi mật khẩu.": "If this wasn't you, ignore this email and change your password.",
     "Thông báo bảo mật": "Security notice",
-    "Nếu bạn không thực hiện thao tác này, hãy đổi mật khẩu và liên hệ bộ phận hỗ trợ.": "If you didn't do this, change your password and contact support."
+    "Nếu bạn không thực hiện thao tác này, hãy đổi mật khẩu và liên hệ bộ phận hỗ trợ.": "If you didn't do this, change your password and contact support.",
+    "Xác minh tài khoản StoryToScene": "Verify your StoryToScene account",
+    "Xin chào!": "Hello!",
+    "Bạn đang thực hiện thao tác": "You are performing the action",
+    "trên hệ thống StoryToScene.": "on StoryToScene.",
+    "Mã xác minh OTP của bạn:": "Your OTP verification code:",
+    "Thời hạn:": "Expires:",
+    "Không chia sẻ mã OTP này với bất kỳ ai, kể cả nhân viên hỗ trợ.": "Do not share this OTP with anyone, including support staff.",
+    "Nếu bạn không thực hiện thao tác này, vui lòng bỏ qua email.": "If you didn't request this, please ignore this email."
 }

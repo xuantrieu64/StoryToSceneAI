@@ -20,7 +20,7 @@ return new class extends Migration
             $table->dateTime('expires_at', 6);
             $table->dateTime('last_sent_at', 6);
             $table->dateTime('consumed_at', 6)->nullable();
-            $table->dateTime('created_at', 6)->useCurrent();
+            $table->dateTime('created_at')->useCurrent();
 
             $table->foreign('user_id')->references('id')->on('users');
         });

@@ -14,11 +14,9 @@ return new class extends Migration
             $table->string('name', 100);
             $table->decimal('price_vnd', 12, 2);
             $table->bigInteger('credit_amount');
-            $table->integer('validity_days')->nullable();
             $table->boolean('is_featured')->default(false);
             $table->boolean('is_active')->default(true);
-            $table->dateTime('created_at', 6)->useCurrent();
-
+            $table->timestamps();
         });
     }
 

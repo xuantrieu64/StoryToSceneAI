@@ -13,8 +13,7 @@ return new class extends Migration
             $table->unsignedBigInteger('user_id')->unique();
             $table->bigInteger('usable_credits')->default(0);
             $table->bigInteger('held_credits')->default(0);
-            $table->dateTime('created_at', 6)->useCurrent();
-            $table->dateTime('updated_at', 6)->useCurrent();
+            $table->timestamps();
 
             $table->foreign('user_id')->references('id')->on('users');
         });

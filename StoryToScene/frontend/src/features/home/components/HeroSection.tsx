@@ -1,13 +1,11 @@
 import { ArrowRight, Check, ExternalLink } from 'lucide-react'
 import { anchor, sectionIds, siteLinks } from '@/config/site-links'
-import { useT } from '@/i18n'
 import { StudioTerminal } from './StudioTerminal'
 import { ActionLink } from './shared/ActionLink'
 import { homeButton } from './shared/button-styles'
 import { Container } from './shared/Container'
 
 export function HeroSection() {
-  const h = useT().home.hero
   return (
     <section
       id={sectionIds.top}
@@ -18,38 +16,36 @@ export function HeroSection() {
         <div className="flex flex-col items-start">
           <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-jade-200 bg-jade-50 px-3.5 py-1.5 text-[11px] leading-4 font-semibold tracking-[0.04em] text-jade-700 uppercase">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-jade-500" />
-            {h.badge}
+            12 thể loại • 18 phong cách hình ảnh Auteur
           </p>
 
           <h1
             id="hero-title"
             className="text-[clamp(2rem,10vw,2.5rem)] leading-[1.12] font-bold tracking-[-0.03em] text-slate-900 sm:text-5xl lg:text-[52px]"
           >
-            {h.titleLead} <span className="block text-jade-500">{h.titleAccent}</span>
+            Biến truyện thành <span className="block text-jade-500">kịch bản phim ngắn</span>
           </h1>
 
           <p className="mt-6 max-w-[540px] text-base leading-7 text-slate-600 sm:text-[17px]">
-            {h.description}
+            Dán một chương truyện, AI tự động phân tích bối cảnh, bóc tách chuỗi sự kiện then chốt và tạo ra kịch bản
+            phân cảnh chuẩn Hollywood cho đạo diễn, biên kịch và đoàn làm phim độc lập.
           </p>
 
           <div className="mt-8 flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
             <ActionLink href={siteLinks.register} className={homeButton({ size: 'lg', className: 'sm:px-8' })}>
-              {h.primaryCta}
+              Đăng ký dùng thử miễn phí
               <ArrowRight aria-hidden="true" />
             </ActionLink>
             <a href={anchor(sectionIds.pipeline)} className={homeButton({ variant: 'outline', size: 'lg' })}>
-              {h.secondaryCta}
+              Xem kịch bản mẫu
               <ExternalLink aria-hidden="true" className="text-slate-400" />
             </a>
           </div>
 
           <ul className="mt-8 grid w-full max-w-[540px] grid-cols-1 gap-3 border-t border-slate-200/70 pt-6 sm:grid-cols-3">
-            {h.trust.map((item) => (
-              <li key={item} className="flex items-start gap-2 text-xs leading-4 text-slate-500">
-                <Check aria-hidden="true" className="mt-px size-3.5 shrink-0 text-jade-500" strokeWidth={2.5} />
-                {item}
-              </li>
-            ))}
+            <li className="flex items-start gap-2 text-xs leading-4 text-slate-500"><Check aria-hidden="true" className="mt-px size-3.5 shrink-0 text-jade-500" strokeWidth={2.5} />Không cần thẻ tín dụng</li>
+            <li className="flex items-start gap-2 text-xs leading-4 text-slate-500"><Check aria-hidden="true" className="mt-px size-3.5 shrink-0 text-jade-500" strokeWidth={2.5} />Miễn phí 3 chương đầu</li>
+            <li className="flex items-start gap-2 text-xs leading-4 text-slate-500"><Check aria-hidden="true" className="mt-px size-3.5 shrink-0 text-jade-500" strokeWidth={2.5} />Chuẩn Final Draft (.FDX)</li>
           </ul>
         </div>
 

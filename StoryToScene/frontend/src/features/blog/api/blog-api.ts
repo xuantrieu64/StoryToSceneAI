@@ -1,5 +1,5 @@
 import { AxiosError } from 'axios'
-import { rootApi as api } from '@/lib/api'
+import { api } from '@/lib/api'
 
 /**
  * 404 "thật" từ API Laravel (JSON có message) – khác với 404 do không tới được backend

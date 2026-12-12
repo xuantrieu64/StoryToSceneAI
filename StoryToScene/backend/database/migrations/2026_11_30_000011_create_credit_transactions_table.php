@@ -12,11 +12,12 @@ return new class extends Migration
             $table->id();
             $table->unsignedBigInteger('wallet_id');
             $table->unsignedBigInteger('credit_purchase_id')->nullable();
+            $table->uuid('reservation_id')->nullable();
             $table->string('type', 20);
-            $table->integer('usable_credits_change');
-            $table->integer('held_credits_change');
-            $table->integer('usable_credits_after');
-            $table->integer('held_credits_after');
+            $table->bigInteger('usable_credits_change');
+            $table->bigInteger('held_credits_change');
+            $table->bigInteger('usable_credits_after');
+            $table->bigInteger('held_credits_after');
             $table->string('unique_key', 100)->unique();
             $table->dateTime('created_at', 6)->useCurrent();
 

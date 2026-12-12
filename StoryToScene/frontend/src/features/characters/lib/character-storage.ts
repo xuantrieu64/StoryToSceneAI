@@ -10,8 +10,7 @@
  *  TODO(api): thay bằng API nhân vật + tạo ảnh khi backend sẵn sàng.
  * ============================================================================
  */
-import type { GenerationTierId } from '../data/generation-tiers'
-import { getT } from '@/i18n'
+import type { GenerationTierId } from '../types/generation-tier'
 
 export type EntityKind = 'character' | 'location' | 'prop'
 
@@ -41,6 +40,10 @@ export type Character = {
   versions: CharacterVersion[]
   /** Phiên bản đang dùng cho các cú máy. */
   activeVersionId: string
+  /** ID ảnh đã duyệt từ DB (project_assets.approved_image_id). */
+  approvedImageId?: string | null
+  /** URL ảnh đã duyệt từ DB (project_asset_images.image_url). */
+  approvedImageUrl?: string | null
   /** Khóa ngoại hình xuyên cảnh (= đã duyệt khi bản đang dùng đã tạo xong). */
   lockAppearance: boolean
   createdAt: string
@@ -60,6 +63,13 @@ export const nameKey = (name: string) => name.normalize('NFC').trim().replace(/\
 
 const isString = (value: unknown): value is string => typeof value === 'string'
 
+const isImageSource = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  (value.startsWith('data:image/') ||
+    value.startsWith('http://') ||
+    value.startsWith('https://') ||
+    value.startsWith('/'))
+
 function normalizeVersion(value: unknown): CharacterVersion | null {
   if (!value || typeof value !== 'object') return null
   const item = value as Record<string, unknown>
@@ -71,8 +81,8 @@ function normalizeVersion(value: unknown): CharacterVersion | null {
     tier: item.tier === 'premium' ? 'premium' : 'standard',
     createdAt: item.createdAt,
     // Bản lưu cũ chưa có cờ: mọi bản sau v1 đều do "Tạo phiên bản" sinh ra
-    ...(item.generated === true || item.number > 1 || isString(item.image) ? { generated: true } : {}),
-    ...(isString(item.image) && item.image.startsWith('data:image/') ? { image: item.image } : {}),
+    ...(item.generated === true || item.number > 1 || isImageSource(item.image) ? { generated: true } : {}),
+    ...(isImageSource(item.image) ? { image: item.image } : {}),
   }
 }
 
@@ -91,6 +101,8 @@ function normalizeCharacter(value: unknown): Character | null {
     episodeIds: Array.isArray(item.episodeIds) ? item.episodeIds.filter(isString) : [],
     versions: versions.sort((a, b) => a.number - b.number),
     activeVersionId: isString(item.activeVersionId) && versions.some((version) => version.id === item.activeVersionId) ? item.activeVersionId : versions[0].id,
+    approvedImageId: isString(item.approvedImageId) ? item.approvedImageId : null,
+    approvedImageUrl: isImageSource(item.approvedImageUrl) ? item.approvedImageUrl : null,
     lockAppearance: item.lockAppearance === true,
     createdAt,
     updatedAt: isString(item.updatedAt) ? item.updatedAt : createdAt,
@@ -197,7 +209,7 @@ export const sampleVersions = (character: Character) => character.versions.filte
 /** Ảnh mẫu dùng làm tham chiếu: bản đang dùng nếu là ảnh mẫu, không thì ảnh mẫu đã xong mới nhất. */
 export function referenceSample(character: Character, now = Date.now()) {
   const active = activeVersion(character)
-  if (active.generated && versionStatus(active, now) === 'ready') return active
+  if (active && active.generated && versionStatus(active, now) === 'ready') return active
   return sampleVersions(character).find((version) => versionStatus(version, now) === 'ready') ?? null
 }
 
@@ -211,20 +223,13 @@ export function sampleStatus(character: Character, now = Date.now()): SampleStat
 export const generationDeadline = (characters: Character[]) =>
   Math.max(0, ...characters.flatMap((character) => character.versions.map((version) => Date.parse(version.createdAt) + GENERATION_MS)))
 
-export const activeVersion =(character: Character) => character.versions.find((version) => version.id === character.activeVersionId) ?? character.versions[0]
+export const activeVersion = (character: Character): CharacterVersion | undefined =>
+  character.versions.find((version) => version.id === character.activeVersionId) ?? character.versions[0]
 
 /** Đã duyệt = đã khóa ngoại hình và bản đang dùng đã tạo xong. */
-export const isApproved = (character: Character, now = Date.now()) => character.lockAppearance && versionStatus(activeVersion(character), now) === 'ready'
-
-/** Nhãn loại – getter nên luôn theo ngôn ngữ giao diện hiện tại. */
-export const KIND_LABELS: Record<EntityKind, string> = {
-  get character() {
-    return getT().characters.kinds.character
-  },
-  get location() {
-    return getT().characters.kinds.location
-  },
-  get prop() {
-    return getT().characters.kinds.prop
-  },
+export const isApproved = (character: Character, now = Date.now()) => {
+  const active = activeVersion(character)
+  return active !== undefined && character.lockAppearance && versionStatus(active, now) === 'ready'
 }
+
+export const KIND_LABELS: Record<EntityKind, string> = { character: 'Nhân vật', location: 'Địa điểm', prop: 'Đạo cụ' }

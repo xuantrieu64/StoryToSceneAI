@@ -14,8 +14,15 @@ return new class extends Migration
             $table->integer('event_order');
             $table->longText('description');
             $table->string('location_setting', 255)->nullable();
-            $table->dateTime('created_at', 6)->useCurrent();
+            $table->json('characters_json')->nullable();
+            $table->string('hook_level', 20)->nullable();
+            $table->string('hook_note', 255)->nullable();
+            $table->string('pacing', 20)->nullable();
+            $table->integer('estimated_seconds')->nullable();
+            $table->json('tags_json')->nullable();
+            $table->timestamps();
 
+            $table->unique(['chapter_id', 'event_order']);
             $table->foreign('chapter_id')->references('id')->on('chapters');
         });
     }

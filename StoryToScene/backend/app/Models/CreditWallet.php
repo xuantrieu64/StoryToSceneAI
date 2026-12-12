@@ -15,17 +15,28 @@ class CreditWallet extends Model
 
     protected $fillable = [
         'user_id',
+        'plan_credits',
+        'held_plan_credits',
+        'usable_credits',
+        'held_credits',
     ];
 
     protected function casts(): array
     {
         return [
             'user_id' => 'integer',
+            'plan_credits' => 'integer',
+            'held_plan_credits' => 'integer',
             'usable_credits' => 'integer',
             'held_credits' => 'integer',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];
+    }
+
+    public function availableCredits(): int
+    {
+        return (int) $this->plan_credits + (int) $this->usable_credits;
     }
 
     public function user(): BelongsTo

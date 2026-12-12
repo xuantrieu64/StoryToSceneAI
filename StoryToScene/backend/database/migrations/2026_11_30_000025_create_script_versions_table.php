@@ -10,15 +10,19 @@ return new class extends Migration
     {
         Schema::create('script_versions', function (Blueprint $table) {
             $table->id();
-            $table->unsignedBigInteger('script_id');
+            $table->unsignedBigInteger('episode_id');
             $table->integer('version_number');
+            $table->string('source', 20);
+            $table->string('note', 255)->nullable();
+            $table->unsignedBigInteger('restored_from_version_id')->nullable();
             $table->integer('total_char_count')->default(0);
-            $table->longText('snapshot_json');
             $table->unsignedBigInteger('created_by');
-            $table->dateTime('created_at', 6)->useCurrent();
+            $table->dateTime('created_at')->useCurrent();
 
-            $table->foreign('script_id')->references('id')->on('scripts');
+            $table->unique(['episode_id', 'version_number']);
+            $table->foreign('episode_id')->references('id')->on('episodes');
             $table->foreign('created_by')->references('id')->on('users');
+            $table->foreign('restored_from_version_id')->references('id')->on('script_versions');
         });
     }
 

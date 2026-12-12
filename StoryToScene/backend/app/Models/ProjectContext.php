@@ -12,8 +12,6 @@ class ProjectContext extends Model
 
     protected $table = 'project_contexts';
 
-    public const CREATED_AT = null;
-
     protected $fillable = [
         'project_id',
         'era',
@@ -24,6 +22,7 @@ class ProjectContext extends Model
         'signage_text',
         'life_details',
         'negative_prompt',
+        'source',
     ];
 
     protected function casts(): array
@@ -31,6 +30,7 @@ class ProjectContext extends Model
         return [
             'project_id' => 'integer',
             'updated_at' => 'datetime',
+            'created_at' => 'datetime',
         ];
     }
 
@@ -38,5 +38,4 @@ class ProjectContext extends Model
     {
         return $this->belongsTo(Project::class, 'project_id');
     }
-
 }

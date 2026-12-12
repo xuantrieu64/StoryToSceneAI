@@ -13,8 +13,10 @@ return new class extends Migration
             $table->unsignedBigInteger('conversation_id');
             $table->string('sender', 20);
             $table->longText('message_text');
-            $table->longText('structured_data_json')->nullable();
-            $table->dateTime('created_at', 6)->useCurrent();
+            $table->json('structured_data_json')->nullable();
+            $table->string('status', 20)->default('completed');
+            $table->uuid('ai_job_id')->nullable();
+            $table->dateTime('created_at')->useCurrent();
 
             $table->foreign('conversation_id')->references('id')->on('ai_conversations');
         });

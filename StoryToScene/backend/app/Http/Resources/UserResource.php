@@ -22,7 +22,14 @@ class UserResource extends JsonResource
             'role' => $this->role,
             'two_factor_enabled' => $this->hasTwoFactorEnabled(),
             'two_factor_recovery_codes_remaining' => count($this->two_factor_recovery_codes ?? []),
-            'wallet' => new CreditWalletResource($this->whenLoaded('creditWallet')),
+            'wallet' => $this->whenLoaded(
+                'creditWallet',
+                fn() => $this->creditWallet === null
+                    ? null
+                    : new CreditWalletResource($this->creditWallet),
+            ),
+            'ai_quota' => app(\App\Services\Ai\AiQuotaService::class)->formatQuotaSummary($this->resource),
+            'project_quota' => app(\App\Services\Project\ProjectService::class)->getProjectQuota($this->resource),
             'last_login_at' => $this->last_login_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];

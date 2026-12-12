@@ -25,6 +25,9 @@ export type StoryChapter = ParsedChapter & {
   id: string
   /** Tập của chương; dữ liệu cũ chưa có trường này → coi là DEFAULT_VOLUME. */
   volume?: string
+  summary?: string | null
+  eventsCount?: number
+  eventsAnalyzedAt?: string | null
 }
 
 /** Số chương mỗi trang trong bảng chương. */

@@ -1,8 +1,6 @@
 <?php
 
-use App\Http\Middleware\AuthenticateTwoFactorJwt;
 use App\Http\Middleware\EnsureUserIsAdmin;
-use App\Http\Middleware\JwtAuthenticate;
 use App\Http\Middleware\SetLocaleFromRequest;
 use App\Services\Auth\AuthErrorCode;
 use Illuminate\Foundation\Application;
@@ -28,9 +26,6 @@ return Application::configure(basePath: dirname(__DIR__))
         // Ngôn ngữ thông báo API theo Accept-Language (vi | en) – đặt trước mọi middleware khác của nhóm api.
         $middleware->api(prepend: [SetLocaleFromRequest::class]);
         $middleware->alias([
-            'jwt' => JwtAuthenticate::class,
-            'jwt.auth' => JwtAuthenticate::class,
-            'jwt.two_factor' => AuthenticateTwoFactorJwt::class,
             'admin' => EnsureUserIsAdmin::class,
         ]);
     })

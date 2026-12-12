@@ -1,61 +1,105 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { CharacterFormDialog, type CharacterFormValues } from '@/features/characters/components/CharacterFormDialog'
 import { CharacterHeaderControls } from '@/features/characters/components/CharacterHeaderControls'
 import { CharacterWorkspace } from '@/features/characters/components/CharacterWorkspace'
-import type { GenerationTierId } from '@/features/characters/data/generation-tiers'
+import {
+  findByName,
+  isApproved,
+  nameKey,
+  saveCharacters,
+  type Character,
+} from '@/features/characters/lib/character-storage'
 import { characterSuggestions } from '@/features/characters/lib/character-suggestions'
-import { createCharacter, findByName, generationDeadline, isApproved, loadCharacters, nameKey, saveCharacters } from '@/features/characters/lib/character-storage'
 import { loadSelectedTier, saveSelectedTier } from '@/features/characters/lib/generation-usage'
-import { useNow } from '@/features/characters/lib/use-now'
+import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import { ProjectLayout } from '@/features/project/components/ProjectLayout'
 import { loadScripts } from '@/features/script/lib/script-storage'
-import { useT } from '@/i18n'
+import { isApiError } from '@/lib/api'
+import { characterService, type ImageQuotaSummary } from '@/services/characterService'
 
 /**
  * Màn hình Nhân vật (/projects/:projectId/characters).
- * Danh sách theo tập đang chọn; Thêm nhân vật → lưu theo projectId + tập hiện tại → mở trang quản lý nhân vật.
+ * Danh sách từ project_assets (asset_type = 'character'), lọc theo tập đang chọn.
  */
 function ProjectCharacters() {
-  const t = useT()
   const { projectId } = useParams()
   const navigate = useNavigate()
-  // Lựa chọn của trang; đặt ngoài ProjectLayout để cụm điều khiển trên tiêu đề và nội dung dùng chung
   const [episodeId, setEpisodeId] = useState<string | null>(null)
   const [tier, setTier] = useState<GenerationTierId>(loadSelectedTier)
-  /** Form đang mở + số lần mở (làm `key` để form luôn mới) + tên điền sẵn từ gợi ý. */
+  const [allCharacters, setAllCharacters] = useState<Character[]>([])
+  const [quota, setQuota] = useState<ImageQuotaSummary | null>(null)
+  const [loading, setLoading] = useState(true)
   const [form, setForm] = useState<{ open: boolean; key: number; name: string }>({ open: false, key: 0, name: '' })
 
-  // Đọc trực tiếp từ bộ nhớ mỗi lần render (đúng dự án trên URL)
-  const allCharacters = projectId ? loadCharacters(projectId) : []
+  useEffect(() => {
+    if (!projectId) return
+    let cancelled = false
+    setLoading(true)
+    characterService
+      .list(projectId)
+      .then((res) => {
+        if (cancelled) return
+        setAllCharacters(res.characters)
+        setQuota(res.quota)
+        saveCharacters(projectId, res.characters)
+      })
+      .catch((error) => {
+        if (cancelled) return
+        toast.error(isApiError(error) ? error.message : 'Không tải được danh sách nhân vật.')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId])
+
   const scripts = projectId ? loadScripts(projectId) : []
   const episode = scripts.find((script) => script.id === episodeId) ?? scripts[0]
-  // Nhân vật của tập đang chọn; dự án chưa có tập thì hiện tất cả
-  const characters = allCharacters.filter((character) => character.kind === 'character' && (!episode || character.episodeIds.includes(episode.id)))
-  const now = useNow(generationDeadline(allCharacters))
+  const characters = allCharacters.filter(
+    (character) =>
+      character.kind === 'character' &&
+      (!episode || character.episodeIds.length === 0 || character.episodeIds.includes(episode.id)),
+  )
+  const now = Date.now()
   const approvedCount = characters.filter((character) => isApproved(character, now)).length
 
-  const existingNames = new Set(allCharacters.filter((character) => character.kind === 'character').map((character) => nameKey(character.name)))
+  const existingNames = new Set(
+    allCharacters.filter((character) => character.kind === 'character').map((character) => nameKey(character.name)),
+  )
   const rawSuggestions = characterSuggestions(episode)
-  const suggestions = { dialogue: rawSuggestions.dialogue.filter((name) => !existingNames.has(nameKey(name))), scenes: rawSuggestions.scenes }
+  const suggestions = {
+    dialogue: rawSuggestions.dialogue.filter((name) => !existingNames.has(nameKey(name))),
+    scenes: rawSuggestions.scenes,
+  }
 
   const openForm = (name = '') => setForm((current) => ({ open: true, key: current.key + 1, name }))
 
-  function create(values: CharacterFormValues) {
+  async function create(values: CharacterFormValues, reloadProject: () => void): Promise<boolean> {
     if (!projectId) return false
-    const current = loadCharacters(projectId)
-    if (findByName(current, values.kind, values.name)) return false
-    const character = createCharacter({ ...values, episodeIds: episode ? [episode.id] : [] })
-    if (!saveCharacters(projectId, [...current, character])) {
-      toast.error(t.characters.page.saveFailed, { description: t.characters.storageFull })
+    try {
+      const res = await characterService.create(projectId, {
+        asset_type: values.kind,
+        name: values.name,
+        description: values.description,
+        episode_ids: episode ? [episode.id] : [],
+      })
+      const next = [...allCharacters, res.character]
+      setAllCharacters(next)
+      saveCharacters(projectId, next)
+      reloadProject()
+      setForm((state) => ({ ...state, open: false }))
+      toast.success(`Đã thêm nhân vật “${res.character.name}”`)
+      navigate(projectPaths.characterDetail(projectId, res.character.id))
+      return true
+    } catch (error) {
+      toast.error(isApiError(error) ? error.message : 'Không lưu được nhân vật.')
       return false
     }
-    setForm((state) => ({ ...state, open: false }))
-    toast.success(t.characters.page.added(character.name))
-    navigate(projectPaths.characterDetail(projectId, character.id))
-    return true
   }
 
   return (
@@ -69,35 +113,42 @@ function ProjectCharacters() {
             setTier(next)
             saveSelectedTier(next)
           }}
+          quota={quota}
           scripts={scripts}
           tier={tier}
         />
       )}
       active="characters"
       projectId={projectId}
-      subtitle={() => t.characters.page.subtitle(characters.length, approvedCount)}
-      title={t.project.stages.characters.title}
+      subtitle={() => `${characters.length} nhân vật · ${approvedCount} đã duyệt`}
+      title="Nhân vật"
     >
-      {(project) => (
+      {(project, { reloadProject }) => (
         <>
-          <CharacterWorkspace
-            approvedCount={approvedCount}
-            characters={characters}
-            now={now}
-            onSuggestCharacter={(name) => openForm(name)}
-            projectId={project.id}
-            suggestions={suggestions}
-          />
+          {loading ? (
+            <div className="rounded-xl border border-[#e5e7eb] bg-white px-5 py-12 text-center text-sm text-[#6b7280]" role="status">
+              Đang tải danh sách nhân vật…
+            </div>
+          ) : (
+            <CharacterWorkspace
+              approvedCount={approvedCount}
+              characters={characters}
+              now={now}
+              onSuggestCharacter={(name) => openForm(name)}
+              projectId={project.id}
+              suggestions={suggestions}
+            />
+          )}
           <CharacterFormDialog
             initial={{ kind: 'character', name: form.name, description: '' }}
             key={form.key}
             mode="create"
             onClose={() => setForm((state) => ({ ...state, open: false }))}
-            onSubmit={create}
+            onSubmit={(values) => create(values, reloadProject)}
             open={form.open}
             validateName={(kind, name) => {
-              const taken = findByName(loadCharacters(project.id), kind, name)
-              return taken ? t.characters.nameTaken(taken.name) : null
+              const taken = findByName(allCharacters, kind, name)
+              return taken ? `Đã có “${taken.name}” trong dự án. Tên dùng để nhận diện nên không được trùng.` : null
             }}
           />
         </>

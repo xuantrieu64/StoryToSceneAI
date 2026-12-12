@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -28,16 +27,11 @@ return new class extends Migration
             $table->dateTime('last_login_at', 6)->nullable();
             $table->string('last_login_ip', 45)->nullable();
             $table->dateTime('password_changed_at', 6)->nullable();
-            $table->softDeletes('deleted_at', 6);
-            $table->dateTime('created_at', 6)->useCurrent();
-            $table->dateTime('updated_at', 6)->useCurrent();
+            $table->softDeletes();
+            $table->timestamps();
+
+            $table->unique('google_id', 'users_google_id_unique');
         });
-        // Cho phép nhiều NULL: SQL Server cần unique có lọc; MySQL/SQLite/PostgreSQL thì unique thường đã cho phép.
-        if (DB::getDriverName() === 'sqlsrv') {
-            DB::statement('CREATE UNIQUE INDEX users_google_id_unique ON users (google_id) WHERE google_id IS NOT NULL');
-        } else {
-            Schema::table('users', fn (Blueprint $table) => $table->unique('google_id', 'users_google_id_unique'));
-        }
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {
             $table->string('email')->primary();

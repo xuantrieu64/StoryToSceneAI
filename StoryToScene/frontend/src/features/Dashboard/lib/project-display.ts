@@ -1,17 +1,20 @@
-import { formatDate, getT } from '@/i18n'
-import { getStoryGenres, visualStyleImage } from '../data/project-catalog'
 import type { Project } from '../types/project'
+
+export const projectTypeLabel: Record<Project['type'], string> = {
+  novel: 'Tiểu thuyết',
+  script: 'Kịch bản',
+}
 
 /** Ảnh đại diện: ảnh phong cách đã chọn → ảnh thể loại → null (khung mặc định). */
 export function projectCover(project: Project) {
   return (
-    visualStyleImage(project.visualStyleId) ??
-    getStoryGenres(getT()).find((genre) => genre.id === project.storyGenreId)?.image ??
+    project.visualStyle?.image_url ??
+    project.storytellingStyle?.image_url ??
     null
   )
 }
 
-export const formatProjectDate = (iso: string) => formatDate(iso)
+export const formatProjectDate = (iso: string) => new Date(iso).toLocaleDateString('vi-VN')
 
 /** Đường dẫn các màn hình của một dự án (giữ ID dự án trên URL để tải lại vẫn đúng dự án). */
 export const projectPaths = {
