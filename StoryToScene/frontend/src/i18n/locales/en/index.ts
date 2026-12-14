@@ -3,6 +3,7 @@ import { admin } from './admin'
 import { auth } from './auth'
 import { blog } from './blog'
 import { characters } from './characters'
+import { checkout } from './checkout'
 import { common } from './common'
 import { dashboard } from './dashboard'
 import { home } from './home'
@@ -19,6 +20,7 @@ export const en: Messages = {
   auth,
   blog,
   characters,
+  checkout,
   common,
   dashboard,
   home,
