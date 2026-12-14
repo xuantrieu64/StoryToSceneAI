@@ -119,11 +119,11 @@ export function MarkdownEditor({ id, value, onChange, preview, onPreviewOpen, er
   }
 
   const tabClass = (active: boolean) =>
-    cn('h-9 rounded-lg px-3 text-sm font-medium transition-colors', active ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-800')
+    cn('h-9 rounded-lg px-3 text-sm font-medium transition-colors', active ? 'bg-admin-card text-admin-fg shadow-sm ring-1 ring-admin-border' : 'text-admin-muted hover:text-slate-800')
 
   return (
-    <div className={cn('overflow-hidden rounded-xl border bg-white', error ? 'border-rose-300' : 'border-slate-200')}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-2 py-1.5">
+    <div className={cn('overflow-hidden rounded-xl border bg-admin-card', error ? 'border-red-300' : 'border-admin-border')}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-admin-border bg-admin-bg px-2 py-1.5">
         <div role="tablist" aria-label={m.modes} className="flex gap-1">
           <button type="button" role="tab" aria-selected={tab === 'write'} onClick={() => setTab('write')} className={tabClass(tab === 'write')}>
             {m.write}
@@ -144,11 +144,11 @@ export function MarkdownEditor({ id, value, onChange, preview, onPreviewOpen, er
         {tab === 'write' && (
           <div role="toolbar" aria-label={m.toolbar} className="flex flex-wrap items-center gap-0.5">
             {tools.map((tool) => (
-              <button key={tool.id} type="button" onClick={() => runTool(tool.id)} aria-label={m[tool.label]} title={m[tool.label]} className="grid size-8 place-items-center rounded-md text-slate-600 hover:bg-white hover:text-slate-900">
+              <button key={tool.id} type="button" onClick={() => runTool(tool.id)} aria-label={m[tool.label]} title={m[tool.label]} className="grid size-8 place-items-center rounded-md text-slate-600 hover:bg-admin-card hover:text-admin-fg">
                 {tool.icon}
               </button>
             ))}
-            <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} aria-label={m.insertImage} title={m.insertImage} className="grid size-8 place-items-center rounded-md text-slate-600 hover:bg-white hover:text-slate-900">
+            <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} aria-label={m.insertImage} title={m.insertImage} className="grid size-8 place-items-center rounded-md text-slate-600 hover:bg-admin-card hover:text-admin-fg">
               {uploading ? <LoaderCircle className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
             </button>
             <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" tabIndex={-1} onChange={(e) => insertImage(e.target.files?.[0])} />
@@ -164,13 +164,13 @@ export function MarkdownEditor({ id, value, onChange, preview, onPreviewOpen, er
           onChange={(e) => onChange(e.target.value)}
           spellCheck
           placeholder={m.placeholder}
-          className="block min-h-[520px] w-full resize-y bg-white px-4 py-3 font-mono text-[14px] leading-6 text-slate-800 outline-none"
+          className="block min-h-[520px] w-full resize-y bg-admin-card px-4 py-3 font-mono text-[14px] leading-6 text-slate-800 outline-none"
         />
       ) : (
         <div className="min-h-[520px] px-4 py-5 sm:px-6">{preview}</div>
       )}
 
-      <p className="border-t border-slate-100 px-4 py-2 text-xs leading-4 text-slate-500">
+      <p className="border-t border-slate-100 px-4 py-2 text-xs leading-4 text-admin-muted">
         Markdown: <code>## H2</code>, <code>### H3</code>, <code>{m.helpBold}</code>, <code>[link](url)</code>, <code>{m.helpImage}</code>. {m.helpTail}
       </p>
     </div>

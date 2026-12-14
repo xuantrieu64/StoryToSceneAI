@@ -24,19 +24,7 @@ const StatusPage = lazy(() => import('@/Page/StatusPage'))
 const BlogList = lazy(() => import('@/Page/BlogList'))
 const BlogPost = lazy(() => import('@/Page/BlogPost'))
 const AdminLogin = lazy(() => import('@/Page/admin/AdminLogin'))
-const AdminPosts = lazy(() => import('@/Page/admin/AdminPosts'))
-const AdminPostEditor = lazy(() => import('@/Page/admin/AdminPostEditor'))
-const AdminTaxonomies = lazy(() => import('@/Page/admin/AdminTaxonomies'))
-const RequireAdmin = lazy(() =>
-  import('@/features/admin/components/RequireAdmin').then((m) => ({ default: m.RequireAdmin })),
-)
-
-/** Khu quản trị dùng phiên Sanctum riêng (RequireAdmin), không dùng ProtectedRoute. */
-const adminOnly = (Page: ComponentType) => () => (
-  <RequireAdmin>
-    <Page />
-  </RequireAdmin>
-)
+// Các trang /admin/* (sau đăng nhập) khai báo ở routes/adminRoutes.tsx, lồng trong AdminLayout – xem AppRouter.
 
 const StoryboardFrames = () => <ProjectStoryboard mode="frames" />
 const StoryboardVoice = () => <ProjectStoryboard mode="voice" />
@@ -75,11 +63,6 @@ const routes: RouteConfig[] = [
   { path: '/blog', element: BlogList, access: 'public' },
   { path: '/blog/:slug', element: BlogPost, access: 'public' },
   { path: '/admin/login', element: AdminLogin, access: 'public' },
-  { path: '/admin', element: adminOnly(AdminPosts), access: 'public' },
-  { path: '/admin/blog', element: adminOnly(AdminPosts), access: 'public' },
-  { path: '/admin/blog/new', element: adminOnly(AdminPostEditor), access: 'public' },
-  { path: '/admin/blog/:postId/edit', element: adminOnly(AdminPostEditor), access: 'public' },
-  { path: '/admin/blog/taxonomies', element: adminOnly(AdminTaxonomies), access: 'public' },
   { path: paths.createVisualStyle, element: CreateVisualStylePage, access: 'public' },
   { path: paths.createStorytellingStyle, element: CreateStorytellingStylePage, access: 'public' },
   { path: paths.forbidden, element: ForbiddenPage, access: 'public' },

@@ -170,10 +170,10 @@ function PlanForm({ plan, onDone }: { plan: AdminPlan | null; onDone: () => void
               control={control}
               name="is_active"
               render={({ field }) => (
-                <label htmlFor={`${id}-active`} className="mt-4 flex cursor-pointer items-center justify-between gap-4 rounded-xl bg-slate-50 px-4 py-3 ring-1 ring-slate-200">
+                <label htmlFor={`${id}-active`} className="mt-4 flex cursor-pointer items-center justify-between gap-4 rounded-xl bg-admin-bg px-4 py-3 ring-1 ring-admin-border">
                   <span>
                     <span className="block text-sm font-semibold text-slate-800">{f.active}</span>
-                    <span className="block text-xs leading-5 text-slate-500">
+                    <span className="block text-xs leading-5 text-admin-muted">
                       {field.value ? f.activeOn : f.activeOff}
                     </span>
                   </span>
@@ -181,9 +181,9 @@ function PlanForm({ plan, onDone }: { plan: AdminPlan | null; onDone: () => void
                     id={`${id}-active`}
                     checked={field.value}
                     onCheckedChange={(checked) => field.onChange(checked)}
-                    className="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-slate-300 p-0.5 transition-colors focus-visible:ring-2 focus-visible:ring-jade-500/40 focus-visible:outline-none data-[checked]:bg-jade-600"
+                    className="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-slate-300 p-0.5 transition-colors focus-visible:ring-2 focus-visible:ring-admin-primary/40 focus-visible:outline-none data-[checked]:bg-admin-primary"
                   >
-                    <Switch.Thumb className="size-5 rounded-full bg-white shadow transition-transform data-[checked]:translate-x-5" />
+                    <Switch.Thumb className="size-5 rounded-full bg-admin-card shadow transition-transform data-[checked]:translate-x-5" />
                   </Switch.Root>
                 </label>
               )}
@@ -202,7 +202,7 @@ function PlanForm({ plan, onDone }: { plan: AdminPlan | null; onDone: () => void
 
       <AdminDialogFooter>
         <span className="mr-auto text-xs text-slate-400 max-sm:hidden">
-          <span className="text-rose-500">*</span> {f.required}
+          <span className="text-red-500">*</span> {f.required}
         </span>
         <button type="button" onClick={onDone} className={dialogSecondaryButton}>
           {t.common.cancel}
@@ -219,7 +219,7 @@ function PlanForm({ plan, onDone }: { plan: AdminPlan | null; onDone: () => void
 /* --------------------------------- Phụ trợ --------------------------------- */
 
 const inputClass =
-  'h-10 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-jade-500 focus:ring-2 focus:ring-jade-500/15 aria-[invalid=true]:border-rose-400 aria-[invalid=true]:focus:ring-rose-500/15 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
+  'h-10 w-full min-w-0 rounded-lg border border-admin-border bg-admin-card px-3 text-sm text-admin-fg outline-none placeholder:text-slate-400 focus:border-admin-primary focus:ring-2 focus:ring-admin-primary/15 aria-[invalid=true]:border-red-400 aria-[invalid=true]:focus:ring-red-500/15 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
 
 const numberInputProps = { type: 'number', inputMode: 'numeric', min: 0, step: 1 } as const
 
@@ -227,8 +227,8 @@ function FormSection({ title, description, icon: Icon, children }: { title: stri
   return (
     <fieldset className="min-w-0">
       <legend className="mb-3 flex w-full items-center gap-2 border-b border-slate-100 pb-2">
-        <Icon aria-hidden="true" className="size-4 text-jade-600" />
-        <span className="text-sm font-bold text-slate-900">{title}</span>
+        <Icon aria-hidden="true" className="size-4 text-admin-primary-strong" />
+        <span className="text-sm font-bold text-admin-fg">{title}</span>
         {description && <span className="ml-auto text-xs font-normal text-slate-400 max-sm:hidden">{description}</span>}
       </legend>
       {children}
@@ -251,7 +251,7 @@ function FormField({ id, label, icon: Icon, unit, required, hint, error, childre
   return (
     <div className="min-w-0">
       <label htmlFor={id} className="mb-1.5 block text-xs font-bold text-slate-700">
-        {label} {required && <span className="text-rose-500">*</span>}
+        {label} {required && <span className="text-red-500">*</span>}
       </label>
       <div className="relative">
         <Icon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
@@ -259,7 +259,7 @@ function FormField({ id, label, icon: Icon, unit, required, hint, error, childre
         {unit && <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs font-medium text-slate-400">{unit}</span>}
       </div>
       {error ? (
-        <p role="alert" className="mt-1 text-xs leading-5 text-rose-600">
+        <p role="alert" className="mt-1 text-xs leading-5 text-admin-danger">
           {error}
         </p>
       ) : (

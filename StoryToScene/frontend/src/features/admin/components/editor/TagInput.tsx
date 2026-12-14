@@ -34,11 +34,11 @@ export function TagInput({ value, onChange, suggestions, max = 15 }: TagInputPro
 
   return (
     <div>
-      <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1.5 focus-within:border-jade-500 focus-within:ring-2 focus-within:ring-jade-500/15">
+      <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-xl border border-admin-border bg-admin-card px-2 py-1.5 focus-within:border-admin-primary focus-within:ring-2 focus-within:ring-admin-primary/15">
         {value.map((tag) => (
-          <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-jade-50 py-0.5 pr-1 pl-2.5 text-xs font-medium text-jade-700">
+          <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-admin-primary-light py-0.5 pr-1 pl-2.5 text-xs font-medium text-admin-primary-strong">
             {tag}
-            <button type="button" onClick={() => onChange(value.filter((t) => t !== tag))} aria-label={g.remove(tag)} className="grid size-4 place-items-center rounded-full hover:bg-jade-100">
+            <button type="button" onClick={() => onChange(value.filter((t) => t !== tag))} aria-label={g.remove(tag)} className="grid size-4 place-items-center rounded-full hover:bg-admin-primary-soft">
               <X aria-hidden="true" className="size-3" />
             </button>
           </span>
@@ -59,7 +59,7 @@ export function TagInput({ value, onChange, suggestions, max = 15 }: TagInputPro
           <option key={s} value={s} />
         ))}
       </datalist>
-      <p className="mt-1.5 text-xs leading-4 text-slate-500">{g.hint(max)}</p>
+      <p className="mt-1.5 text-xs leading-4 text-admin-muted">{g.hint(max)}</p>
     </div>
   )
 }

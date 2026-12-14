@@ -77,6 +77,68 @@
   --sidebar-ring: oklch(0.708 0 0);
 }
 
+/*
+ * Design tokens khu quản trị (Admin Dashboard) – đồng bộ nhận diện thương hiệu StoryToSceneAI.
+ * Primary lấy CHÍNH XÁC từ thang `jade` của Homepage (Header, logo "AI", CTA – xem
+ * features/home/components/shared/button-styles.ts): jade-500 #00B074 / hover jade-600 #009865.
+ * Không tạo thêm màu xanh lá khác. Chỉ có hiệu lực khi lớp `.admin-theme` được gắn lên <html>
+ * (AdminLayout, AdminLogin, RequireAdmin – hook useAdminTheme) nên cả hộp thoại/menu qua Portal
+ * cũng nhận; không ảnh hưởng giao diện người dùng thông thường.
+ * Component quản trị dùng các tiện ích Tailwind tương ứng: bg-admin-primary, text-admin-fg,
+ * border-admin-border, bg-admin-sidebar… (đăng ký trong @theme inline bên dưới).
+ */
+.admin-theme {
+  /* Thương hiệu – xanh lá jade */
+  --admin-primary: #00b074; /* jade-500 – nút chính, điểm nhấn, active */
+  --admin-primary-hover: #009865; /* jade-600 – hover/pressed */
+  --admin-primary-strong: #007d54; /* jade-700 – chữ/icon xanh trên nền sáng (đủ tương phản AA) */
+  --admin-primary-light: #e8f8f2; /* jade-50 – nền xanh rất nhạt */
+  --admin-primary-soft: #cdf0e2; /* jade-100 – viền/ring badge */
+  --admin-primary-border: #a3e3cb; /* jade-200 – viền nhấn, chữ xanh trên nền tối */
+  --admin-primary-foreground: #ffffff;
+
+  /* Sidebar – xanh đen ngả lục, hài hoà với jade */
+  --admin-sidebar: #0d1f18;
+  --admin-sidebar-hover: rgb(255 255 255 / 0.05);
+  --admin-sidebar-active: rgb(0 176 116 / 0.16); /* jade-500 @16% */
+  --admin-sidebar-active-foreground: #ffffff;
+  --admin-sidebar-accent: #00b074; /* thanh active, chấm menu con */
+  --admin-sidebar-icon-active: #a3e3cb; /* jade-200 – icon active trên nền tối */
+  --admin-sidebar-border: rgb(255 255 255 / 0.07);
+
+  /* Bề mặt & chữ */
+  --admin-header: #ffffff;
+  --admin-bg: #f8fafc;
+  --admin-card: #ffffff;
+  --admin-fg: #0f172a;
+  --admin-muted: #64748b;
+  --admin-border: #e2e8f0;
+
+  /* Trạng thái */
+  --admin-success: #16a34a;
+  --admin-warning: #d97706;
+  --admin-danger: #dc2626;
+
+  /* shadcn primitives (Table, Checkbox, Switch, Select…) trong khu quản trị dùng cùng hệ màu */
+  --background: var(--admin-bg);
+  --foreground: var(--admin-fg);
+  --card: var(--admin-card);
+  --card-foreground: var(--admin-fg);
+  --popover: var(--admin-card);
+  --popover-foreground: var(--admin-fg);
+  --primary: var(--admin-primary);
+  --primary-foreground: var(--admin-primary-foreground);
+  --secondary: #f1f5f9;
+  --secondary-foreground: var(--admin-fg);
+  --muted: #f1f5f9;
+  --muted-foreground: var(--admin-muted);
+  --accent: var(--admin-primary-light);
+  --accent-foreground: var(--admin-primary-strong);
+  --border: var(--admin-border);
+  --input: var(--admin-border);
+  --ring: var(--admin-primary);
+}
+
 body {
   margin: 0;
   min-width: 320px;
@@ -157,6 +219,30 @@ body {
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  /* Tiện ích màu khu quản trị (giá trị khai báo trong `.admin-theme`) */
+  --color-admin-primary: var(--admin-primary);
+  --color-admin-primary-hover: var(--admin-primary-hover);
+  --color-admin-primary-strong: var(--admin-primary-strong);
+  --color-admin-primary-light: var(--admin-primary-light);
+  --color-admin-primary-soft: var(--admin-primary-soft);
+  --color-admin-primary-border: var(--admin-primary-border);
+  --color-admin-primary-foreground: var(--admin-primary-foreground);
+  --color-admin-sidebar: var(--admin-sidebar);
+  --color-admin-sidebar-hover: var(--admin-sidebar-hover);
+  --color-admin-sidebar-active: var(--admin-sidebar-active);
+  --color-admin-sidebar-active-foreground: var(--admin-sidebar-active-foreground);
+  --color-admin-sidebar-accent: var(--admin-sidebar-accent);
+  --color-admin-sidebar-icon-active: var(--admin-sidebar-icon-active);
+  --color-admin-sidebar-border: var(--admin-sidebar-border);
+  --color-admin-header: var(--admin-header);
+  --color-admin-bg: var(--admin-bg);
+  --color-admin-card: var(--admin-card);
+  --color-admin-fg: var(--admin-fg);
+  --color-admin-muted: var(--admin-muted);
+  --color-admin-border: var(--admin-border);
+  --color-admin-success: var(--admin-success);
+  --color-admin-warning: var(--admin-warning);
+  --color-admin-danger: var(--admin-danger);
   /* Thang bo góc theo Figma: 4 / 6 / 8 / 12 / 16 */
   --radius-sm: 4px;
   --radius-md: 6px;
