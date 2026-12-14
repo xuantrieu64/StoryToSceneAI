@@ -4,7 +4,7 @@ import { ExternalLink, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { adminKeys, deletePost, fetchAdminPosts, type AdminPost } from '@/features/admin/api/admin-api'
-import { AdminLayout } from '@/features/admin/components/AdminLayout'
+import { AdminPage } from '@/features/admin/components/AdminPage'
 import { PostStatusBadge } from '@/features/admin/components/PostStatusBadge'
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
 import { apiErrorMessage } from '@/lib/api'
@@ -62,15 +62,15 @@ function AdminPosts() {
   const meta = posts.data?.meta
 
   return (
-    <AdminLayout
+    <AdminPage
       title={p.title}
       actions={
-        <Link to="/admin/blog/new" className="inline-flex h-10 items-center gap-2 rounded-xl bg-jade-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-jade-700">
+        <Link to="/admin/blog/new" className="inline-flex h-10 items-center gap-2 rounded-xl bg-admin-primary px-4 text-sm font-semibold text-admin-primary-foreground shadow-sm hover:bg-admin-primary-hover">
           <Plus aria-hidden="true" className="size-4" /> {p.newPost}
         </Link>
       }
     >
-      <div className="flex flex-col gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-2xl bg-admin-card p-3 ring-1 ring-admin-border sm:flex-row sm:items-center sm:justify-between">
         <div role="tablist" aria-label={p.filterLabel} className="flex gap-1 overflow-x-auto">
           {statusTabs.map((tab) => (
             <button
@@ -81,7 +81,7 @@ function AdminPosts() {
               onClick={() => update({ status: tab.value || undefined, page: undefined })}
               className={cn(
                 'h-9 shrink-0 rounded-lg px-3 text-sm font-medium whitespace-nowrap transition-colors',
-                status === tab.value ? 'bg-jade-50 text-jade-700' : 'text-slate-600 hover:bg-slate-100',
+                status === tab.value ? 'bg-admin-primary-light text-admin-primary-strong' : 'text-slate-600 hover:bg-slate-100',
               )}
             >
               {p[tab.label]}
@@ -95,7 +95,7 @@ function AdminPosts() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder={p.searchPlaceholder}
             aria-label={p.searchLabel}
-            className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-jade-500 focus:ring-2 focus:ring-jade-500/15 sm:w-64"
+            className="h-9 min-w-0 flex-1 rounded-lg border border-admin-border px-3 text-sm outline-none focus:border-admin-primary focus:ring-2 focus:ring-admin-primary/15 sm:w-64"
           />
           <button type="submit" aria-label={p.search} className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-900 text-white hover:bg-slate-700">
             <Search aria-hidden="true" className="size-4" />
@@ -103,15 +103,15 @@ function AdminPosts() {
         </form>
       </div>
 
-      <div className={cn('mt-4 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200', posts.isPlaceholderData && 'opacity-60')}>
+      <div className={cn('mt-4 overflow-hidden rounded-2xl bg-admin-card ring-1 ring-admin-border', posts.isPlaceholderData && 'opacity-60')}>
         {posts.isPending ? (
-          <p className="p-8 text-center text-sm text-slate-500">{p.loading}</p>
+          <p className="p-8 text-center text-sm text-admin-muted">{p.loading}</p>
         ) : posts.isError ? (
-          <p className="p-8 text-center text-sm text-rose-600">{apiErrorMessage(posts.error)}</p>
+          <p className="p-8 text-center text-sm text-admin-danger">{apiErrorMessage(posts.error)}</p>
         ) : posts.data.data.length === 0 ? (
           <div className="p-10 text-center">
-            <p className="text-sm text-slate-500">{q || status ? p.noMatch : p.none}</p>
-            <Link to="/admin/blog/new" className="mt-3 inline-block text-sm font-semibold text-jade-700 hover:underline">
+            <p className="text-sm text-admin-muted">{q || status ? p.noMatch : p.none}</p>
+            <Link to="/admin/blog/new" className="mt-3 inline-block text-sm font-semibold text-admin-primary-strong hover:underline">
               {p.writeFirst}
             </Link>
           </div>
@@ -119,7 +119,7 @@ function AdminPosts() {
           <>
             {/* Desktop: bảng */}
             <table className="hidden w-full text-left text-sm md:table">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-[0.04em] text-slate-500 uppercase">
+              <thead className="border-b border-admin-border bg-admin-bg text-xs font-semibold tracking-[0.04em] text-admin-muted uppercase">
                 <tr>
                   <th scope="col" className="px-4 py-3">{p.colPost}</th>
                   <th scope="col" className="px-4 py-3">{p.colCategory}</th>
@@ -133,9 +133,9 @@ function AdminPosts() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {posts.data.data.map((post) => (
-                  <tr key={post.id} className="align-top hover:bg-slate-50/60">
+                  <tr key={post.id} className="align-top hover:bg-admin-bg/60">
                     <td className="max-w-md px-4 py-3">
-                      <Link to={`/admin/blog/${post.id}/edit`} className="font-semibold text-slate-900 hover:text-jade-700">
+                      <Link to={`/admin/blog/${post.id}/edit`} className="font-semibold text-admin-fg hover:text-admin-primary-strong">
                         {post.title}
                       </Link>
                       <p className="mt-0.5 truncate text-xs text-slate-400">/blog/{post.slug}</p>
@@ -145,7 +145,7 @@ function AdminPosts() {
                       <PostStatusBadge post={post} />
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap text-slate-600">{dateTime(post.published_at)}</td>
-                    <td className="px-4 py-3 whitespace-nowrap text-slate-500">{dateTime(post.updated_at)}</td>
+                    <td className="px-4 py-3 whitespace-nowrap text-admin-muted">{dateTime(post.updated_at)}</td>
                     <td className="px-4 py-3">
                       <RowActions post={post} onDelete={() => setToDelete(post)} />
                     </td>
@@ -159,12 +159,12 @@ function AdminPosts() {
               {posts.data.data.map((post) => (
                 <li key={post.id} className="p-4">
                   <div className="flex items-start justify-between gap-3">
-                    <Link to={`/admin/blog/${post.id}/edit`} className="min-w-0 font-semibold leading-6 text-slate-900">
+                    <Link to={`/admin/blog/${post.id}/edit`} className="min-w-0 font-semibold leading-6 text-admin-fg">
                       {post.title}
                     </Link>
                     <PostStatusBadge post={post} />
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-admin-muted">
                     {post.category?.name ?? p.uncategorized} · {dateTime(post.published_at ?? post.updated_at)}
                   </p>
                   <RowActions post={post} onDelete={() => setToDelete(post)} className="mt-3 justify-start" />
@@ -181,10 +181,10 @@ function AdminPosts() {
             {p.pageInfo(meta.current_page, meta.last_page, meta.total)}
           </span>
           <div className="flex gap-2">
-            <button type="button" disabled={page <= 1} onClick={() => update({ page: String(page - 1) })} className="h-9 rounded-lg px-3 ring-1 ring-slate-200 hover:bg-white disabled:opacity-40">
+            <button type="button" disabled={page <= 1} onClick={() => update({ page: String(page - 1) })} className="h-9 rounded-lg px-3 ring-1 ring-admin-border hover:bg-admin-card disabled:opacity-40">
               {p.prev}
             </button>
-            <button type="button" disabled={page >= meta.last_page} onClick={() => update({ page: String(page + 1) })} className="h-9 rounded-lg px-3 ring-1 ring-slate-200 hover:bg-white disabled:opacity-40">
+            <button type="button" disabled={page >= meta.last_page} onClick={() => update({ page: String(page + 1) })} className="h-9 rounded-lg px-3 ring-1 ring-admin-border hover:bg-admin-card disabled:opacity-40">
               {p.next}
             </button>
           </div>
@@ -202,13 +202,13 @@ function AdminPosts() {
           setToDelete(null)
         }}
       />
-    </AdminLayout>
+    </AdminPage>
   )
 }
 
 function RowActions({ post, onDelete, className }: { post: AdminPost; onDelete: () => void; className?: string }) {
   const p = useT().admin.posts
-  const icon = 'inline-flex size-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900'
+  const icon = 'inline-flex size-8 items-center justify-center rounded-lg text-admin-muted transition-colors hover:bg-slate-100 hover:text-admin-fg'
   return (
     <div className={cn('flex items-center justify-end gap-1', className)}>
       <Link to={`/admin/blog/${post.id}/edit`} aria-label={p.editLabel(post.title)} title={p.edit} className={icon}>
@@ -219,7 +219,7 @@ function RowActions({ post, onDelete, className }: { post: AdminPost; onDelete: 
           <ExternalLink aria-hidden="true" className="size-4" />
         </a>
       )}
-      <button type="button" onClick={onDelete} aria-label={p.deleteLabel(post.title)} title={p.delete} className={cn(icon, 'hover:bg-rose-50 hover:text-rose-600')}>
+      <button type="button" onClick={onDelete} aria-label={p.deleteLabel(post.title)} title={p.delete} className={cn(icon, 'hover:bg-red-50 hover:text-admin-danger')}>
         <Trash2 aria-hidden="true" className="size-4" />
       </button>
     </div>

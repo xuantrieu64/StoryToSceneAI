@@ -26,12 +26,12 @@ export function PlanDetailDialog({ plan, onClose, onEdit }: PlanDetailDialogProp
       {plan && (
         <>
           <AdminDialogBody>
-            <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl bg-linear-to-br from-jade-50 to-white p-4 ring-1 ring-jade-100">
+            <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl bg-linear-to-br from-admin-primary-light to-white p-4 ring-1 ring-admin-primary-soft">
               <div>
-                <p className="text-xs font-semibold tracking-[0.04em] text-jade-700 uppercase">{p.price}</p>
-                <p className="mt-0.5 text-2xl leading-8 font-bold tracking-[-0.02em] text-slate-900">
+                <p className="text-xs font-semibold tracking-[0.04em] text-admin-primary-strong uppercase">{p.price}</p>
+                <p className="mt-0.5 text-2xl leading-8 font-bold tracking-[-0.02em] text-admin-fg">
                   {formatPrice(plan.price_vnd)}
-                  <span className="ml-1.5 text-sm font-medium text-slate-500">/ {formatDuration(plan.duration_days, true)}</span>
+                  <span className="ml-1.5 text-sm font-medium text-admin-muted">/ {formatDuration(plan.duration_days, true)}</span>
                 </p>
               </div>
               <PlanStatusBadge active={plan.is_active} />
@@ -41,17 +41,17 @@ export function PlanDetailDialog({ plan, onClose, onEdit }: PlanDetailDialogProp
               <LimitList plan={plan} fields={projectLimitFields} />
             </DetailSection>
 
-            <DetailSection title={p.aiLimits} icon={<Sparkles aria-hidden="true" className="size-4 text-jade-600" />}>
+            <DetailSection title={p.aiLimits} icon={<Sparkles aria-hidden="true" className="size-4 text-admin-primary-strong" />}>
               <LimitList plan={plan} fields={aiLimitFields} />
             </DetailSection>
 
             <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 text-sm">
               <div>
-                <dt className="text-xs text-slate-500">ID</dt>
+                <dt className="text-xs text-admin-muted">ID</dt>
                 <dd className="font-medium text-slate-800">#{plan.id}</dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">{p.createdAt}</dt>
+                <dt className="text-xs text-admin-muted">{p.createdAt}</dt>
                 <dd className="font-medium text-slate-800">{formatDateTime(plan.created_at)}</dd>
               </div>
             </dl>
@@ -73,7 +73,7 @@ export function PlanDetailDialog({ plan, onClose, onEdit }: PlanDetailDialogProp
 function DetailSection({ title, icon, children }: { title: string; icon?: ReactNode; children: ReactNode }) {
   return (
     <section className="mt-5">
-      <h3 className="mb-2.5 flex items-center gap-2 text-sm font-bold text-slate-900">
+      <h3 className="mb-2.5 flex items-center gap-2 text-sm font-bold text-admin-fg">
         {icon}
         {title}
       </h3>
@@ -86,13 +86,13 @@ function LimitList({ plan, fields }: { plan: AdminPlan; fields: LimitField[] }) 
   return (
     <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
       {fields.map(({ key, label, unit, icon: Icon }) => (
-        <li key={key} className="flex items-center gap-3 rounded-xl px-3 py-2.5 ring-1 ring-slate-200">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-50 text-slate-500">
+        <li key={key} className="flex items-center gap-3 rounded-xl px-3 py-2.5 ring-1 ring-admin-border">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-admin-bg text-admin-muted">
             <Icon aria-hidden="true" className="size-4" />
           </span>
           <span className="min-w-0">
-            <span className="block truncate text-xs text-slate-500">{label}</span>
-            <span className={plan[key] === 0 ? 'text-sm font-semibold text-slate-400' : 'text-sm font-semibold text-slate-900'}>{formatLimit(plan[key], unit)}</span>
+            <span className="block truncate text-xs text-admin-muted">{label}</span>
+            <span className={plan[key] === 0 ? 'text-sm font-semibold text-slate-400' : 'text-sm font-semibold text-admin-fg'}>{formatLimit(plan[key], unit)}</span>
           </span>
         </li>
       ))}

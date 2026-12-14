@@ -43,7 +43,7 @@ export function SeoPreview({ title, description, url, image, siteName = 'StoryTo
             role="tab"
             aria-selected={tab === t}
             onClick={() => setTab(t)}
-            className={cn('h-8 flex-1 rounded-md text-xs font-semibold transition-colors', tab === t ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800')}
+            className={cn('h-8 flex-1 rounded-md text-xs font-semibold transition-colors', tab === t ? 'bg-admin-card text-admin-fg shadow-sm' : 'text-admin-muted hover:text-slate-800')}
           >
             {t === 'google' ? 'Google Search' : 'Facebook'}
           </button>
@@ -51,7 +51,7 @@ export function SeoPreview({ title, description, url, image, siteName = 'StoryTo
       </div>
 
       {tab === 'google' ? (
-        <div className="mt-3 rounded-xl border border-slate-200 bg-white p-4 font-[Arial,sans-serif]">
+        <div className="mt-3 rounded-xl border border-admin-border bg-admin-card p-4 font-[Arial,sans-serif]">
           <div className="flex items-center gap-2.5">
             <span className="grid size-7 place-items-center rounded-full bg-slate-100">
               <img src="/favicon.png" alt="" className="size-4" />
@@ -65,9 +65,9 @@ export function SeoPreview({ title, description, url, image, siteName = 'StoryTo
           <p className="mt-1 line-clamp-2 text-[13px] leading-5 text-[#4d5156]">{truncate(description || s.descriptionPlaceholder, 165)}</p>
         </div>
       ) : (
-        <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="mt-3 overflow-hidden rounded-xl border border-admin-border bg-admin-card">
           {image ? <img src={image} alt="" className="aspect-[1.91/1] w-full object-cover" /> : <div className="grid aspect-[1.91/1] place-items-center bg-slate-100 text-xs text-slate-400">{s.noImage}</div>}
-          <div className="border-t border-slate-200 bg-[#f0f2f5] px-3 py-2.5">
+          <div className="border-t border-admin-border bg-[#f0f2f5] px-3 py-2.5">
             <p className="truncate text-xs text-[#65676b] uppercase">{host}</p>
             <p className="mt-0.5 line-clamp-2 text-[15px] leading-5 font-semibold text-[#050505]">{title || s.untitled}</p>
             <p className="mt-0.5 line-clamp-1 text-[13px] text-[#65676b]">{description}</p>
@@ -81,7 +81,7 @@ export function SeoPreview({ title, description, url, image, siteName = 'StoryTo
 /** Bảng kiểm tra SEO On-page kèm điểm tổng. */
 export function SeoChecklist({ checks, score }: { checks: SeoCheck[]; score: number }) {
   const s = useT().admin.seoPreview
-  const tone = score >= 80 ? 'text-jade-700 bg-jade-50 ring-jade-100' : score >= 55 ? 'text-amber-700 bg-amber-50 ring-amber-100' : 'text-rose-700 bg-rose-50 ring-rose-100'
+  const tone = score >= 80 ? 'text-admin-primary-strong bg-admin-primary-light ring-admin-primary-soft' : score >= 55 ? 'text-amber-700 bg-amber-50 ring-amber-100' : 'text-red-700 bg-red-50 ring-red-100'
   const order = { bad: 0, warn: 1, good: 2 }
   const sorted = [...checks].sort((a, b) => order[a.status] - order[b.status])
 
@@ -95,11 +95,11 @@ export function SeoChecklist({ checks, score }: { checks: SeoCheck[]; score: num
         {sorted.map((check) => (
           <li key={check.id} className="flex gap-2 text-[13px] leading-5 text-slate-600">
             {check.status === 'good' ? (
-              <CircleCheck aria-label={s.good} className="mt-0.5 size-4 shrink-0 text-jade-600" />
+              <CircleCheck aria-label={s.good} className="mt-0.5 size-4 shrink-0 text-admin-primary-strong" />
             ) : check.status === 'warn' ? (
               <CircleAlert aria-label={s.warn} className="mt-0.5 size-4 shrink-0 text-amber-500" />
             ) : (
-              <CircleX aria-label={s.bad} className="mt-0.5 size-4 shrink-0 text-rose-500" />
+              <CircleX aria-label={s.bad} className="mt-0.5 size-4 shrink-0 text-red-500" />
             )}
             <span>{check.message}</span>
           </li>

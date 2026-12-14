@@ -26,7 +26,7 @@ import {
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { deletePlan, fetchAdminPlans, planKeys, setPlanActive, type AdminPlan } from '@/features/admin/api/plans-api'
-import { AdminLayout } from '@/features/admin/components/AdminLayout'
+import { AdminPage } from '@/features/admin/components/AdminPage'
 import { PlanDetailDialog } from '@/features/admin/components/plans/PlanDetailDialog'
 import { PlanFormDialog } from '@/features/admin/components/plans/PlanFormDialog'
 import { PlanStatusBadge } from '@/features/admin/components/plans/PlanStatusBadge'
@@ -135,14 +135,14 @@ function AdminPlans() {
     <button
       type="button"
       onClick={() => setForm({ open: true, plan: null })}
-      className="inline-flex h-10 items-center gap-2 rounded-xl bg-jade-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-jade-700"
+      className="inline-flex h-10 items-center gap-2 rounded-xl bg-admin-primary px-4 text-sm font-semibold text-admin-primary-foreground shadow-sm hover:bg-admin-primary-hover"
     >
       <Plus aria-hidden="true" className="size-4" /> {p.add}
     </button>
   )
 
   return (
-    <AdminLayout
+    <AdminPage
       title={p.title}
       description={p.description}
       actions={addButton}
@@ -163,7 +163,7 @@ function AdminPlans() {
       </div>
 
       {/* Bộ lọc */}
-      <div className="mt-4 flex flex-col gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200 md:flex-row md:items-center md:justify-between">
+      <div className="mt-4 flex flex-col gap-3 rounded-2xl bg-admin-card p-3 ring-1 ring-admin-border md:flex-row md:items-center md:justify-between">
         <div role="tablist" aria-label={p.filterLabel} className="flex gap-1 overflow-x-auto">
           {statusTabs.map((tab) => {
             const count = tab.value === 'active' ? stats.active : tab.value === 'inactive' ? stats.inactive : stats.total
@@ -177,12 +177,12 @@ function AdminPlans() {
                 onClick={() => update({ status: tab.value || undefined, page: undefined })}
                 className={cn(
                   'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm font-medium whitespace-nowrap transition-colors',
-                  selected ? 'bg-jade-50 text-jade-700' : 'text-slate-600 hover:bg-slate-100',
+                  selected ? 'bg-admin-primary-light text-admin-primary-strong' : 'text-slate-600 hover:bg-slate-100',
                 )}
               >
                 {p[tab.label]}
                 {!plans.isPending && (
-                  <span className={cn('rounded-full px-1.5 text-xs leading-5 font-semibold', selected ? 'bg-jade-100 text-jade-800' : 'bg-slate-100 text-slate-500')}>{count}</span>
+                  <span className={cn('rounded-full px-1.5 text-xs leading-5 font-semibold', selected ? 'bg-admin-primary-soft text-admin-primary-strong' : 'bg-slate-100 text-admin-muted')}>{count}</span>
                 )}
               </button>
             )
@@ -196,7 +196,7 @@ function AdminPlans() {
             onChange={(e) => update({ q: e.target.value || undefined, page: undefined }, true)}
             placeholder={p.searchPlaceholder}
             aria-label={p.searchLabel}
-            className="h-9 w-full rounded-lg border border-slate-200 pr-3 pl-9 text-sm outline-none focus:border-jade-500 focus:ring-2 focus:ring-jade-500/15 [&::-webkit-search-cancel-button]:hidden"
+            className="h-9 w-full rounded-lg border border-admin-border pr-3 pl-9 text-sm outline-none focus:border-admin-primary focus:ring-2 focus:ring-admin-primary/15 [&::-webkit-search-cancel-button]:hidden"
           />
           {q && (
             <button type="button" onClick={() => update({ q: undefined, page: undefined }, true)} aria-label={p.clearSearch} className="absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700">
@@ -207,7 +207,7 @@ function AdminPlans() {
       </div>
 
       {/* Danh sách */}
-      <div className="mt-4 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
+      <div className="mt-4 overflow-hidden rounded-2xl bg-admin-card ring-1 ring-admin-border">
         {plans.isPending ? (
           <TableSkeleton />
         ) : plans.isError ? (
@@ -217,7 +217,7 @@ function AdminPlans() {
             title={p.loadFailed}
             description={apiErrorMessage(plans.error)}
             action={
-              <button type="button" onClick={() => plans.refetch()} disabled={plans.isFetching} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-50">
+              <button type="button" onClick={() => plans.refetch()} disabled={plans.isFetching} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-slate-700 ring-1 ring-admin-border hover:bg-admin-bg disabled:opacity-50">
                 <RotateCw aria-hidden="true" className={cn('size-4', plans.isFetching && 'animate-spin')} /> {t.common.retry}
               </button>
             }
@@ -229,7 +229,7 @@ function AdminPlans() {
               title={p.noMatchTitle}
               description={q ? p.noMatchQuery(q) : p.noMatchStatus}
               action={
-                <button type="button" onClick={() => update({ q: undefined, status: undefined, page: undefined })} className="text-sm font-semibold text-jade-700 hover:underline">
+                <button type="button" onClick={() => update({ q: undefined, status: undefined, page: undefined })} className="text-sm font-semibold text-admin-primary-strong hover:underline">
                   {p.clearFilters}
                 </button>
               }
@@ -247,7 +247,7 @@ function AdminPlans() {
             {/* Tablet & desktop: bảng (cột phụ ẩn bớt ở màn hẹp, xem đủ trong tooltip "Hạn mức") */}
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-[0.04em] whitespace-nowrap text-slate-500 uppercase">
+                <thead className="border-b border-admin-border bg-admin-bg text-xs font-semibold tracking-[0.04em] whitespace-nowrap text-admin-muted uppercase">
                   <tr>
                     <th scope="col" className="w-12 px-3 py-3 pl-4">ID</th>
                     <th scope="col" className="hidden px-3 py-3 lg:table-cell">{p.colCode}</th>
@@ -263,14 +263,14 @@ function AdminPlans() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {rows.map((plan) => (
-                    <tr key={plan.id} className={cn('hover:bg-slate-50/60', deletingId === plan.id && 'pointer-events-none opacity-50')}>
+                    <tr key={plan.id} className={cn('hover:bg-admin-bg/60', deletingId === plan.id && 'pointer-events-none opacity-50')}>
                       <td className="px-3 py-3 pl-4 text-slate-400 tabular-nums">#{plan.id}</td>
                       <td className="hidden px-3 py-3 lg:table-cell">
                         <CodeChip code={plan.code} />
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-1.5">
-                          <button type="button" onClick={() => setViewing(plan)} className="truncate text-left font-semibold text-slate-900 hover:text-jade-700">
+                          <button type="button" onClick={() => setViewing(plan)} className="truncate text-left font-semibold text-admin-fg hover:text-admin-primary-strong">
                             {plan.name}
                           </button>
                           <LimitsTooltip plan={plan} />
@@ -280,7 +280,7 @@ function AdminPlans() {
                         </div>
                       </td>
                       <td className="px-3 py-3 text-right whitespace-nowrap">
-                        <span className={cn('font-semibold tabular-nums', plan.price_vnd === 0 ? 'text-jade-700' : 'text-slate-900')}>{formatPrice(plan.price_vnd)}</span>
+                        <span className={cn('font-semibold tabular-nums', plan.price_vnd === 0 ? 'text-admin-primary-strong' : 'text-admin-fg')}>{formatPrice(plan.price_vnd)}</span>
                         <p className="text-xs text-slate-400 lg:hidden">/ {formatDuration(plan.duration_days)}</p>
                       </td>
                       <td className="hidden px-3 py-3 text-right whitespace-nowrap text-slate-600 tabular-nums lg:table-cell">{formatDuration(plan.duration_days)}</td>
@@ -289,7 +289,7 @@ function AdminPlans() {
                       <td className="px-3 py-3">
                         <PlanStatusBadge active={plan.is_active} />
                       </td>
-                      <td className="hidden px-3 py-3 whitespace-nowrap text-slate-500 xl:table-cell">{formatDate(plan.created_at)}</td>
+                      <td className="hidden px-3 py-3 whitespace-nowrap text-admin-muted xl:table-cell">{formatDate(plan.created_at)}</td>
                       <td className="px-3 py-3 pr-4">
                         <RowActions plan={plan} toggling={togglingId === plan.id} {...actions} />
                       </td>
@@ -305,7 +305,7 @@ function AdminPlans() {
                 <li key={plan.id} className={cn('p-4', deletingId === plan.id && 'opacity-50')}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <button type="button" onClick={() => setViewing(plan)} className="text-left font-semibold leading-6 text-slate-900">
+                      <button type="button" onClick={() => setViewing(plan)} className="text-left font-semibold leading-6 text-admin-fg">
                         {plan.name}
                       </button>
                       <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-400">
@@ -316,10 +316,10 @@ function AdminPlans() {
                     <PlanStatusBadge active={plan.is_active} />
                   </div>
                   <p className="mt-2 text-sm">
-                    <span className="font-bold text-slate-900">{formatPrice(plan.price_vnd)}</span>
-                    <span className="text-slate-500"> / {formatDuration(plan.duration_days)}</span>
+                    <span className="font-bold text-admin-fg">{formatPrice(plan.price_vnd)}</span>
+                    <span className="text-admin-muted"> / {formatDuration(plan.duration_days)}</span>
                   </p>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-admin-muted">
                     {p.rowSummary(formatNumber(plan.max_active_projects), formatNumber(plan.max_story_words), formatDate(plan.created_at))}
                   </p>
                   <RowActions plan={plan} toggling={togglingId === plan.id} {...actions} className="mt-3 justify-start" />
@@ -337,13 +337,13 @@ function AdminPlans() {
           </span>
           {lastPage > 1 && (
             <div className="flex items-center gap-2">
-              <button type="button" disabled={page <= 1} onClick={() => update({ page: page - 1 > 1 ? String(page - 1) : undefined })} className="inline-flex h-9 items-center gap-1 rounded-lg px-3 ring-1 ring-slate-200 hover:bg-white disabled:opacity-40">
+              <button type="button" disabled={page <= 1} onClick={() => update({ page: page - 1 > 1 ? String(page - 1) : undefined })} className="inline-flex h-9 items-center gap-1 rounded-lg px-3 ring-1 ring-admin-border hover:bg-admin-card disabled:opacity-40">
                 <ChevronLeft aria-hidden="true" className="size-4" /> {p.prev}
               </button>
               <span className="px-1 tabular-nums">
                 {page}/{lastPage}
               </span>
-              <button type="button" disabled={page >= lastPage} onClick={() => update({ page: String(page + 1) })} className="inline-flex h-9 items-center gap-1 rounded-lg px-3 ring-1 ring-slate-200 hover:bg-white disabled:opacity-40">
+              <button type="button" disabled={page >= lastPage} onClick={() => update({ page: String(page + 1) })} className="inline-flex h-9 items-center gap-1 rounded-lg px-3 ring-1 ring-admin-border hover:bg-admin-card disabled:opacity-40">
                 {p.next} <ChevronRight aria-hidden="true" className="size-4" />
               </button>
             </div>
@@ -377,7 +377,7 @@ function AdminPlans() {
           setToDelete(null)
         }}
       />
-    </AdminLayout>
+    </AdminPage>
   )
 }
 
@@ -385,19 +385,19 @@ function AdminPlans() {
 
 const statTones = {
   slate: 'bg-slate-100 text-slate-600',
-  jade: 'bg-jade-50 text-jade-700',
+  jade: 'bg-admin-primary-light text-admin-primary-strong',
   amber: 'bg-amber-50 text-amber-700',
 } as const
 
 function StatCard({ icon: Icon, label, value, loading, tone }: { icon: LucideIcon; label: string; value: number; loading: boolean; tone: keyof typeof statTones }) {
   return (
-    <div className="flex items-center gap-4 rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+    <div className="flex items-center gap-4 rounded-2xl bg-admin-card p-4 ring-1 ring-admin-border">
       <span className={cn('grid size-11 shrink-0 place-items-center rounded-xl', statTones[tone])}>
         <Icon aria-hidden="true" className="size-5" />
       </span>
       <div className="min-w-0">
-        <p className="truncate text-[13px] text-slate-500">{label}</p>
-        {loading ? <span className="mt-1 block h-7 w-10 animate-pulse rounded-md bg-slate-100" /> : <p className="text-2xl leading-8 font-bold tracking-[-0.02em] text-slate-900 tabular-nums">{value}</p>}
+        <p className="truncate text-[13px] text-admin-muted">{label}</p>
+        {loading ? <span className="mt-1 block h-7 w-10 animate-pulse rounded-md bg-slate-100" /> : <p className="text-2xl leading-8 font-bold tracking-[-0.02em] text-admin-fg tabular-nums">{value}</p>}
       </div>
     </div>
   )
@@ -415,7 +415,7 @@ function LimitsTooltip({ plan }: { plan: AdminPlan }) {
       <Tooltip.Trigger
         delay={150}
         aria-label={p.viewLimits(plan.name)}
-        className="grid size-6 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-jade-50 hover:text-jade-700 focus-visible:ring-2 focus-visible:ring-jade-500/40 focus-visible:outline-none"
+        className="grid size-6 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-admin-primary-light hover:text-admin-primary-strong focus-visible:ring-2 focus-visible:ring-admin-primary/40 focus-visible:outline-none"
       >
         <Gauge aria-hidden="true" className="size-3.5" />
       </Tooltip.Trigger>
@@ -426,9 +426,9 @@ function LimitsTooltip({ plan }: { plan: AdminPlan }) {
             <dl className="flex flex-col gap-1.5">
               {[...projectLimitFields, ...aiLimitFields].map(({ key, label, unit, icon: Icon }) => (
                 <div key={key} className="flex items-center gap-2">
-                  <Icon aria-hidden="true" className="size-3.5 shrink-0 text-jade-200" />
+                  <Icon aria-hidden="true" className="size-3.5 shrink-0 text-admin-primary-border" />
                   <dt className="min-w-0 flex-1 truncate text-slate-300">{label}</dt>
-                  <dd className={cn('font-semibold tabular-nums', plan[key] === 0 ? 'text-slate-500' : 'text-white')}>{formatLimit(plan[key], unit)}</dd>
+                  <dd className={cn('font-semibold tabular-nums', plan[key] === 0 ? 'text-admin-muted' : 'text-white')}>{formatLimit(plan[key], unit)}</dd>
                 </div>
               ))}
             </dl>
@@ -451,7 +451,7 @@ type RowActionsProps = {
 
 function RowActions({ plan, toggling, className, onView, onEdit, onToggle, onDelete }: RowActionsProps) {
   const p = useT().admin.plans
-  const icon = 'inline-flex size-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50'
+  const icon = 'inline-flex size-8 items-center justify-center rounded-lg text-admin-muted transition-colors hover:bg-slate-100 hover:text-admin-fg disabled:opacity-50'
   const toggleLabel = plan.is_active ? p.deactivate : p.activate
   return (
     <div className={cn('flex items-center justify-end gap-0.5', className)}>
@@ -467,11 +467,11 @@ function RowActions({ plan, toggling, className, onView, onEdit, onToggle, onDel
         disabled={toggling}
         aria-label={`${toggleLabel} “${plan.name}”`}
         title={toggleLabel}
-        className={cn(icon, plan.is_active ? 'hover:bg-amber-50 hover:text-amber-700' : 'text-jade-600 hover:bg-jade-50 hover:text-jade-700')}
+        className={cn(icon, plan.is_active ? 'hover:bg-amber-50 hover:text-amber-700' : 'text-admin-primary-strong hover:bg-admin-primary-light hover:text-admin-primary-strong')}
       >
         {toggling ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : plan.is_active ? <PowerOff aria-hidden="true" className="size-4" /> : <Power aria-hidden="true" className="size-4" />}
       </button>
-      <button type="button" onClick={() => onDelete(plan)} aria-label={p.deleteLabel(plan.name)} title={p.delete} className={cn(icon, 'hover:bg-rose-50 hover:text-rose-600')}>
+      <button type="button" onClick={() => onDelete(plan)} aria-label={p.deleteLabel(plan.name)} title={p.delete} className={cn(icon, 'hover:bg-red-50 hover:text-admin-danger')}>
         <Trash2 aria-hidden="true" className="size-4" />
       </button>
     </div>
@@ -482,7 +482,7 @@ function TableSkeleton() {
   const p = useT().admin.plans
   return (
     <div aria-busy="true" aria-label={p.loadingList} className="divide-y divide-slate-100">
-      <div className="h-11 bg-slate-50" />
+      <div className="h-11 bg-admin-bg" />
       {Array.from({ length: 5 }, (_, i) => (
         <div key={i} className="flex items-center gap-4 px-4 py-4">
           <span className="h-4 w-8 animate-pulse rounded bg-slate-100" />
@@ -499,9 +499,9 @@ function TableSkeleton() {
 function StateMessage({ icon, title, description, action, tone = 'slate' }: { icon: ReactNode; title: string; description: string; action?: ReactNode; tone?: 'slate' | 'rose' }) {
   return (
     <div className="flex flex-col items-center px-6 py-12 text-center">
-      <span className={cn('grid size-12 place-items-center rounded-2xl', tone === 'rose' ? 'bg-rose-50 text-rose-600' : 'bg-jade-50 text-jade-700')}>{icon}</span>
-      <p className="mt-3 text-base font-semibold text-slate-900">{title}</p>
-      <p className="mt-1 max-w-md text-sm text-slate-500">{description}</p>
+      <span className={cn('grid size-12 place-items-center rounded-2xl', tone === 'rose' ? 'bg-red-50 text-admin-danger' : 'bg-admin-primary-light text-admin-primary-strong')}>{icon}</span>
+      <p className="mt-3 text-base font-semibold text-admin-fg">{title}</p>
+      <p className="mt-1 max-w-md text-sm text-admin-muted">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   )

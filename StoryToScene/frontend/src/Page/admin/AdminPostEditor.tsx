@@ -16,7 +16,7 @@ import {
   type PostStatus,
   type PreviewResult,
 } from '@/features/admin/api/admin-api'
-import { AdminLayout } from '@/features/admin/components/AdminLayout'
+import { AdminPage } from '@/features/admin/components/AdminPage'
 import { PostStatusBadge } from '@/features/admin/components/PostStatusBadge'
 import { ImageField } from '@/features/admin/components/editor/ImageField'
 import { MarkdownEditor } from '@/features/admin/components/editor/MarkdownEditor'
@@ -83,8 +83,8 @@ const fromLocalInput = (value: string) => (value ? new Date(value).toISOString()
 
 const inputClass = (error?: string) =>
   cn(
-    'w-full rounded-xl border bg-white px-3.5 text-[15px] text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:ring-2',
-    error ? 'border-rose-300 focus:border-rose-400 focus:ring-rose-500/15' : 'border-slate-200 focus:border-jade-500 focus:ring-jade-500/15',
+    'w-full rounded-xl border bg-admin-card px-3.5 text-[15px] text-admin-fg outline-none transition-colors placeholder:text-slate-400 focus:ring-2',
+    error ? 'border-red-300 focus:border-red-400 focus:ring-red-500/15' : 'border-admin-border focus:border-admin-primary focus:ring-admin-primary/15',
   )
 
 /** Quản trị – tạo / sửa bài viết (/admin/blog/new, /admin/blog/:postId/edit). */
@@ -98,16 +98,16 @@ function AdminPostEditor() {
 
   if (!isNew && existing.isPending) {
     return (
-      <AdminLayout title={e.editTitle}>
-        <p className="rounded-2xl bg-white p-8 text-center text-sm text-slate-500 ring-1 ring-slate-200">{e.loading}</p>
-      </AdminLayout>
+      <AdminPage title={e.editTitle}>
+        <p className="rounded-2xl bg-admin-card p-8 text-center text-sm text-admin-muted ring-1 ring-admin-border">{e.loading}</p>
+      </AdminPage>
     )
   }
   if (!isNew && existing.isError) {
     return (
-      <AdminLayout title={e.editTitle}>
-        <p className="rounded-2xl bg-white p-8 text-center text-sm text-rose-600 ring-1 ring-slate-200">{apiErrorMessage(existing.error, e.loadFailed)}</p>
-      </AdminLayout>
+      <AdminPage title={e.editTitle}>
+        <p className="rounded-2xl bg-admin-card p-8 text-center text-sm text-admin-danger ring-1 ring-admin-border">{apiErrorMessage(existing.error, e.loadFailed)}</p>
+      </AdminPage>
     )
   }
 
@@ -242,18 +242,18 @@ function EditorForm({ post }: { post: AdminPost | null }) {
   const busy = save.isPending
 
   return (
-    <AdminLayout
+    <AdminPage
       title={post ? e.editTitle : e.newTitle}
       actions={
         <>
           {post && <PostStatusBadge post={post} />}
-          {dirty && <span className="text-xs text-amber-600">{t.common.unsavedChanges}</span>}
+          {dirty && <span className="text-xs text-admin-warning">{t.common.unsavedChanges}</span>}
           <button
             type="button"
             onClick={async () => {
               setFullPreview(buildPreviewPost(await loadPreview()))
             }}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-3.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-admin-card px-3.5 text-sm font-semibold text-slate-700 ring-1 ring-admin-border hover:bg-admin-bg"
           >
             {previewLoading ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Eye aria-hidden="true" className="size-4" />} {e.preview}
           </button>
@@ -261,7 +261,7 @@ function EditorForm({ post }: { post: AdminPost | null }) {
             type="button"
             disabled={busy}
             onClick={() => save.mutate('draft')}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-3.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-60"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-admin-card px-3.5 text-sm font-semibold text-slate-700 ring-1 ring-admin-border hover:bg-admin-bg disabled:opacity-60"
           >
             {isPublished ? e.toDraft : e.saveDraft}
           </button>
@@ -269,7 +269,7 @@ function EditorForm({ post }: { post: AdminPost | null }) {
             type="button"
             disabled={busy}
             onClick={() => save.mutate('published')}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-jade-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-jade-700 disabled:opacity-60"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-admin-primary px-4 text-sm font-semibold text-admin-primary-foreground shadow-sm hover:bg-admin-primary-hover disabled:opacity-60"
           >
             {busy && <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />}
             {isPublished ? e.update : e.publish}
@@ -277,7 +277,7 @@ function EditorForm({ post }: { post: AdminPost | null }) {
         </>
       }
     >
-      <Link to="/admin/blog" className="-mt-3 mb-5 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-900">
+      <Link to="/admin/blog" className="-mt-3 mb-5 inline-flex items-center gap-1.5 text-sm text-admin-muted hover:text-admin-fg">
         <ArrowLeft aria-hidden="true" className="size-4" /> {e.allPosts}
       </Link>
 
@@ -291,7 +291,7 @@ function EditorForm({ post }: { post: AdminPost | null }) {
 
             <Field label={e.slugLabel} htmlFor="post-slug" error={errors.slug} hint={e.slugHint}>
               <div className="flex">
-                <span className="inline-flex shrink-0 items-center rounded-l-xl border border-r-0 border-slate-200 bg-slate-50 px-3 text-sm text-slate-500">/blog/</span>
+                <span className="inline-flex shrink-0 items-center rounded-l-xl border border-r-0 border-admin-border bg-admin-bg px-3 text-sm text-admin-muted">/blog/</span>
                 <input
                   id="post-slug"
                   value={form.slug}
@@ -310,7 +310,7 @@ function EditorForm({ post }: { post: AdminPost | null }) {
                   }}
                   aria-label={e.regenerateSlug}
                   title={e.regenerateSlugTitle}
-                  className="ml-2 grid size-11 shrink-0 place-items-center rounded-xl text-slate-500 ring-1 ring-slate-200 hover:bg-slate-50"
+                  className="ml-2 grid size-11 shrink-0 place-items-center rounded-xl text-admin-muted ring-1 ring-admin-border hover:bg-admin-bg"
                 >
                   <RefreshCw aria-hidden="true" className="size-4" />
                 </button>
@@ -325,7 +325,7 @@ function EditorForm({ post }: { post: AdminPost | null }) {
           <div>
             <label htmlFor="post-content" className="mb-1.5 flex items-center justify-between text-sm leading-5 font-medium text-slate-700">
               {e.content}
-              {preview && <span className="text-xs font-normal text-slate-500">{e.readingMinutes(preview.reading_minutes)}</span>}
+              {preview && <span className="text-xs font-normal text-admin-muted">{e.readingMinutes(preview.reading_minutes)}</span>}
             </label>
             <MarkdownEditor
               id="post-content"
@@ -335,15 +335,15 @@ function EditorForm({ post }: { post: AdminPost | null }) {
               error={errors.content}
               preview={
                 previewLoading ? (
-                  <p className="text-sm text-slate-500">{e.generatingPreview}</p>
+                  <p className="text-sm text-admin-muted">{e.generatingPreview}</p>
                 ) : preview?.html ? (
                   <ArticleContent html={preview.html} className="max-w-[720px]" />
                 ) : (
-                  <p className="text-sm text-slate-500">{e.noContent}</p>
+                  <p className="text-sm text-admin-muted">{e.noContent}</p>
                 )
               }
             />
-            {errors.content && <p className="mt-1.5 text-xs text-rose-600">{errors.content}</p>}
+            {errors.content && <p className="mt-1.5 text-xs text-admin-danger">{errors.content}</p>}
           </div>
         </div>
 
@@ -371,7 +371,7 @@ function EditorForm({ post }: { post: AdminPost | null }) {
               />
             </Field>
             {post && (
-              <dl className="grid grid-cols-2 gap-2 text-xs text-slate-500">
+              <dl className="grid grid-cols-2 gap-2 text-xs text-admin-muted">
                 <dt>{e.author}</dt>
                 <dd className="text-right text-slate-700">{post.author?.name ?? '—'}</dd>
                 <dt>{e.updatedAt}</dt>
@@ -400,7 +400,7 @@ function EditorForm({ post }: { post: AdminPost | null }) {
             <Field label={e.tagsLabel} error={errors.tags ?? Object.entries(errors).find(([k]) => k.startsWith('tags.'))?.[1]}>
               <TagInput value={form.tags} onChange={(v) => set('tags', v)} suggestions={tags.data?.map((t) => t.name) ?? []} />
             </Field>
-            <Link to="/admin/blog/taxonomies" className="text-xs font-semibold text-jade-700 hover:underline">
+            <Link to="/admin/blog/taxonomies" className="text-xs font-semibold text-admin-primary-strong hover:underline">
               {e.manageTaxonomies}
             </Link>
           </Card>
@@ -455,10 +455,10 @@ function EditorForm({ post }: { post: AdminPost | null }) {
       <Dialog.Root open={fullPreview !== null} onOpenChange={(open) => !open && setFullPreview(null)}>
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 z-50 bg-slate-900/40" />
-          <Dialog.Popup className="fixed inset-2 z-50 flex flex-col overflow-hidden rounded-2xl bg-white shadow-2xl outline-none sm:inset-6">
-            <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-              <Dialog.Title className="text-sm font-semibold text-slate-900">{e.previewDialogTitle}</Dialog.Title>
-              <Dialog.Close aria-label={e.closePreview} className="grid size-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100">
+          <Dialog.Popup className="fixed inset-2 z-50 flex flex-col overflow-hidden rounded-2xl bg-admin-card shadow-2xl outline-none sm:inset-6">
+            <div className="flex items-center justify-between gap-3 border-b border-admin-border px-4 py-3">
+              <Dialog.Title className="text-sm font-semibold text-admin-fg">{e.previewDialogTitle}</Dialog.Title>
+              <Dialog.Close aria-label={e.closePreview} className="grid size-9 place-items-center rounded-lg text-admin-muted hover:bg-slate-100">
                 <X aria-hidden="true" className="size-5" />
               </Dialog.Close>
             </div>
@@ -468,14 +468,14 @@ function EditorForm({ post }: { post: AdminPost | null }) {
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>
-    </AdminLayout>
+    </AdminPage>
   )
 }
 
 function Card({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-4 rounded-2xl bg-white p-4 ring-1 ring-slate-200 sm:p-5">
-      {title && <h2 className="text-sm font-bold tracking-[0.02em] text-slate-900">{title}</h2>}
+    <section className="flex flex-col gap-4 rounded-2xl bg-admin-card p-4 ring-1 ring-admin-border sm:p-5">
+      {title && <h2 className="text-sm font-bold tracking-[0.02em] text-admin-fg">{title}</h2>}
       {children}
     </section>
   )
@@ -491,14 +491,14 @@ function Field({ label, htmlFor, error, hint, counter, children }: { label: stri
         {counter && <span className="text-xs text-slate-400 tabular-nums">{counter}</span>}
       </div>
       {children}
-      {error ? <p className="mt-1.5 text-xs leading-4 text-rose-600">{error}</p> : hint ? <p className="mt-1.5 text-xs leading-4 text-slate-500">{hint}</p> : null}
+      {error ? <p className="mt-1.5 text-xs leading-4 text-admin-danger">{error}</p> : hint ? <p className="mt-1.5 text-xs leading-4 text-admin-muted">{hint}</p> : null}
     </div>
   )
 }
 
 function LengthCounter({ length, range }: { length: number; range: { min: number; max: number } }) {
   const e = useT().admin.editor
-  const tone = length === 0 ? 'text-slate-400' : length < range.min ? 'text-amber-600' : length > range.max ? 'text-rose-600' : 'text-jade-700'
+  const tone = length === 0 ? 'text-slate-400' : length < range.min ? 'text-admin-warning' : length > range.max ? 'text-admin-danger' : 'text-admin-primary-strong'
   return (
     <span className={cn('font-medium', tone)}>
       {e.lengthCounter(length, range.min, range.max)}
