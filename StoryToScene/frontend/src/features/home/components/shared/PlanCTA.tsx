@@ -1,5 +1,6 @@
 
 import { cn } from '@/lib/utils'
+import { paths } from '@/routes/paths'
 import { homeButton } from './button-styles'
 import { ActionLink } from './ActionLink'
 
@@ -15,10 +16,12 @@ export function PlanCTA({
     className,
 }: PlanCTAProps) {
     const isFree = planCode === 'free'
+    /** Gói trả phí mặc định đi tới trang Thanh toán (/checkout?plan=<code>). */
+    const target = href ?? (isFree ? undefined : paths.checkoutPlan(planCode))
 
     return (
         <ActionLink
-            href={href}
+            href={target}
             unavailableLabel="Thanh toán trực tuyến sắp ra mắt"
             className={cn(
                 'mt-8',
