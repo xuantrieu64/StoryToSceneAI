@@ -2,24 +2,19 @@ import { Check, CircleCheck, Crown, ReceiptText } from 'lucide-react'
 import { useT } from '@/i18n'
 import { formatNumberVN } from '@/lib/format'
 import type { Plan } from '@/types/plan'
-import type { MockCoupon } from '../data/checkout.mock'
 import type { CheckoutTotals } from '../lib/pricing'
-import { CouponField } from './CouponField'
 
 type OrderSummaryProps = {
   plan: Plan
   orderCode: string
   totals: CheckoutTotals
-  coupon: MockCoupon | null
-  onCouponChange: (coupon: MockCoupon | null) => void
-  locked?: boolean
 }
 
 const money = (value: number) => `${formatNumberVN(value)} đ`
 
 function useBenefits(plan: Plan) {
   const b = useT().checkout.order.benefits
-  const shots = Math.floor(plan.included_video_credits / 10)
+  const shots = Math.max(0, Math.floor(plan.included_video_credits / 10))
   const items = [
     b.videoCredits(formatNumberVN(plan.included_video_credits), shots),
     b.projects(plan.max_active_projects),
@@ -32,7 +27,7 @@ function useBenefits(plan: Plan) {
   return items
 }
 
-export function OrderSummary({ plan, orderCode, totals, coupon, onCouponChange, locked = false }: OrderSummaryProps) {
+export function OrderSummary({ plan, orderCode, totals }: OrderSummaryProps) {
   const t = useT().checkout.order
   const benefits = useBenefits(plan)
   const description = t.descriptions[plan.code] ?? t.descriptions.fallback
@@ -86,23 +81,11 @@ export function OrderSummary({ plan, orderCode, totals, coupon, onCouponChange, 
         </ul>
       </div>
 
-      {/* Mã giảm giá + tổng tiền chốt ở đáy card (khi card được kéo giãn bằng cột bên phải) */}
-      <div className="mt-auto border-t border-slate-100 pt-5">
-        <CouponField applied={coupon} onApply={onCouponChange} disabled={locked} />
-      </div>
-
       {/* Tổng tiền */}
       <dl className="m-0 flex flex-col gap-2.5 border-t border-slate-100 pt-5 text-sm">
         <div className="flex items-center justify-between gap-3">
           <dt className="text-slate-600">{t.price}</dt>
           <dd className="m-0 font-semibold text-slate-900 tabular-nums">{money(totals.price)}</dd>
-        </div>
-        <div className="flex items-center justify-between gap-3">
-          <dt className="text-slate-600">
-            {t.discount}
-            {coupon && <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-2xs font-semibold text-slate-600">{coupon.code}</span>}
-          </dt>
-          <dd className={`m-0 font-semibold tabular-nums ${totals.discount > 0 ? 'text-jade-700' : 'text-slate-400'}`}>−{money(totals.discount)}</dd>
         </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-jade-50 px-4 py-3.5">
           <dt className="text-base font-bold whitespace-nowrap text-slate-900">{t.total}</dt>
