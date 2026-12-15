@@ -68,4 +68,16 @@ return [
         'api_key' => env('HEYGEN_API_KEY'),
         'base_url' => env('HEYGEN_BASE_URL', 'https://api.heygen.com'),
     ],
+    'vietqr' => [
+        'bank_id' => env('VIETQR_BANK_ID', 'MB'), // Mã ngân hàng NAPAS: MB
+        'bank_name' => env('VIETQR_BANK_NAME', 'MB Bank'),
+        'account_no' => env('VIETQR_ACCOUNT_NO'),
+        'account_name' => env('VIETQR_ACCOUNT_NAME'),
+        'template' => env('VIETQR_TEMPLATE', 'compact2'),
+        'webhook_api_key' => env('VIETQR_WEBHOOK_API_KEY'),
+        'webhook_hmac_secret' => env('VIETQR_WEBHOOK_HMAC_SECRET'),
+        'webhook_allowed_ips' => env('VIETQR_WEBHOOK_ALLOWED_IPS', ''),
+        'order_prefix' => env('VIETQR_ORDER_PREFIX', 'STS'),
+        'order_ttl_minutes' => (int) env('VIETQR_ORDER_TTL_MINUTES', 15),
+    ],
 ];

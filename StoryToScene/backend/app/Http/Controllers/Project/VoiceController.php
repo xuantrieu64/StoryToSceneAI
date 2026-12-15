@@ -32,7 +32,7 @@ class VoiceController extends Controller
                 'resona_configured' => $data['resona_configured'],
                 'elevenlabs_configured' => $data['resona_configured'],
             ],
-        ]);
+        ]); 
     }
 
     public function updateSetting(Request $request, Project $project): JsonResponse

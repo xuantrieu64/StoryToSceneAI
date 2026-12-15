@@ -9,6 +9,7 @@ use App\Models\CreditWallet;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\UserQuota;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -69,6 +70,7 @@ class CreditWalletService
             return $wallet->fresh();
         });
     }
+
 
     /**
      * Cấp hoặc làm mới quỹ Điểm tạo video theo gói (PLAN_UPGRADE / PLAN_CYCLE_RESET),
@@ -132,6 +134,7 @@ class CreditWalletService
         });
     }
 
+
     /**
      * Cộng điểm nạp lẻ từ gói credit_packages vào ngăn usable_credits (tích lũy vĩnh viễn).
      */
@@ -170,6 +173,53 @@ class CreditWalletService
 
             return $wallet->fresh();
         });
+    }
+
+    /**
+     * Cộng dồn Điểm tạo video của gói vào `plan_credits` và cập nhật `user_quotas`
+     * bên trong transaction đã khóa ví (`withUserWalletLock`) — dùng cho thanh toán gói (gia hạn / nâng cấp).
+     */
+    public function applySubscriptionPlanInTransaction(
+        User $user,
+        Plan $plan,
+        string $transactionType,
+        string $uniqueKey,
+        CarbonInterface $cycleStart,
+        CarbonInterface $cycleEnd
+    ): CreditWallet {
+        $wallet = $this->lockOrCreateWalletForUser($user->id);
+
+        if (CreditTransaction::where('unique_key', $uniqueKey)->exists()) {
+            return $wallet;
+        }
+
+        $addedPlanCredits = max(0, (int) $plan->included_video_credits);
+
+        $wallet->update([
+            'plan_credits' => (int) $wallet->plan_credits + $addedPlanCredits,
+        ]);
+
+        UserQuota::updateOrCreate(
+            ['user_id' => $user->id],
+            [
+                'current_plan_id' => $plan->id,
+                'cycle_start_date' => $cycleStart->toDateString(),
+                'cycle_end_date' => $cycleEnd->toDateString(),
+                'used_voice_chars' => 0,
+                'last_daily_reset' => now()->toDateString(),
+            ]
+        );
+
+        $this->recordTransaction($wallet, [
+            'type' => $transactionType,
+            'plan_credits_change' => $addedPlanCredits,
+            'held_plan_credits_change' => 0,
+            'usable_credits_change' => 0,
+            'held_credits_change' => 0,
+            'unique_key' => $uniqueKey,
+        ]);
+
+        return $wallet->fresh();
     }
 
     /**
@@ -395,7 +445,7 @@ class CreditWalletService
      * @param  callable(): TReturn  $callback
      * @return TReturn
      */
-    private function withUserWalletLock(int $userId, callable $callback): mixed
+    public function withUserWalletLock(int $userId, callable $callback): mixed
     {
         return Cache::lock("credit_wallet:user:{$userId}", 10)->block(5, function () use ($callback) {
             return DB::transaction($callback);
