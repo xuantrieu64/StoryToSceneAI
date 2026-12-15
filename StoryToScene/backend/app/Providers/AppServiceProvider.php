@@ -49,5 +49,14 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('auth-two-factor-recovery-codes', static fn (Request $request) => Limit::perMinute(5)
             ->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip())));
+
+        RateLimiter::for('subscription-orders', static fn (Request $request) => Limit::perMinute(10)
+            ->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip())));
+
+        RateLimiter::for('subscription-poll', static fn (Request $request) => Limit::perMinute(60)
+            ->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip())));
+
+        RateLimiter::for('vietqr-webhook', static fn (Request $request) => Limit::perMinute(120)
+            ->by((string) $request->ip()));
     }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { authService } from '@/services/authService'
 import { getToken } from '@/lib/auth-token'
+import { clearAiChatQuota, publishAiChatQuota } from '@/lib/ai-quota-store'
 
 import type {
   DisableTwoFactorResponse,
@@ -24,7 +25,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true
-    const handleSessionExpired = () => setUser(null)
+    const handleSessionExpired = () => {
+      clearAiChatQuota()
+      setUser(null)
+    }
     window.addEventListener('auth:session-expired', handleSessionExpired)
 
     async function restoreSession() {
@@ -35,7 +39,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return
         }
         const current = await authService.getCurrentUser()
-        if (active) setUser(current.user)
+        if (active) {
+          setUser(current.user)
+          publishAiChatQuota(current.user.ai_quota)
+        }
       } catch {
         if (active) setUser(null)
       } finally {
@@ -55,6 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if ('requires_2fa' in result) return result
 
     setUser(result.user)
+    publishAiChatQuota(result.user.ai_quota)
     return result
   }
 
@@ -64,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   function acceptSession(session: SessionResponse): void {
     setUser(session.user)
+    publishAiChatQuota(session.user.ai_quota)
   }
 
   async function verifyEmail(email: string, otp: string): Promise<VerifyEmailResponse> {
@@ -93,6 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function refreshCurrentUser(): Promise<void> {
     const current = await authService.getCurrentUser()
     setUser(current.user)
+    publishAiChatQuota(current.user.ai_quota)
   }
 
   async function requestTwoFactorEnable(password?: string): Promise<MessageResponse> {
@@ -127,6 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await authService.logout()
     } finally {
+      clearAiChatQuota()
       setUser(null)
     }
   }

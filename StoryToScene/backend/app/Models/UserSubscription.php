@@ -3,21 +3,36 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class UserSubscription extends Model
 {
     use HasFactory;
 
+    public const STATUS_PENDING = 'pending';
+
+    public const STATUS_PAID = 'paid';
+
+    public const STATUS_EXPIRED = 'expired';
+
+    public const STATUS_UNDERPAID = 'underpaid';
+
+    public const STATUS_CANCELLED = 'cancelled';
+
+    public const STATUS_MANUAL_REVIEW = 'manual_review';
+
     protected $table = 'user_subscriptions';
 
     protected $fillable = [
+        'order_code',
         'user_id',
         'plan_id',
         'amount_paid',
+        'received_amount',
         'payment_method',
         'payment_status',
+        'expires_at',
         'transaction_code',
         'gateway_payload_json',
         'start_date',
@@ -30,11 +45,19 @@ class UserSubscription extends Model
             'user_id' => 'integer',
             'plan_id' => 'integer',
             'amount_paid' => 'decimal:2',
+            'received_amount' => 'decimal:2',
+            'gateway_payload_json' => 'array',
+            'expires_at' => 'datetime',
             'start_date' => 'datetime',
             'end_date' => 'datetime',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];
+    }
+
+    public function isExpired(): bool
+    {
+        return $this->expires_at !== null && $this->expires_at->isPast();
     }
 
     public function user(): BelongsTo
@@ -46,5 +69,4 @@ class UserSubscription extends Model
     {
         return $this->belongsTo(Plan::class, 'plan_id');
     }
-
 }
