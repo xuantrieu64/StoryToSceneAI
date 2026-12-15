@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react'
 import { Link } from 'react-router-dom'
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 type ActionLinkProps = Omit<ComponentProps<'a'>, 'href'> & {
@@ -24,18 +25,19 @@ const isRoute = (url: string) => url.startsWith('/') && !url.includes('#')
 export function ActionLink({
   href,
   fallbackHref,
-  unavailableLabel = 'Tính năng sắp ra mắt',
+  unavailableLabel,
   className,
   children,
   ...props
 }: ActionLinkProps) {
+  const comingSoon = useT().common.comingSoon
   const target = href ?? fallbackHref
 
   if (!target) {
     return (
-      <span role="link" aria-disabled="true" title={unavailableLabel} className={cn(className, 'cursor-not-allowed opacity-60')}>
+      <span role="link" aria-disabled="true" title={unavailableLabel ?? comingSoon} className={cn(className, 'cursor-not-allowed opacity-60')}>
         {children}
-        <span className="sr-only"> ({unavailableLabel})</span>
+        <span className="sr-only"> ({unavailableLabel ?? comingSoon})</span>
       </span>
     )
   }

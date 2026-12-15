@@ -12,8 +12,6 @@ class Plan extends Model
 
     protected $table = 'plans';
 
-    public const UPDATED_AT = null;
-
     protected $fillable = [
         'code',
         'name',
@@ -21,10 +19,12 @@ class Plan extends Model
         'duration_days',
         'max_active_projects',
         'max_story_words',
-        'max_ai_chats_per_cycle',
+        'max_script_chars',
+        'daily_ai_chats_limit',
         'daily_std_images_limit',
         'daily_prem_images_limit',
-        'monthly_voice_chars_limit',
+        'voice_chars_per_cycle',
+        'included_video_credits',
         'is_active',
     ];
 
@@ -35,12 +35,15 @@ class Plan extends Model
             'duration_days' => 'integer',
             'max_active_projects' => 'integer',
             'max_story_words' => 'integer',
-            'max_ai_chats_per_cycle' => 'integer',
+            'max_script_chars' => 'integer',
+            'daily_ai_chats_limit' => 'integer',
             'daily_std_images_limit' => 'integer',
             'daily_prem_images_limit' => 'integer',
-            'monthly_voice_chars_limit' => 'integer',
+            'voice_chars_per_cycle' => 'integer',
+            'included_video_credits' => 'integer',
             'is_active' => 'boolean',
             'created_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 

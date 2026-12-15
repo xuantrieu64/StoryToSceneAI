@@ -1,22 +1,79 @@
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { toast } from 'sonner'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { CharacterDetail } from '@/features/characters/components/CharacterDetail'
-import { loadCharacters } from '@/features/characters/lib/character-storage'
+import type { Character } from '@/features/characters/lib/character-storage'
 import { ProjectLayout } from '@/features/project/components/ProjectLayout'
 import { loadScripts } from '@/features/script/lib/script-storage'
+import { isApiError } from '@/lib/api'
+import {
+  characterService,
+  type ApiProjectAsset,
+  type ImageQuotaSummary,
+} from '@/services/characterService'
 
 /** Màn hình quản lý một nhân vật (/projects/:projectId/characters/:characterId). */
 function CharacterDetailPage() {
   const { projectId, characterId } = useParams()
+  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState<{
+    character: Character
+    rawAsset: ApiProjectAsset
+    quota: ImageQuotaSummary
+    imageAiConfigured: boolean
+  } | null>(null)
+
+  useEffect(() => {
+    if (!projectId || !characterId) return
+    let cancelled = false
+    setLoading(true)
+    characterService
+      .get(projectId, characterId)
+      .then((res) => {
+        if (cancelled) return
+        setData({
+          character: res.character,
+          rawAsset: res.rawAsset,
+          quota: res.quota,
+          imageAiConfigured: res.image_ai_configured,
+        })
+      })
+      .catch((error) => {
+        if (cancelled) return
+        setData(null)
+        toast.error(isApiError(error) ? error.message : 'Không tải được thông tin nhân vật.')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, characterId])
 
   return (
     <ProjectLayout active="characters" projectId={projectId} title="Nhân vật">
-      {(project) => {
-        // Đọc theo đúng dự án trên URL – nhân vật của dự án khác không mở được ở đây
-        const character = loadCharacters(project.id).find((item) => item.id === characterId)
-        return character ? (
-          // key: chuyển nhân vật → nạp lại đúng dữ liệu
-          <CharacterDetail character={character} key={character.id} projectId={project.id} scripts={loadScripts(project.id)} />
+      {(project, { reloadProject }) => {
+        if (loading) {
+          return (
+            <div className="rounded-xl border border-[#e5e7eb] bg-white px-5 py-12 text-center text-sm text-[#6b7280]" role="status">
+              Đang tải thông tin nhân vật…
+            </div>
+          )
+        }
+
+        return data ? (
+          <CharacterDetail
+            character={data.character}
+            imageAiConfigured={data.imageAiConfigured}
+            initialQuota={data.quota}
+            key={data.character.id}
+            onProjectChange={reloadProject}
+            projectId={project.id}
+            rawAsset={data.rawAsset}
+            scripts={loadScripts(project.id)}
+          />
         ) : (
           <div className="grid min-h-[360px] place-items-center rounded-xl border border-dashed border-[#d1d5db] bg-white/40 p-8 text-center">
             <div>

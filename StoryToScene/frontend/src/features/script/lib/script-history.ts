@@ -12,6 +12,7 @@
  *  TODO(api): thay bằng API phiên bản khi backend sẵn sàng.
  * ============================================================================
  */
+import { getT } from '@/i18n'
 import { countCharacters, normalizeBlocks, serializeBlocks, type ScriptBlock } from './script-blocks'
 
 export type VersionSource = 'manual' | 'assistant' | 'restore'
@@ -36,9 +37,10 @@ const COALESCE_MS = 3 * 60 * 1000
 const keyFor = (projectId: string, scriptId: string) => `storytoscene.script-history.v1.${projectId}.${scriptId}`
 
 export function versionLabel(version: ScriptVersion) {
-  if (version.source === 'assistant') return 'Trợ lý kịch bản'
-  if (version.source === 'restore') return version.restoredFrom ? `Khôi phục từ v${version.restoredFrom}` : 'Khôi phục'
-  return 'Bạn lưu'
+  const h = getT().script.history
+  if (version.source === 'assistant') return h.assistant
+  if (version.source === 'restore') return version.restoredFrom ? h.restoredFrom(version.restoredFrom) : h.restored
+  return h.you
 }
 
 const sameContent = (a: ScriptBlock[], b: ScriptBlock[]) => serializeBlocks(a) === serializeBlocks(b)

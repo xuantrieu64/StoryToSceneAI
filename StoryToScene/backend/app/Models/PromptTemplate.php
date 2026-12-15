@@ -11,19 +11,19 @@ class PromptTemplate extends Model
 
     protected $table = 'prompt_templates';
 
-    public $timestamps = false;
-
     protected $fillable = [
         'template_code',
         'system_prompt',
         'user_prompt_template',
         'version',
+        'is_active',
     ];
 
     protected function casts(): array
     {
         return [
             'version' => 'integer',
+            'is_active' => 'boolean',
         ];
     }
 

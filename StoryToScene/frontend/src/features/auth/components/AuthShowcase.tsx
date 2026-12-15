@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Check, CirclePlay, Star, Users, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 /** Chữ nhấn màu xanh kèm nét gạch chân cong trang trí (dùng trong tiêu đề). */
 export function Highlight({ children, className, underlineClassName }: { children: ReactNode; className?: string; underlineClassName?: string }) {
@@ -36,13 +37,14 @@ export function AuthHeadline({ badgeIcon: BadgeIcon, badge, title, description }
 }
 
 const stats = [
-  { value: '10K+', label: 'Người dùng', icon: Users, tone: 'text-jade-600' },
-  { value: '50K+', label: 'Video đã tạo', icon: CirclePlay, tone: 'text-jade-600' },
-  { value: '4.9/5', label: 'Đánh giá', icon: Star, tone: 'text-amber-400' },
+  { value: '10K+', label: 'users' as const, icon: Users, tone: 'text-jade-600' },
+  { value: '50K+', label: 'videos' as const, icon: CirclePlay, tone: 'text-jade-600' },
+  { value: '4.9/5', label: 'rating' as const, icon: Star, tone: 'text-amber-400' },
 ]
 
 /** Lợi ích có dấu tích + 3 thẻ thống kê (cột trái, phần dưới). */
 export function AuthHighlights({ benefits }: { benefits: string[] }) {
+  const t = useT()
   return (
     <div>
       <ul className="flex flex-col gap-3.5">
@@ -60,7 +62,7 @@ export function AuthHighlights({ benefits }: { benefits: string[] }) {
           <div key={label} className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white/90 px-2 py-4 text-center shadow-[0_10px_30px_-18px_rgb(15_23_42/0.25)]">
             <Icon aria-hidden="true" className={`size-7 ${tone}`} strokeWidth={1.75} />
             {/* dt phải đứng trước dd trong HTML; dùng order để số vẫn hiển thị phía trên nhãn */}
-            <dt className="order-3 text-xs leading-4 text-slate-500 sm:text-[13px]">{label}</dt>
+            <dt className="order-3 text-xs leading-4 text-slate-500 sm:text-[13px]">{t.auth.stats[label]}</dt>
             <dd className="order-2 mt-2 text-xl leading-7 font-bold text-slate-800 tabular-nums">{value}</dd>
           </div>
         ))}

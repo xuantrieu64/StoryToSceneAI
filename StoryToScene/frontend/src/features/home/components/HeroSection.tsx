@@ -1,6 +1,5 @@
 import { ArrowRight, Check, ExternalLink } from 'lucide-react'
 import { anchor, sectionIds, siteLinks } from '@/config/site-links'
-import { heroTrust } from '../data/home-content'
 import { StudioTerminal } from './StudioTerminal'
 import { ActionLink } from './shared/ActionLink'
 import { homeButton } from './shared/button-styles'
@@ -44,12 +43,9 @@ export function HeroSection() {
           </div>
 
           <ul className="mt-8 grid w-full max-w-[540px] grid-cols-1 gap-3 border-t border-slate-200/70 pt-6 sm:grid-cols-3">
-            {heroTrust.map((item) => (
-              <li key={item} className="flex items-start gap-2 text-xs leading-4 text-slate-500">
-                <Check aria-hidden="true" className="mt-px size-3.5 shrink-0 text-jade-500" strokeWidth={2.5} />
-                {item}
-              </li>
-            ))}
+            <li className="flex items-start gap-2 text-xs leading-4 text-slate-500"><Check aria-hidden="true" className="mt-px size-3.5 shrink-0 text-jade-500" strokeWidth={2.5} />Không cần thẻ tín dụng</li>
+            <li className="flex items-start gap-2 text-xs leading-4 text-slate-500"><Check aria-hidden="true" className="mt-px size-3.5 shrink-0 text-jade-500" strokeWidth={2.5} />Miễn phí 3 chương đầu</li>
+            <li className="flex items-start gap-2 text-xs leading-4 text-slate-500"><Check aria-hidden="true" className="mt-px size-3.5 shrink-0 text-jade-500" strokeWidth={2.5} />Chuẩn Final Draft (.FDX)</li>
           </ul>
         </div>
 

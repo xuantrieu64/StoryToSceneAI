@@ -32,4 +32,27 @@ export default defineConfig({
     // Laravel (container "app") lấy index.html qua http://frontend:5173 để render trang Blog có SEO.
     allowedHosts: ['frontend'],
   },
+  build: {
+    cssCodeSplit: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('react-dom') || id.includes('react-router') || /[/\\]node_modules[/\\]react[/\\]/.test(id)) {
+            return 'react-vendor'
+          }
+          if (id.includes('@tanstack') || id.includes('axios')) {
+            return 'query-vendor'
+          }
+          if (id.includes('react-hook-form') || id.includes('@hookform') || id.includes('zod')) {
+            return 'form-vendor'
+          }
+          if (id.includes('lucide-react')) {
+            return 'icons-vendor'
+          }
+          return undefined
+        },
+      },
+    },
+  },
 })

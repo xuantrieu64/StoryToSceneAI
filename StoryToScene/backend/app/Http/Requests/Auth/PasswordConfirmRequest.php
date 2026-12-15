@@ -26,8 +26,8 @@ class PasswordConfirmRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'password.string' => 'Mật khẩu không hợp lệ.',
-            'otp.digits' => 'Mã xác minh phải gồm 6 chữ số.',
+            'password.string' => __('Mật khẩu không hợp lệ.'),
+            'otp.digits' => __('Mã xác minh phải gồm 6 chữ số.'),
         ];
     }
 }

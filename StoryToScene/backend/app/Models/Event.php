@@ -13,13 +13,17 @@ class Event extends Model
 
     protected $table = 'events';
 
-    public const UPDATED_AT = null;
-
     protected $fillable = [
         'chapter_id',
         'event_order',
         'description',
         'location_setting',
+        'characters_json',
+        'hook_level',
+        'hook_note',
+        'pacing',
+        'estimated_seconds',
+        'tags_json',
     ];
 
     protected function casts(): array
@@ -27,18 +31,17 @@ class Event extends Model
         return [
             'chapter_id' => 'integer',
             'event_order' => 'integer',
+            'characters_json' => 'array',
+            'estimated_seconds' => 'integer',
+            'tags_json' => 'array',
             'created_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 
     public function chapter(): BelongsTo
     {
         return $this->belongsTo(Chapter::class, 'chapter_id');
-    }
-
-    public function storyboards(): HasMany
-    {
-        return $this->hasMany(Storyboard::class, 'event_id');
     }
 
 }

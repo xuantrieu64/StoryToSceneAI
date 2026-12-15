@@ -17,17 +17,18 @@ class ShotImageVariant extends Model
     protected $fillable = [
         'shot_id',
         'image_url',
+        'cloudinary_public_id',
         'prompt_used',
-        'character_image_id_used',
-        'is_active',
+        'tier',
+        'reference_image_ids_json',
+        'ai_job_id',
     ];
 
     protected function casts(): array
     {
         return [
             'shot_id' => 'integer',
-            'character_image_id_used' => 'integer',
-            'is_active' => 'boolean',
+            'reference_image_ids_json' => 'array',
             'created_at' => 'datetime',
         ];
     }
@@ -35,6 +36,11 @@ class ShotImageVariant extends Model
     public function shot(): BelongsTo
     {
         return $this->belongsTo(Shot::class, 'shot_id');
+    }
+
+    public function job(): BelongsTo
+    {
+        return $this->belongsTo(AiJob::class, 'ai_job_id');
     }
 
 }

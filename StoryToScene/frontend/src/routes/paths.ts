@@ -6,6 +6,9 @@ export const paths = {
   accountSecurity: '/account/security',
   tutorials: '/tutorials',
   upgrade: '/upgrade',
+  /** Thanh toán gói: /checkout?plan=<code> (giao diện mô phỏng, chưa nối cổng thanh toán). */
+  checkout: '/checkout',
+  checkoutPlan: (planCode: string) => `/checkout?plan=${encodeURIComponent(planCode)}`,
   forbidden: '/403',
   projectOverview: (projectId: string) => `/projects/${projectId}`,
   projectStory: (projectId: string) => `/projects/${projectId}/story`,
@@ -17,4 +20,6 @@ export const paths = {
   projectCharacters: (projectId: string) => `/projects/${projectId}/characters`,
   characterDetail: (projectId: string, characterId: string) =>
     `/projects/${projectId}/characters/${characterId}`,
+  createVisualStyle: '/visual-styles/create',
+  createStorytellingStyle: '/storytelling-styles/create',
 } as const

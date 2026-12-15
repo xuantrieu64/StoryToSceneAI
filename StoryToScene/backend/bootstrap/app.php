@@ -1,8 +1,7 @@
 <?php
 
-use App\Http\Middleware\AuthenticateTwoFactorJwt;
 use App\Http\Middleware\EnsureUserIsAdmin;
-use App\Http\Middleware\JwtAuthenticate;
+use App\Http\Middleware\SetLocaleFromRequest;
 use App\Services\Auth\AuthErrorCode;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -24,10 +23,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
+        // Ngôn ngữ thông báo API theo Accept-Language (vi | en) – đặt trước mọi middleware khác của nhóm api.
+        $middleware->api(prepend: [SetLocaleFromRequest::class]);
         $middleware->alias([
-            'jwt' => JwtAuthenticate::class,
-            'jwt.auth' => JwtAuthenticate::class,
-            'jwt.two_factor' => AuthenticateTwoFactorJwt::class,
             'admin' => EnsureUserIsAdmin::class,
         ]);
     })
@@ -40,7 +38,7 @@ return Application::configure(basePath: dirname(__DIR__))
             if ($request->is('api/*')) {
                 return response()->json([
                     'code' => AuthErrorCode::TOO_MANY_REQUESTS,
-                    'message' => 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.',
+                    'message' => __('Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.'),
                 ], 429);
             }
         });
@@ -49,7 +47,7 @@ return Application::configure(basePath: dirname(__DIR__))
             if ($request->is('api/*')) {
                 return response()->json([
                     'code' => AuthErrorCode::VALIDATION_ERROR,
-                    'message' => 'Dữ liệu gửi lên không hợp lệ.',
+                    'message' => __('Dữ liệu gửi lên không hợp lệ.'),
                     'errors' => $exception->errors(),
                 ], 422);
             }

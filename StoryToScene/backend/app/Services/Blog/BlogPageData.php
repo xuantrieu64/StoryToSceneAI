@@ -69,7 +69,7 @@ class BlogPageData
      */
     public function post(BlogPost $post, Request $request): array
     {
-        $post->loadMissing(['category:id,name,slug', 'author:id,name', 'tags:id,name,slug']);
+        $post->loadMissing(['category:id,name,slug', 'author:id,full_name', 'tags:id,name,slug']);
         $related = $this->blog->related($post);
         $rendered = $this->blog->render($post, $related);
 

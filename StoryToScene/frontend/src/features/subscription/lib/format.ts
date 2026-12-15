@@ -1,7 +1,7 @@
-const numberFormatter = new Intl.NumberFormat('vi-VN')
+import { formatDate, formatNumber as formatLocaleNumber, getT } from '@/i18n'
 
-/** 99000 → "99.000" (cách viết giá giống trang chủ, đơn vị "VND" ghi riêng) */
-export const formatNumber = (value: number) => numberFormatter.format(value)
+/** 99000 → "99.000" (vi) / "99,000" (en) – cách viết giá giống trang chủ, đơn vị ghi riêng */
+export const formatNumber = (value: number) => formatLocaleNumber(value)
 
 /** Tỉ lệ sử dụng (0–100). Hạn mức null/0 → 0. */
 export function usagePercent(used: number, limit: number | null) {
@@ -10,8 +10,8 @@ export function usagePercent(used: number, limit: number | null) {
 }
 
 export function formatExpiry(expiresAt: string | null) {
-  if (!expiresAt) return 'Không thời hạn'
-  return new Date(expiresAt).toLocaleDateString('vi-VN')
+  if (!expiresAt) return getT().subscription.current.noExpiry
+  return formatDate(expiresAt)
 }
 
 export const formatLimit = (limit: number | null) => (limit === null ? '∞' : String(limit))

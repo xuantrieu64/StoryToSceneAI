@@ -39,4 +39,33 @@ return [
         'client_id' => env('GOOGLE_CLIENT_ID'),
     ],
 
+    'gemini' => [
+        'api_key' => env('GEMINI_API_KEY'),
+        'model' => env('GEMINI_MODEL', 'gemini-3.5-flash-lite'),
+        'image_model' => env('GEMINI_IMAGE_MODEL', 'gemini-3.1-flash-image'),
+        'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
+    ],
+
+    'cloudflare' => [
+        'account_id' => env('CLOUDFLARE_ACCOUNT_ID'),
+        'api_token' => env('CLOUDFLARE_API_TOKEN'),
+        'image_model' => env('CLOUDFLARE_IMAGE_MODEL'),
+    ],
+
+    'elevenlabs' => [
+        'api_key' => env('ELEVENLABS_API_KEY'),
+        'tts_model' => env('ELEVENLABS_TTS_MODEL'),
+        'output_format' => env('ELEVENLABS_OUTPUT_FORMAT'),
+    ],
+
+    'resona' => [
+        'base_url' => env('RESONA_API_URL', 'https://resona.live'),
+        'api_key' => env('RESONA_API_KEY'),
+        'default_language' => env('RESONA_DEFAULT_LANGUAGE', 'vi'),
+    ],
+
+    'heygen' => [
+        'api_key' => env('HEYGEN_API_KEY'),
+        'base_url' => env('HEYGEN_BASE_URL', 'https://api.heygen.com'),
+    ],
 ];

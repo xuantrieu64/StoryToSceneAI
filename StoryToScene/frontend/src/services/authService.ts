@@ -1,6 +1,10 @@
-import { api, refreshSession } from '@/lib/api'
+import { api } from '@/lib/api'
+import {
+  clearChallenge, clearToken, getChallenge, getChallengeRemember,
+  saveChallenge, saveToken,
+} from '@/lib/auth-token'
 import type {
-  CurrentUserResponse,
+  DisableTwoFactorResponse,
   GoogleLoginPayload,
   LoginPayload,
   LoginResponse,
@@ -9,82 +13,137 @@ import type {
   RegisterPayload,
   RegisterResponse,
   SessionResponse,
-  TwoFactorRequestPayload,
   TwoFactorVerification,
-  VerifyEmailPayload,
+  User,
+  VerifyEmailResponse,
 } from '@/types/auth'
 
 export const authService = {
-  register(payload: RegisterPayload): Promise<RegisterResponse> {
-    return api.post<RegisterResponse>('/auth/register', payload).then((response) => response.data)
+  // ---- Public ----
+  async register(payload: RegisterPayload): Promise<RegisterResponse> {
+    const { data } = await api.post<RegisterResponse>('/auth/register', payload)
+    return data
   },
 
-  verifyEmail(payload: VerifyEmailPayload): Promise<SessionResponse> {
-    return api.post<SessionResponse>('/auth/verify-email', payload).then((response) => response.data)
+  async verifyEmail(payload: { email: string; otp: string }): Promise<VerifyEmailResponse> {
+    const { data } = await api.post<VerifyEmailResponse>('/auth/verify-email', payload)
+    return data
   },
 
-  resendOtp(email: string): Promise<MessageResponse> {
-    return api.post<MessageResponse>('/auth/resend-otp', {
-      email,
-      purpose: 'register',
-    }).then((response) => response.data)
+  async resendOtp(email: string): Promise<MessageResponse> {
+    const { data } = await api.post<MessageResponse>('/auth/resend-otp', { email })
+    return data
   },
 
-  login(payload: LoginPayload): Promise<LoginResponse> {
-    return api.post<LoginResponse>('/auth/login', payload).then((response) => response.data)
+  // ---- Login ----
+  async login(payload: LoginPayload): Promise<LoginResponse> {
+    const { data } = await api.post<LoginResponse>('/auth/login', payload)
+
+    if ('requires_2fa' in data) {
+      saveChallenge(data.challenge_token, payload.remember)
+      return data
+    }
+
+    saveToken(data.token, payload.remember)
+    return data
   },
 
-  refresh(): Promise<SessionResponse> {
-    return refreshSession()
+  async googleLogin(payload: GoogleLoginPayload): Promise<LoginResponse> {
+    const { data } = await api.post<LoginResponse>('/auth/google', payload)
+
+    if ('requires_2fa' in data) {
+      saveChallenge(data.challenge_token, Boolean(payload.remember))
+      return data
+    }
+
+    saveToken(data.token, Boolean(payload.remember))
+    return data
   },
 
-  logout(): Promise<{ message: string }> {
-    return api.post<{ message: string }>('/auth/logout').then((response) => response.data)
+  // ---- 2FA challenge ----
+  async verifyTwoFactor(body: TwoFactorVerification): Promise<SessionResponse> {
+    const challenge = getChallenge()
+    if (!challenge) {
+      throw new Error('Phiên xác minh đã hết hạn. Vui lòng đăng nhập lại.')
+    }
+
+    const remember = getChallengeRemember()
+
+    const { data } = await api.post<SessionResponse>('/auth/2fa/verify', body, {
+      headers: { Authorization: `Bearer ${challenge}` },
+    })
+
+    clearChallenge()
+    saveToken(data.token, remember)
+    return data
   },
 
-  getCurrentUser(): Promise<CurrentUserResponse> {
-    return api.get<CurrentUserResponse>('/me').then((response) => response.data)
+  async resendTwoFactorOtp(): Promise<MessageResponse> {
+    const challenge = getChallenge()
+    if (!challenge) throw new Error('Phiên xác minh đã hết hạn.')
+
+    const { data } = await api.post<MessageResponse>('/auth/2fa/resend', {}, {
+      headers: { Authorization: `Bearer ${challenge}` },
+    })
+    return data
   },
 
-  googleLogin(payload: GoogleLoginPayload): Promise<LoginResponse> {
-    return api.post<LoginResponse>('/auth/google', payload).then((response) => response.data)
+  async cancelTwoFactor(): Promise<void> {
+    const challenge = getChallenge()
+    try {
+      if (challenge) {
+        await api.post('/auth/2fa/cancel', {}, {
+          headers: { Authorization: `Bearer ${challenge}` },
+        })
+      }
+    } finally {
+      clearChallenge()
+    }
   },
 
-  verifyTwoFactor(token: string, verification: TwoFactorVerification): Promise<SessionResponse> {
-    return api.post<SessionResponse>('/auth/2fa/verify', {
-      two_factor_token: token,
-      ...verification,
-    }).then((response) => response.data)
+  // ---- Me / logout ----
+  async getCurrentUser(): Promise<{ user: User }> {
+    const { data } = await api.get<{ user: User }>('/me')
+    return data
   },
 
-  resendTwoFactorOtp(token: string): Promise<MessageResponse> {
-    return api.post<MessageResponse>('/auth/2fa/resend', {
-      two_factor_token: token,
-    }).then((response) => response.data)
+  async logout(): Promise<void> {
+    try {
+      await api.post('/auth/logout')
+    } finally {
+      clearToken()
+      clearChallenge()
+    }
   },
 
-  requestTwoFactorEnable(payload: TwoFactorRequestPayload = {}): Promise<MessageResponse> {
-    return api.post<MessageResponse>('/auth/2fa/enable/request', payload).then((response) => response.data)
+  // ---- 2FA management (dùng access token) ----
+  async requestTwoFactorEnable(payload: { password?: string }): Promise<MessageResponse> {
+    const { data } = await api.post<MessageResponse>('/auth/2fa/enable/request', payload)
+    return data
   },
 
-  confirmTwoFactorEnable(otp: string): Promise<RecoveryCodesResponse> {
-    return api.post<RecoveryCodesResponse>('/auth/2fa/enable/confirm', { otp }).then((response) => response.data)
+  async confirmTwoFactorEnable(otp: string): Promise<RecoveryCodesResponse> {
+    const { data } = await api.post<RecoveryCodesResponse>('/auth/2fa/enable/confirm', { otp })
+    return data
   },
 
-  requestTwoFactorDisable(payload: TwoFactorRequestPayload = {}): Promise<MessageResponse> {
-    return api.post<MessageResponse>('/auth/2fa/disable/request', payload).then((response) => response.data)
+  async requestTwoFactorDisable(payload: { password?: string }): Promise<MessageResponse> {
+    const { data } = await api.post<MessageResponse>('/auth/2fa/disable/request', payload)
+    return data
   },
 
-  confirmTwoFactorDisable(otp: string): Promise<SessionResponse> {
-    return api.post<SessionResponse>('/auth/2fa/disable/confirm', { otp }).then((response) => response.data)
+  async confirmTwoFactorDisable(otp: string): Promise<DisableTwoFactorResponse> {
+    const { data } = await api.post<DisableTwoFactorResponse>('/auth/2fa/disable/confirm', { otp })
+    return data
   },
 
-  regenerateRecoveryCodes(
-    payload: TwoFactorRequestPayload & { otp?: string } = {},
+  async regenerateRecoveryCodes(
+    payload: { password?: string; otp?: string },
   ): Promise<MessageResponse | RecoveryCodesResponse> {
-    return api.post<MessageResponse | RecoveryCodesResponse>(
+    const { data } = await api.post<MessageResponse | RecoveryCodesResponse>(
       '/auth/2fa/recovery-codes/regenerate',
       payload,
-    ).then((response) => response.data)
+    )
+    return data
   },
 }

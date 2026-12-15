@@ -12,10 +12,9 @@ class StorySource extends Model
 
     protected $table = 'story_sources';
 
-    public $timestamps = false;
-
     protected $fillable = [
         'project_id',
+        'source_type',
         'file_name',
         'raw_content',
         'word_count',
@@ -26,7 +25,8 @@ class StorySource extends Model
         return [
             'project_id' => 'integer',
             'word_count' => 'integer',
-            'uploaded_at' => 'datetime',
+            'created_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 

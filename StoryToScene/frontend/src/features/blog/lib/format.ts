@@ -1,16 +1,18 @@
-/** "2025-05-05T…" → "05 Tháng 5, 2025" (theo giờ Việt Nam, giống thiết kế khối Blog). */
+import { getT } from '@/i18n'
+
+/** "2025-05-05T…" → "05 Tháng 5, 2025" / "May 5, 2025" (theo giờ Việt Nam, giống thiết kế khối Blog). */
 export function formatBlogDate(iso: string | null | undefined): string {
   if (!iso) return ''
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: 'numeric', year: 'numeric' }).formatToParts(date)
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
-  return `${get('day')} Tháng ${Number(get('month'))}, ${get('year')}`
+  return getT().blog.date(get('day'), Number(get('month')), get('year'))
 }
 
 /** Nhãn trên ảnh thẻ: "Đạo diễn & Visual • 8 phút đọc". */
 export function cardLabel(categoryName: string | undefined | null, readingMinutes: number): string {
-  return [categoryName, `${readingMinutes} phút đọc`].filter(Boolean).join(' • ')
+  return [categoryName, getT().blog.readingMinutes(readingMinutes)].filter(Boolean).join(' • ')
 }
 
 /** Đường dẫn danh sách có bộ lọc (giữ đúng tham số server dùng cho canonical). */

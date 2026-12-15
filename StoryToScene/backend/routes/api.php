@@ -6,7 +6,19 @@ use App\Http\Controllers\Api\Admin\BlogUploadController;
 use App\Http\Controllers\Api\AuthController as AdminAuthController;
 use App\Http\Controllers\Api\Blog\PublicBlogController;
 use App\Http\Controllers\Auth\AuthController;
-use App\Http\Middleware\ValidateRefreshRequest;
+use App\Http\Controllers\Plan\PlanController;
+use App\Http\Controllers\Project\AiJobController;
+use App\Http\Controllers\Project\CharacterController;
+use App\Http\Controllers\Project\FrameController;
+use App\Http\Controllers\Project\ProjectController;
+use App\Http\Controllers\Project\ScriptAssistantController;
+use App\Http\Controllers\Project\ScriptController;
+use App\Http\Controllers\Project\StoryController;
+use App\Http\Controllers\Project\StoryboardController;
+use App\Http\Controllers\Project\VideoController;
+use App\Http\Controllers\Project\VoiceController;
+use App\Http\Controllers\StorytellingStyleController;
+use App\Http\Controllers\VisualStyleController;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -18,27 +30,105 @@ Route::prefix('v1')->group(function () {
         Route::post('/resend-otp', [AuthController::class, 'resendOtp'])->middleware('throttle:auth-resend-otp');
         Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:auth-login');
         Route::post('/google', [AuthController::class, 'googleLogin'])->middleware('throttle:auth-google');
-        Route::post('/2fa/verify', [AuthController::class, 'verifyTwoFactor'])
-            ->middleware('throttle:auth-two-factor-verify');
-        Route::post('/2fa/resend', [AuthController::class, 'resendTwoFactor'])
-            ->middleware('throttle:auth-two-factor-resend');
-        Route::post('/2fa/enable/request', [AuthController::class, 'requestEnableTwoFactor'])
-            ->middleware(['jwt', 'throttle:auth-two-factor-enable']);
-        Route::post('/2fa/enable/confirm', [AuthController::class, 'confirmEnableTwoFactor'])
-            ->middleware(['jwt', 'throttle:auth-two-factor-enable']);
-        Route::post('/2fa/disable/request', [AuthController::class, 'requestDisableTwoFactor'])
-            ->middleware(['jwt', 'throttle:auth-two-factor-disable']);
-        Route::post('/2fa/disable/confirm', [AuthController::class, 'confirmDisableTwoFactor'])
-            ->middleware(['jwt', 'throttle:auth-two-factor-disable']);
-        Route::post('/2fa/recovery-codes/regenerate', [AuthController::class, 'regenerateRecoveryCodes'])
-            ->middleware(['jwt', 'throttle:auth-two-factor-recovery-codes']);
-        Route::post('/refresh', [AuthController::class, 'refresh'])
-            ->middleware(['throttle:auth-refresh', ValidateRefreshRequest::class]);
-        Route::post('/logout', [AuthController::class, 'logout'])
-            ->middleware(['jwt', 'throttle:auth-logout']);
+
+        // 2FA challenge (dùng challenge token)
+        Route::middleware('auth:sanctum')->group(function () {
+            Route::post('/2fa/verify', [AuthController::class, 'verifyTwoFactor'])
+                ->middleware('throttle:auth-two-factor-verify');
+            Route::post('/2fa/resend', [AuthController::class, 'resendTwoFactor'])
+                ->middleware('throttle:auth-two-factor-resend');
+            Route::post('/2fa/cancel', [AuthController::class, 'cancelTwoFactor'])
+                ->middleware('throttle:auth-two-factor-verify');
+
+            Route::post('/2fa/enable/request', [AuthController::class, 'requestEnableTwoFactor'])
+                ->middleware('throttle:auth-two-factor-enable');
+            Route::post('/2fa/enable/confirm', [AuthController::class, 'confirmEnableTwoFactor'])
+                ->middleware('throttle:auth-two-factor-enable');
+            Route::post('/2fa/disable/request', [AuthController::class, 'requestDisableTwoFactor'])
+                ->middleware('throttle:auth-two-factor-disable');
+            Route::post('/2fa/disable/confirm', [AuthController::class, 'confirmDisableTwoFactor'])
+                ->middleware('throttle:auth-two-factor-disable');
+            Route::post('/2fa/recovery-codes/regenerate', [AuthController::class, 'regenerateRecoveryCodes'])
+                ->middleware('throttle:auth-two-factor-recovery-codes');
+
+            Route::post('/logout', [AuthController::class, 'logout'])
+                ->middleware('throttle:auth-logout');
+        });
     });
 
-    Route::get('/me', [AuthController::class, 'me'])->middleware(['jwt', 'throttle:auth-me']);
+    Route::get('/me', [AuthController::class, 'me'])
+        ->middleware(['auth:sanctum', 'throttle:auth-me']);
+
+    Route::get('/plans', [PlanController::class, 'index']);
+
+    Route::prefix('projects')->middleware('auth:sanctum')->group(function () {
+        Route::get('/', [ProjectController::class, 'index']);
+        Route::post('/', [ProjectController::class, 'store']);
+        Route::get('/{project}', [ProjectController::class, 'show']);
+        Route::patch('/{project}', [ProjectController::class, 'update']);
+        Route::delete('/{project}', [ProjectController::class, 'destroy']);
+        Route::post('/{project}/context/suggest', [ProjectController::class, 'suggestContext']);
+
+        Route::get('/{project}/story', [StoryController::class, 'show']);
+        Route::put('/{project}/story/source', [StoryController::class, 'saveSource']);
+        Route::post('/{project}/story/import', [StoryController::class, 'import']);
+        Route::post('/{project}/story/analyze', [StoryController::class, 'analyze']);
+        Route::patch('/{project}/chapters/{chapter}', [StoryController::class, 'updateChapter']);
+        Route::delete('/{project}/chapters/{chapter}', [StoryController::class, 'destroyChapter']);
+        Route::post('/{project}/chapters/bulk-delete', [StoryController::class, 'bulkDestroyChapters']);
+        Route::get('/{project}/chapters/{chapter}/events', [StoryController::class, 'chapterEvents']);
+
+        Route::get('/{project}/script-assistant', [ScriptAssistantController::class, 'show']);
+        Route::post('/{project}/script-assistant/messages', [ScriptAssistantController::class, 'sendMessage']);
+        Route::put('/{project}/script-assistant/outline', [ScriptAssistantController::class, 'updateOutline']);
+        Route::put('/{project}/script-assistant/strategy', [ScriptAssistantController::class, 'updateStrategy']);
+        Route::put('/{project}/script-assistant/episodes/{episode}', [ScriptAssistantController::class, 'updateEpisodeScript']);
+        Route::delete('/{project}/script-assistant/episodes/{episode}', [ScriptAssistantController::class, 'destroyEpisode']);
+        Route::post('/{project}/script-assistant/memory', [ScriptAssistantController::class, 'memoryAction']);
+
+        Route::get('/{project}/scripts', [ScriptController::class, 'index']);
+        Route::post('/{project}/scripts', [ScriptController::class, 'store']);
+        Route::post('/{project}/scripts/bulk', [ScriptController::class, 'bulkStore']);
+        Route::post('/{project}/scripts/bulk-delete', [ScriptController::class, 'bulkDestroy']);
+        Route::delete('/{project}/scripts/{episode}', [ScriptController::class, 'destroy']);
+
+        Route::get('/{project}/characters', [CharacterController::class, 'index']);
+        Route::post('/{project}/characters', [CharacterController::class, 'store']);
+        Route::get('/{project}/characters/{asset}', [CharacterController::class, 'show']);
+        Route::patch('/{project}/characters/{asset}', [CharacterController::class, 'update']);
+        Route::delete('/{project}/characters/{asset}', [CharacterController::class, 'destroy']);
+        Route::post('/{project}/characters/{asset}/generate-image', [CharacterController::class, 'generateImage']);
+        Route::post('/{project}/characters/{asset}/approve', [CharacterController::class, 'approveImage']);
+
+        Route::get('/{project}/storyboards', [StoryboardController::class, 'workspace']);
+        Route::get('/{project}/episodes/{episode}/storyboard', [StoryboardController::class, 'show']);
+        Route::post('/{project}/episodes/{episode}/storyboard/generate', [StoryboardController::class, 'generate']);
+        Route::patch('/{project}/episodes/{episode}/storyboard/shots/{shotNumber}', [StoryboardController::class, 'updateShot']);
+        Route::post('/{project}/episodes/{episode}/storyboard/chat', [StoryboardController::class, 'chat']);
+
+        Route::post('/{project}/episodes/{episode}/frames/generate', [FrameController::class, 'generate']);
+        Route::post('/{project}/episodes/{episode}/shots/{shotNumber}/frames/select', [FrameController::class, 'selectVariant']);
+
+        Route::get('/{project}/voice/workspace', [VoiceController::class, 'workspace']);
+        Route::put('/{project}/voice/settings', [VoiceController::class, 'updateSetting']);
+        Route::post('/{project}/episodes/{episode}/voice/generate', [VoiceController::class, 'generate']);
+
+        Route::post('/{project}/episodes/{episode}/video/generate', [VideoController::class, 'generate']);
+
+        Route::get('/{project}/ai-jobs/{aiJob}', [AiJobController::class, 'show'])->whereUuid('aiJob');
+    });
+
+    Route::post('/visual-styles', [VisualStyleController::class, 'store']);
+    Route::post('/storytelling-styles', [StorytellingStyleController::class, 'store']);
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/visual-styles', [VisualStyleController::class, 'index']);
+        Route::patch('/visual-styles/{visualStyle}', [VisualStyleController::class, 'update']);
+        Route::delete('/visual-styles/{visualStyle}', [VisualStyleController::class, 'destroy']);
+
+        Route::get('/storytelling-styles', [StorytellingStyleController::class, 'index']);
+        Route::patch('/storytelling-styles/{storytellingStyle}', [StorytellingStyleController::class, 'update']);
+        Route::delete('/storytelling-styles/{storytellingStyle}', [StorytellingStyleController::class, 'destroy']);
+    });
 });
 
 Route::get('/health', function () {

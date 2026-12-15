@@ -23,11 +23,13 @@ class SendOtpMailJob implements ShouldBeEncrypted, ShouldQueue
         public readonly string $otp,
         public readonly string $purpose,
         public readonly string $expiresAt,
+        /** Ngôn ngữ email = ngôn ngữ giao diện lúc người dùng yêu cầu mã (job chạy ở worker không có request). */
+        public readonly string $locale = 'vi',
     ) {}
 
     public function handle(): void
     {
-        Mail::to($this->email)->send(new OtpMail($this->otp, $this->purpose, $this->expiresAt));
+        Mail::to($this->email)->locale($this->locale)->send(new OtpMail($this->otp, $this->purpose, $this->expiresAt));
     }
 
     public function failed(?Throwable $exception): void

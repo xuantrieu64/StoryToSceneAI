@@ -1,6 +1,7 @@
 import { useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
 import type { ScriptBlock } from '../../lib/script-blocks'
 import { AutoTextarea } from './AutoTextarea'
+import { useT } from '@/i18n'
 
 export type LineDraft = { text: string; character?: string }
 /** next = Enter (lưu & thêm dòng mới) · exit = Esc / bấm ra ngoài (lưu & thôi sửa). */
@@ -20,6 +21,7 @@ type LineEditorProps = {
 
 /** Ô sửa trực tiếp một dòng. Enter: thêm dòng · Shift+Enter: xuống dòng · Esc: xong. */
 export function LineEditor({ block, onCommit, onDeleteEmpty, onDraftChange, textClassName, placeholder }: LineEditorProps) {
+  const e = useT().script.editor
   const [text, setTextState] = useState(block.text)
   const [character, setCharacterState] = useState(block.character ?? '')
   const setText = (value: string) => {
@@ -66,14 +68,14 @@ export function LineEditor({ block, onCommit, onDeleteEmpty, onDraftChange, text
     <div className="min-w-0" onBlur={handleBlur}>
       {isDialogue && (
         <input
-          aria-label="Tên nhân vật"
+          aria-label={e.characterName}
           // Chưa có tên → bắt đầu từ ô tên; đã có tên → vào thẳng lời thoại
           autoFocus={!block.character}
           className="mb-0.5 block w-full border-0 bg-transparent p-0 text-[13px] font-semibold leading-5 text-[#111827] outline-none placeholder:font-normal placeholder:text-[#9ca3af]"
           maxLength={40}
           onChange={(event) => setCharacter(event.target.value)}
           onKeyDown={(event) => handleKeyDown(event, 'character')}
-          placeholder="Tên nhân vật"
+          placeholder={e.characterName}
           value={character}
         />
       )}

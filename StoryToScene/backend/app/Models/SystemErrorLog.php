@@ -11,17 +11,20 @@ class SystemErrorLog extends Model
 
     protected $table = 'system_error_logs';
 
-    public $timestamps = false;
+    public const CREATED_AT = 'logged_at';
+    public const UPDATED_AT = null;
 
     protected $fillable = [
         'error_source',
+        'message',
         'stack_trace',
+        'context_json',
     ];
 
     protected function casts(): array
     {
         return [
-            'logged_at' => 'datetime',
+            'context_json' => 'array',
         ];
     }
 

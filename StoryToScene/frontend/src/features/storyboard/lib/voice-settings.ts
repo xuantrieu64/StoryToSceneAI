@@ -3,18 +3,27 @@
  * Khóa: `storytoscene.voices.v1.<projectId>` → { [khóa tên]: { preset, speed } }.
  * TODO(api): đồng bộ với danh sách giọng của dịch vụ TTS khi có backend.
  */
+import { getT } from '@/i18n'
 
+/** Khóa người nói của lời dẫn (lưu trong dữ liệu). Hiển thị: `speakerLabel()`. */
 export const NARRATOR = 'Lời dẫn'
 
 export const VOICE_PRESETS = ['Người dẫn chuyện', 'Trung tính', 'Nữ dịu dàng', 'Nữ trẻ trung', 'Nữ lớn tuổi', 'Nam trầm ấm', 'Nam trẻ trung', 'Nam lớn tuổi'] as const
 export type VoicePreset = (typeof VOICE_PRESETS)[number]
 
-export const VOICE_SPEEDS = [
-  { id: 'slow', label: 'Chậm' },
-  { id: 'normal', label: 'Vừa' },
-  { id: 'fast', label: 'Nhanh' },
-] as const
+/** Nhãn: `t.storyboard.voiceSpeeds[id]`. */
+export const VOICE_SPEEDS = [{ id: 'slow' }, { id: 'normal' }, { id: 'fast' }] as const
 export type VoiceSpeed = (typeof VOICE_SPEEDS)[number]['id']
+
+/** Nhãn hiển thị theo ngôn ngữ giao diện (giá trị lưu vẫn là tiếng Việt). */
+export const voicePresetLabel = (preset: string) => getT().storyboard.voicePresets[preset] ?? preset
+export function speakerLabel(speaker: string) {
+  const key = speakerKey(speaker)
+  if (key === speakerKey(NARRATOR)) return getT().storyboard.narrator
+  // Người nói không tên (dữ liệu lưu "Nhân vật")
+  if (key === speakerKey('Nhân vật')) return getT().storyboard.character
+  return speaker
+}
 
 export type VoiceSetting = { preset: VoicePreset; speed: VoiceSpeed }
 

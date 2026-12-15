@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { sectionIds } from '@/config/site-links'
 import { cn } from '@/lib/utils'
-import { pipelineDemo as d } from '../data/home-content'
 import { Container } from './shared/Container'
 import { SectionHeading } from './shared/SectionHeading'
 
@@ -49,8 +48,6 @@ function Connector() {
   )
 }
 
-const toneClass = { ink: 'text-slate-900', green: 'text-jade-600', red: 'rounded bg-rose-100 px-1.5 text-rose-600' }
-
 export function PipelineSection() {
   return (
     <section id={sectionIds.pipeline} aria-labelledby="pipeline-title" className="border-y border-slate-100 bg-slate-50 py-16 lg:py-24">
@@ -70,15 +67,14 @@ export function PipelineSection() {
               tag={<span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] leading-4 text-slate-500">Truyện chữ</span>}
               footer={
                 <>
-                  <span className="text-xs leading-4 text-slate-500">{d.sourceLength}</span>
-                  <span className="text-xs leading-4 font-semibold text-jade-600">{d.sourceStatus}</span>
+                  <span className="text-xs leading-4 text-slate-500">Độ dài: 248 từ</span>
+                  <span className="text-xs leading-4 font-semibold text-jade-600">100% đã nạp</span>
                 </>
               }
             >
               <blockquote className="space-y-3 rounded-xl border border-slate-200/70 bg-slate-50 p-4 text-[13px] leading-6 text-slate-600 italic">
-                {d.source.map((p) => (
-                  <p key={p.slice(0, 20)}>{p}</p>
-                ))}
+                <p>"Thành phố lúc nửa đêm chìm trong cơn giông âm ướt. Tiếng còi xe cảnh sát từ xa vọng lại qua các hẻm vắng. Nhật bước chân vội vã, chiếc áo măng tô sũng nước bám chặt lấy vai anh."</p>
+                <p>"Anh dừng lại dưới bóng cột đèn cao áp duy nhất còn nhấp nháy, bàn tay run rẩy rút chiếc phong bì niêm phong đỏ từ túi trong. Anh tự nhủ không được quay đầu lại, nhưng tiếng bước chân phía sau ngày một dồn dập..."</p>
               </blockquote>
             </StageCard>
           </div>
@@ -98,19 +94,17 @@ export function PipelineSection() {
               }
             >
               <dl className="flex flex-col gap-2.5">
-                {d.analysis.map((row) => (
-                  <div key={row.label} className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5">
-                    <dt className={cn(stepLabel, 'text-slate-500')}>{row.label}:</dt>
-                    <dd className={cn('text-right text-[11px] leading-5 font-semibold', toneClass[row.tone])}>{row.value}</dd>
-                  </div>
-                ))}
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5"><dt className={cn(stepLabel, 'text-slate-500')}>Bối cảnh:</dt><dd className="text-right text-[11px] leading-5 font-semibold text-slate-900">NGOẠI - ĐÊM MƯA</dd></div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5"><dt className={cn(stepLabel, 'text-slate-500')}>Nhân vật:</dt><dd className="text-right text-[11px] leading-5 font-semibold text-jade-600">NHẬT (30s) + KẺ BÁM ĐUÔI</dd></div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5"><dt className={cn(stepLabel, 'text-slate-500')}>Cường độ:</dt><dd className="rounded bg-rose-100 px-1.5 text-right text-[11px] leading-5 font-semibold text-rose-600">CAO ĐỘ (BẬC 4)</dd></div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5"><dt className={cn(stepLabel, 'text-slate-500')}>Đạo cụ chính:</dt><dd className="text-right text-[11px] leading-5 font-semibold text-slate-900">PHONG BÌ ĐỎ</dd></div>
                 <div className="rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5">
                   <div className="flex items-center justify-between gap-3">
                     <dt className={cn(stepLabel, 'text-slate-500')}>Rà lọc thoại thừa:</dt>
-                    <dd className="text-[11px] leading-5 font-semibold text-jade-600">ĐẠT {d.dialogueFilter}%</dd>
+                    <dd className="text-[11px] leading-5 font-semibold text-jade-600">ĐẠT 94%</dd>
                   </div>
                   <div aria-hidden="true" className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full bg-jade-500" style={{ width: `${d.dialogueFilter}%` }} />
+                    <div className="h-full rounded-full bg-jade-500" style={{ width: '94%' }} />
                   </div>
                 </div>
               </dl>
@@ -128,26 +122,23 @@ export function PipelineSection() {
                 <>
                   <span className="text-xs leading-4 text-slate-500">Xuất định dạng:</span>
                   <ul className="flex gap-1.5">
-                    {d.exportFormats.map((f) => (
-                      <li key={f} className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] leading-4 font-semibold text-slate-600">
-                        {f}
-                      </li>
-                    ))}
+                    <li className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] leading-4 font-semibold text-slate-600">.FDX</li>
+                    <li className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] leading-4 font-semibold text-slate-600">.PDF</li>
+                    <li className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] leading-4 font-semibold text-slate-600">.DOCX</li>
                   </ul>
                 </>
               }
             >
               <div lang="vi" className="rounded-xl bg-slate-900 p-4 text-xs leading-5 text-slate-300">
-                <p className="font-semibold text-jade-500">{d.script.slugline}</p>
-                {d.script.blocks.map((b) => (
-                  <p key={b.text} className={cn('mt-2.5', b.kind === 'shot' ? 'text-[11px] text-slate-500' : 'text-slate-200')}>
-                    {b.text}
-                  </p>
-                ))}
+                <p className="font-semibold text-jade-500">CẢNH 1. NGOẠI. CON HẺM ƯỚT SŨNG - ĐÊM</p>
+                <p className="mt-2.5 text-[11px] text-slate-500">[GÓC MÁY CẬN CẢNH (CLOSE-UP) - THEO CHÂN]</p>
+                <p className="mt-2.5 text-slate-200">Đôi giày da của NHẬT nện mạnh lên vũng nước đọng, bắn bọt trắng xóa. Hơi thở phả ra thành luồng khói trắng dưới làn mưa xối xả.</p>
+                <p className="mt-2.5 text-[11px] text-slate-500">[GÓC MÁY TRUNG CẢNH - TỪ PHÍA SAU]</p>
+                <p className="mt-2.5 text-slate-200">Đèn đường chập tắt liên hồi [SFX: TIẾNG TẠCH ĐIỆN]. Nhật đột ngột khựng lại. Tay run rẩy ghì chặt chiếc phong bì đỏ trước lồng ngực.</p>
                 <div className="mt-3 text-center">
-                  <p className="font-bold tracking-[0.08em] text-jade-500">{d.script.character}</p>
-                  <p className="text-[11px] leading-4 text-slate-500 italic">{d.script.parenthetical}</p>
-                  <p className="mt-1 font-medium text-white">{d.script.dialogue}</p>
+                  <p className="font-bold tracking-[0.08em] text-jade-500">NHẬT</p>
+                  <p className="text-[11px] leading-4 text-slate-500 italic">(thở dốc, quay phắt lại vào bóng tối)</p>
+                  <p className="mt-1 font-medium text-white">"Ai đó?! Xuất đầu lộ diện đi!"</p>
                 </div>
               </div>
             </StageCard>

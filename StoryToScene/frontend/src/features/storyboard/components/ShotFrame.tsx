@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils'
 import { frameStatus } from '../lib/frames'
-import type { Shot, ShotSize } from '../lib/storyboard-storage'
+import { shotSizeLabel, type Shot, type ShotSize } from '../lib/storyboard-storage'
+import { useT } from '@/i18n'
 
 type ShotFrameProps = {
   shot: Shot
@@ -26,13 +27,15 @@ const FIGURE: Record<ShotSize, { scale: number; baseY: number; horizon: number; 
  *   3. khung minh họa tạm theo cỡ cảnh, số nhân vật và không khí bối cảnh (đêm, mưa…).
  */
 export function ShotFrame({ shot, heading, className }: ShotFrameProps) {
+  const sb = useT().storyboard
+  const f = sb.frame
   if (shot.image) {
-    return <img alt={`Khung hình cú máy ${shot.number}`} className={cn('aspect-video w-full rounded-lg object-cover', className)} src={shot.image} />
+    return <img alt={f.alt(shot.number)} className={cn('aspect-video w-full rounded-lg object-cover', className)} src={shot.image} />
   }
 
   const mood = heading.toLocaleLowerCase('vi')
-  const night = /đêm|tối|khuya/u.test(mood)
-  const rain = mood.includes('mưa')
+  const night = /đêm|tối|khuya|night|dark/u.test(mood)
+  const rain = mood.includes('mưa') || mood.includes('rain')
   const figure = FIGURE[shot.size]
   const people = Math.min(shot.characters.length, 2)
   const palette = night
@@ -44,11 +47,11 @@ export function ShotFrame({ shot, heading, className }: ShotFrameProps) {
   const lightId = `shot-light-${shot.id}`
   const vignetteId = `shot-vignette-${shot.id}`
   const lightX = 30 + (seed % 100)
-  const label = rendered ? `Ảnh AI · ${rendered.tier === 'premium' ? 'Cao cấp' : 'Thường'}` : 'Minh họa tạm'
+  const label = rendered ? f.aiImage(rendered.tier === 'premium' ? sb.premium : sb.standard) : f.placeholder
 
   return (
     <div className={cn('relative overflow-hidden rounded-lg', className)}>
-      <svg aria-label={`${label}: ${shot.size}`} className="block aspect-video w-full" role="img" viewBox="0 0 160 90">
+      <svg aria-label={`${label}: ${shotSizeLabel(shot.size)}`} className="block aspect-video w-full" role="img" viewBox="0 0 160 90">
         <defs>
           <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
             <stop offset="0" stopColor={palette.top} />

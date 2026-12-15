@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import { cameraTransform, clipStatus, videoModelById, type ClipStatus } from '../lib/clips'
 import { allShots, formatClock, sceneTitle, totalDuration, type Storyboard } from '../lib/storyboard-storage'
 import { ShotFrame } from './ShotFrame'
+import { useT } from '@/i18n'
 
 type DraftPlayerProps = {
   storyboard: Storyboard
@@ -23,13 +24,14 @@ function readVolume() {
   }
 }
 
-const THUMB_STATUS: Record<ClipStatus, { label: string; dot: string }> = {
-  none: { label: 'Chưa có clip', dot: 'bg-[#d1d5db]' },
-  queued: { label: 'Chờ tạo', dot: 'bg-[#f59e0b]' },
-  generating: { label: 'Đang tạo', dot: 'bg-[#3b82f6] animate-pulse' },
-  ready: { label: 'Clip xong', dot: 'bg-[#39b536]' },
-  outdated: { label: 'Cần tạo lại', dot: 'bg-[#f59e0b]' },
-  failed: { label: 'Lỗi', dot: 'bg-[#dc2626]' },
+/** Nhãn: `t.storyboard.draft.status[status]`. */
+const THUMB_STATUS: Record<ClipStatus, { dot: string }> = {
+  none: { dot: 'bg-[#d1d5db]' },
+  queued: { dot: 'bg-[#f59e0b]' },
+  generating: { dot: 'bg-[#3b82f6] animate-pulse' },
+  ready: { dot: 'bg-[#39b536]' },
+  outdated: { dot: 'bg-[#f59e0b]' },
+  failed: { dot: 'bg-[#dc2626]' },
 }
 
 /**
@@ -38,6 +40,8 @@ const THUMB_STATUS: Record<ClipStatus, { label: string; dot: string }> = {
  * Cú máy chưa có clip hiện khung tĩnh kèm nhãn trạng thái.
  */
 export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: DraftPlayerProps) {
+  const sb = useT().storyboard
+  const dp = sb.draft
   const shots = allShots(storyboard)
   const total = Math.max(1, totalDuration(storyboard))
   const [time, setTime] = useState(0)
@@ -127,13 +131,13 @@ export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: Dra
   const ended = time >= total
 
   return (
-    <section aria-label="Bản dựng nháp" className="space-y-3">
+    <section aria-label={dp.label} className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p className="m-0 text-[13px] font-bold uppercase tracking-[0.04em] text-[#111827]">
-          Bản dựng nháp <span className="ml-1.5 text-xs font-normal normal-case tracking-normal text-[#6b7280]">Bấm cú máy để xem · Phát thử chiếu tới hết tập</span>
+          {dp.title} <span className="ml-1.5 text-xs font-normal normal-case tracking-normal text-[#6b7280]">{dp.hint}</span>
         </p>
         <p className="m-0 text-xs text-[#6b7280]">
-          Tổng thời lượng tập <b className="tabular-nums text-[#111827]">{formatClock(totalDuration(storyboard))}</b>
+          {dp.total} <b className="tabular-nums text-[#111827]">{formatClock(totalDuration(storyboard))}</b>
         </p>
       </div>
 
@@ -147,7 +151,7 @@ export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: Dra
           {/* Nhãn trên cùng */}
           <div className="absolute left-3 top-3 flex flex-wrap gap-1.5 text-[11px] font-semibold">
             <span className="rounded bg-black/65 px-2 py-0.5">
-              Cú máy {currentIndex + 1} / {shots.length}
+              {dp.position(currentIndex + 1, shots.length)}
             </span>
             {current.clip && status === 'ready' && <span className="rounded bg-[#39b536] px-2 py-0.5">{videoModelById(current.clip.model).label}</span>}
           </div>
@@ -158,12 +162,12 @@ export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: Dra
               <span className="flex flex-col items-center px-4 text-sm font-medium">
                 {status === 'failed' && <TriangleAlert aria-hidden="true" className="mb-1.5 size-6 text-[#fca5a5]" />}
                 {status === 'failed'
-                  ? 'Clip tạo thất bại – đang hiện khung tĩnh'
+                  ? dp.failed
                   : status === 'generating' || status === 'queued'
-                    ? 'Clip đang được tạo – tạm hiện khung tĩnh'
+                    ? dp.generating
                     : status === 'outdated'
-                      ? 'Cú máy đã sửa – clip cần tạo lại'
-                      : 'Chưa có clip – tạm hiện khung tĩnh'}
+                      ? dp.outdated
+                      : dp.none}
               </span>
             </div>
           )}
@@ -173,7 +177,7 @@ export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: Dra
           {/* Điều khiển */}
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-3 pb-2.5 pt-8">
             <input
-              aria-label="Tua bản dựng"
+              aria-label={dp.seek}
               className="h-1 w-full cursor-pointer accent-[#39b536]"
               max={total}
               min={0}
@@ -184,7 +188,7 @@ export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: Dra
             />
             <div className="mt-1.5 flex items-center gap-2.5">
               <button
-                aria-label={playing ? 'Tạm dừng' : ended ? 'Phát lại từ đầu' : 'Phát thử'}
+                aria-label={playing ? dp.pause : ended ? dp.replayFromStart : dp.play}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md bg-white/15 px-3 text-xs font-semibold hover:bg-white/25"
                 onClick={() => {
                   if (ended) seek(0)
@@ -193,20 +197,20 @@ export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: Dra
                 type="button"
               >
                 {playing ? <Pause aria-hidden="true" className="size-3.5" fill="currentColor" /> : ended ? <RotateCcw aria-hidden="true" className="size-3.5" /> : <Play aria-hidden="true" className="size-3.5" fill="currentColor" />}
-                {playing ? 'Tạm dừng' : ended ? 'Xem lại' : 'Phát thử'}
+                {playing ? dp.pause : ended ? dp.replay : dp.play}
               </button>
               <span className="shrink-0 font-mono text-xs tabular-nums text-white/85">
                 {formatClock(Math.floor(time))} / {formatClock(totalDuration(storyboard))}
               </span>
               <span className="min-w-0 flex-1 truncate text-xs text-white/85">
-                <b className="text-white">Cú máy {current.number}:</b> {scene ? sceneTitle(scene) : ''}
+                <b className="text-white">{sb.shot(current.number)}:</b> {scene ? sceneTitle(scene) : ''}
               </span>
               <span className="group/volume flex items-center gap-1.5">
-                <button aria-label={muted ? 'Bật tiếng' : 'Tắt tiếng'} className="grid size-8 place-items-center rounded-md hover:bg-white/15" onClick={() => setMuted((value) => !value)} title="Âm lượng (mô phỏng – chưa có âm thanh thật)" type="button">
+                <button aria-label={muted ? dp.unmute : dp.mute} className="grid size-8 place-items-center rounded-md hover:bg-white/15" onClick={() => setMuted((value) => !value)} title={dp.volumeTitle} type="button">
                   <VolumeIcon aria-hidden="true" className="size-4" />
                 </button>
                 <input
-                  aria-label="Âm lượng"
+                  aria-label={dp.volume}
                   className="h-1 w-20 cursor-pointer accent-[#39b536] max-[640px]:hidden"
                   max={1}
                   min={0}
@@ -216,7 +220,7 @@ export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: Dra
                   value={effectiveVolume}
                 />
               </span>
-              <button aria-label={fullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'} className="grid size-8 place-items-center rounded-md hover:bg-white/15" onClick={() => void toggleFullscreen()} type="button">
+              <button aria-label={fullscreen ? dp.exitFullscreen : dp.fullscreen} className="grid size-8 place-items-center rounded-md hover:bg-white/15" onClick={() => void toggleFullscreen()} type="button">
                 {fullscreen ? <Minimize aria-hidden="true" className="size-4" /> : <Maximize aria-hidden="true" className="size-4" />}
               </button>
             </div>
@@ -226,7 +230,7 @@ export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: Dra
 
       {/* Trình tự cú máy */}
       <div>
-        <p className="m-0 mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6b7280]">Trình tự {shots.length} cú máy trong tập</p>
+        <p className="m-0 mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6b7280]">{dp.sequence(shots.length)}</p>
         <ol className="m-0 flex list-none gap-2 overflow-x-auto p-0 pb-1">
           {shots.map((shot, index) => {
             const itemStatus = clipStatus(shot, now)
@@ -235,13 +239,13 @@ export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: Dra
               <li className="w-[112px] shrink-0" key={shot.id}>
                 <button
                   aria-current={active ? 'true' : undefined}
-                  aria-label={`Cú máy ${shot.number}, ${shot.duration} giây, ${THUMB_STATUS[itemStatus].label}`}
+                  aria-label={dp.thumbLabel(shot.number, shot.duration, dp.status[itemStatus])}
                   className={cn(
                     'relative block w-full overflow-hidden rounded-lg ring-offset-1 transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]',
                     active ? 'ring-2 ring-[#39b536]' : 'ring-1 ring-[#e5e7eb] hover:ring-[#b9e3b6]',
                   )}
                   onClick={() => jumpTo(index)}
-                  title={`${THUMB_STATUS[itemStatus].label} · ${shot.description}`}
+                  title={`${dp.status[itemStatus]} · ${shot.description}`}
                   type="button"
                 >
                   <ShotFrame className="rounded-none [&>span]:hidden" heading={storyboard.scenes.find((item) => item.shots.includes(shot))?.heading ?? ''} shot={shot} />

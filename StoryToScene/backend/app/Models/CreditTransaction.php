@@ -17,7 +17,12 @@ class CreditTransaction extends Model
     protected $fillable = [
         'wallet_id',
         'credit_purchase_id',
+        'reservation_id',
         'type',
+        'plan_credits_change',
+        'held_plan_credits_change',
+        'plan_credits_after',
+        'held_plan_credits_after',
         'usable_credits_change',
         'held_credits_change',
         'usable_credits_after',
@@ -30,6 +35,11 @@ class CreditTransaction extends Model
         return [
             'wallet_id' => 'integer',
             'credit_purchase_id' => 'integer',
+            'reservation_id' => 'string',
+            'plan_credits_change' => 'integer',
+            'held_plan_credits_change' => 'integer',
+            'plan_credits_after' => 'integer',
+            'held_plan_credits_after' => 'integer',
             'usable_credits_change' => 'integer',
             'held_credits_change' => 'integer',
             'usable_credits_after' => 'integer',
@@ -46,6 +56,11 @@ class CreditTransaction extends Model
     public function creditPurchase(): BelongsTo
     {
         return $this->belongsTo(CreditPurchase::class, 'credit_purchase_id');
+    }
+
+    public function reservation(): BelongsTo
+    {
+        return $this->belongsTo(CreditReservation::class, 'reservation_id');
     }
 
 }

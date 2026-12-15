@@ -1,4 +1,5 @@
 import { AlertDialog } from '@base-ui/react/alert-dialog'
+import { useT } from '@/i18n'
 
 type ConfirmDeleteDialogProps = {
   open: boolean
@@ -11,6 +12,7 @@ type ConfirmDeleteDialogProps = {
 
 /** Hộp xác nhận trước khi xóa (cùng kiểu với hộp xóa dự án ở Dashboard). */
 export function ConfirmDeleteDialog({ open, title, description, confirmLabel, onCancel, onConfirm }: ConfirmDeleteDialogProps) {
+  const cancel = useT().common.cancel
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => !next && onCancel()}>
       <AlertDialog.Portal>
@@ -20,7 +22,7 @@ export function ConfirmDeleteDialog({ open, title, description, confirmLabel, on
           <AlertDialog.Description className="mb-0 mt-1.5 text-[13px] leading-5 text-[#6b7280]">{description}</AlertDialog.Description>
           <div className="mt-5 flex justify-end gap-2.5">
             <AlertDialog.Close className="min-h-9 rounded-lg border border-[#e2e8f0] bg-white px-4 text-xs text-[#334155] hover:bg-slate-50">
-              Hủy
+              {cancel}
             </AlertDialog.Close>
             <button
               className="min-h-9 rounded-lg bg-[#dc2626] px-4 text-xs font-bold text-white hover:bg-[#b91c1c]"

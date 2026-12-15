@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -11,14 +10,18 @@ return new class extends Migration
     {
         Schema::create('chapters', function (Blueprint $table) {
             $table->id();
-            $table->bigInteger('project_id');
-            $table->integer('episode_number')->default(1);
+            $table->unsignedBigInteger('project_id');
+            $table->unsignedBigInteger('episode_id')->nullable();
             $table->integer('chapter_number');
+            $table->string('section_type', 30)->default('main');
             $table->string('title', 255)->nullable();
             $table->longText('content');
             $table->longText('summary')->nullable();
-            $table->dateTime('created_at', 7)->default(DB::raw('SYSDATETIME()'));
+            $table->integer('word_count')->default(0);
+            $table->dateTime('events_analyzed_at')->nullable();
+            $table->timestamps();
 
+            $table->unique(['project_id', 'chapter_number']);
             $table->foreign('project_id')->references('id')->on('projects');
         });
     }

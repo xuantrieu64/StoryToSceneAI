@@ -1,0 +1,56 @@
+import type { Messages } from '@/i18n'
+
+export const tutorials: Messages['tutorials'] = {
+  eyebrow: 'Tutorials',
+  titleLead: 'Learn StoryToScene',
+  titleCount: (count: number) => `in ${count} short videos`,
+  description: 'Each video is about 30 seconds long, with narration and subtitles. Watch them in order or jump straight to the step you need.',
+  summary: (lessons: number, minutes: number) => `${lessons} lessons · about ${minutes} min`,
+  videoLanguage: 'Video language',
+  languages: { vi: 'Vietnamese', en: 'English' },
+  stepsTitle: 'Step by step',
+  stepsHint: 'Pick a lesson to watch',
+  watchLesson: (number: string, title: string, duration: string | null, available: boolean) =>
+    `Watch lesson ${number}: ${title}${duration ? `, ${duration}` : ''}${available ? '' : ' (video coming soon)'}`,
+  video: 'Video',
+  comingSoon: 'Coming soon',
+  trailerTitle: 'StoryToScene trailer',
+  watchTrailer: 'Watch trailer',
+  watchTrailerLabel: (duration: string | null) => `Watch the trailer${duration ? ` (${duration})` : ''}`,
+  trailer: { title: 'Trailer', caption: 'Discover what StoryToScene can do in just 42 seconds' },
+  cta: {
+    title: 'Try it now with your own story',
+    description: 'New accounts can get started right away — no credit card required.',
+    button: 'Try it free',
+  },
+  dialog: {
+    close: 'Close video',
+    comingSoonTitle: 'Video coming soon',
+    comingSoonBody: (language: 'vi' | 'en') =>
+      `The ${language === 'en' ? 'English' : 'Vietnamese'} video for this lesson is being finalized and will be published on the StoryToScene YouTube channel soon.`,
+    expectedDuration: (duration: string) => `Expected length ${duration}`,
+  },
+  panel: {
+    title: 'Tutorials',
+    close: 'Close tutorials',
+    forThisScreen: 'For this screen',
+    watchTrailerLabel: (duration: string | null) => `Watch the StoryToScene intro trailer${duration ? ` (${duration})` : ''}`,
+    trailerHeading: (title: string) => `${title} · Introducing StoryToScene`,
+    otherLessons: 'More lessons',
+    openPage: 'Open the Tutorials page',
+  },
+  lessons: [
+    { title: 'Sign up & log in', description: 'Google, email code or password' },
+    { title: 'Create a project', description: 'Script name, aspect ratio, visual style, setting' },
+    { title: 'Import your story', description: 'Paste text or upload a file — chapters are split automatically' },
+    { title: 'Event analysis', description: 'AI summarizes the key events of each chapter' },
+    { title: 'Script assistant', description: 'Story outline, adaptation strategy, episode-by-episode scripts' },
+    { title: 'Screenplay', description: 'Line-by-line script editing, Reading mode, Draft history' },
+    { title: 'Characters', description: 'Reference images, versions and locked character designs' },
+    { title: 'Storyboard', description: 'Storyboard boards, shot details, timeline' },
+    { title: 'Cinematic frames', description: 'Generate AI images for every shot in a scene' },
+    { title: 'Voice-over & dialogue', description: 'Assign expressive AI voices to each character' },
+    { title: 'Video editing', description: 'Add an API key, animate shots and build a rough cut' },
+    { title: 'Plans & payment', description: 'Scan a VietQR code and your plan activates instantly' },
+  ],
+}

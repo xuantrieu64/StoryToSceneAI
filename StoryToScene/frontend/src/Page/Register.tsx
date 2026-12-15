@@ -5,9 +5,11 @@ import { AuthHeadline, AuthHighlights, Highlight } from '../features/auth/compon
 import { AuthShell } from '../features/auth/components/AuthShell'
 import { AuthSiteHeader } from '../features/auth/components/AuthSiteHeader'
 import { RegisterForm } from '../features/auth/components/RegisterForm'
+import { useT } from '@/i18n'
 
 /** Trang Đăng ký – /register */
 function Register() {
+  const p = useT().auth.registerPage
   return (
     <AuthShell
       wideCard
@@ -15,30 +17,30 @@ function Register() {
       headline={
         <AuthHeadline
           badgeIcon={UserRoundPlus}
-          badge="Tham gia cộng đồng sáng tạo"
+          badge={p.badge}
           title={
             <>
-              <span className="block sm:whitespace-nowrap">Bắt đầu hành trình</span>
+              <span className="block sm:whitespace-nowrap">{p.titleLine1}</span>
               <span className="sm:whitespace-nowrap">
-                kể chuyện{' '}
+                {p.titleLine2}{' '}
                 <Highlight className="inline-block" underlineClassName="left-0 w-full">
-                  bằng AI
+                  {p.titleAccent}
                 </Highlight>
               </span>
             </>
           }
-          description="Tạo tài khoản để biên kịch, dựng cảnh và tạo video hoàn chỉnh chỉ trong vài phút với sức mạnh AI."
+          description={p.description}
         />
       }
-      illustration={<AuthIllustration storyTitle="Từ ý tưởng đến video chỉ với AI" storyIcon={ImagePlay} multilineTitle />}
+      illustration={<AuthIllustration storyTitle={p.storyTitle} storyIcon={ImagePlay} multilineTitle />}
       card={
-        <AuthPanel eyebrow="Tạo tài khoản miễn phí" title="Đăng ký tài khoản" titleId="register-title" compact>
+        <AuthPanel eyebrow={p.eyebrow} title={p.title} titleId="register-title" compact>
           <RegisterForm />
         </AuthPanel>
       }
       highlights={
         <AuthHighlights
-          benefits={['Tạo video từ kịch bản, ý tưởng hoặc văn bản', 'Lưu trữ, quản lý dự án trên đám mây', 'Truy cập các tính năng AI nâng cao']}
+          benefits={p.benefits}
         />
       }
     />

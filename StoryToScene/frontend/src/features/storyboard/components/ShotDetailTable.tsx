@@ -1,8 +1,9 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Check, Maximize2, Pencil, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { CAMERA_MOVES, SHOT_SIZES, sceneCharacters, sceneTitle, type CameraMove, type Shot, type ShotPatch, type ShotSize } from '../lib/storyboard-storage'
+import { CAMERA_MOVES, cameraMoveLabel, SHOT_SIZES, sceneCharacters, sceneTitle, shotSizeLabel, type CameraMove, type Shot, type ShotPatch, type ShotSize } from '../lib/storyboard-storage'
 import type { StoryboardViewProps } from './StoryboardViews'
+import { useT } from '@/i18n'
 
 type ShotDetailTableProps = StoryboardViewProps & {
   /** Bấm vào dòng → chọn cú máy (nút "Sửa tay" phía trên sẽ mở đúng cú máy này). */
@@ -24,15 +25,16 @@ type RowDraft = {
 const MAX_DURATION = 60
 
 /** Độ rộng cột cố định → nội dung dài tự xuống dòng, bảng không bị vỡ. */
-const COLUMNS: { label: string; width: string }[] = [
-  { label: 'STT', width: 'w-[52px]' },
-  { label: 'Mô tả hình', width: 'w-[26%]' },
-  { label: 'Thời lượng', width: 'w-[88px]' },
-  { label: 'Cỡ cảnh', width: 'w-[112px]' },
-  { label: 'Chuyển động máy', width: 'w-[128px]' },
-  { label: 'Thoại', width: 'w-[22%]' },
-  { label: 'Âm thanh', width: 'w-[16%]' },
-  { label: '', width: 'w-[76px]' },
+/** Nhãn: `t.storyboard.table.columns[key]` (null = cột thao tác). */
+const COLUMNS: { key: 'number' | 'description' | 'duration' | 'size' | 'movement' | 'dialogue' | 'sound' | null; width: string }[] = [
+  { key: 'number', width: 'w-[52px]' },
+  { key: 'description', width: 'w-[26%]' },
+  { key: 'duration', width: 'w-[88px]' },
+  { key: 'size', width: 'w-[112px]' },
+  { key: 'movement', width: 'w-[128px]' },
+  { key: 'dialogue', width: 'w-[22%]' },
+  { key: 'sound', width: 'w-[16%]' },
+  { key: null, width: 'w-[76px]' },
 ]
 
 const cellInput =
@@ -54,6 +56,8 @@ const toDraft = (shot: Shot): RowDraft => ({
  * với Storyboard và Timeline nên các chế độ xem luôn đồng bộ.
  */
 export function ShotDetailTable({ storyboard, selectedShot, highlightedShot, onOpenShot, onSelectShot, onSaveShot }: ShotDetailTableProps) {
+  const sb = useT().storyboard
+  const tb = sb.table
   const [editing, setEditing] = useState<{ shot: number; draft: RowDraft } | null>(null)
 
   const duration = editing ? Number(editing.draft.duration) : 0
@@ -108,7 +112,7 @@ export function ShotDetailTable({ storyboard, selectedShot, highlightedShot, onO
           <tr>
             {COLUMNS.map((column, index) => (
               <th className="border-b border-[#eceef1] px-3 py-2.5 align-bottom font-semibold" key={index} scope="col">
-                {column.label || <span className="sr-only">Thao tác</span>}
+                {column.key ? tb.columns[column.key] : <span className="sr-only">{tb.actions}</span>}
               </th>
             ))}
           </tr>
@@ -121,8 +125,8 @@ export function ShotDetailTable({ storyboard, selectedShot, highlightedShot, onO
               <tr>
                 <th className="bg-[#f6faf5] px-3 py-2.5 text-[13px] font-semibold text-[#111827]" colSpan={COLUMNS.length} scope="colgroup">
                   {sceneTitle(scene)}
-                  {characters.length > 0 && <span className="font-normal text-[#4b5563]"> · Nhân vật: {characters.join(', ')}</span>}
-                  <span className="float-right text-xs font-normal text-[#9ca3af]">{scene.shots.length} cú máy</span>
+                  {characters.length > 0 && <span className="font-normal text-[#4b5563]"> · {sb.charactersList(characters.join(', '))}</span>}
+                  <span className="float-right text-xs font-normal text-[#9ca3af]">{sb.shots(scene.shots.length)}</span>
                 </th>
               </tr>
 
@@ -152,19 +156,19 @@ export function ShotDetailTable({ storyboard, selectedShot, highlightedShot, onO
                       <div className="flex justify-end gap-0.5">
                         {isEditing ? (
                           <>
-                            <IconButton disabled={!canSave} label={`Lưu cú máy ${shot.number}`} onClick={save} tone="primary">
+                            <IconButton disabled={!canSave} label={tb.saveShot(shot.number)} onClick={save} tone="primary">
                               <Check className="size-4" strokeWidth={2.4} />
                             </IconButton>
-                            <IconButton label="Hủy sửa" onClick={() => setEditing(null)}>
+                            <IconButton label={tb.cancelEdit} onClick={() => setEditing(null)}>
                               <X className="size-4" />
                             </IconButton>
                           </>
                         ) : (
                           <>
-                            <IconButton label={`Sửa nhanh cú máy ${shot.number} trên dòng`} onClick={() => startEdit(shot)}>
+                            <IconButton label={tb.quickEdit(shot.number)} onClick={() => startEdit(shot)}>
                               <Pencil className="size-3.5" />
                             </IconButton>
-                            <IconButton label={`Mở chi tiết cú máy ${shot.number} (ảnh, nhân vật, lời dẫn…)`} onClick={() => onOpenShot(shot.number)}>
+                            <IconButton label={tb.openShot(shot.number)} onClick={() => onOpenShot(shot.number)}>
                               <Maximize2 className="size-3.5" />
                             </IconButton>
                           </>
@@ -179,20 +183,22 @@ export function ShotDetailTable({ storyboard, selectedShot, highlightedShot, onO
         })}
       </table>
       <p className="m-0 border-t border-[#eceef1] px-3 py-2 text-[11px] text-[#9ca3af]">
-        Bấm đúp hoặc nút bút chì để sửa trên dòng · Ctrl + Enter lưu · Esc hủy
+        {tb.hint}
       </p>
     </div>
   )
 }
 
 function ReadCells({ shot }: { shot: Shot }) {
+  const sb = useT().storyboard
+  const tb = sb.table
   const empty = <span className="text-[#d1d5db]">—</span>
   return (
     <>
       <td className="break-words px-3 py-3 text-[#1f2937]">{shot.description}</td>
-      <td className="whitespace-nowrap px-3 py-3 tabular-nums text-[#374151]">{shot.duration} giây</td>
-      <td className="px-3 py-3 font-medium text-[#198c22]">{shot.size}</td>
-      <td className="px-3 py-3 text-[#374151]">{shot.movement}</td>
+      <td className="whitespace-nowrap px-3 py-3 tabular-nums text-[#374151]">{sb.seconds(shot.duration)}</td>
+      <td className="px-3 py-3 font-medium text-[#198c22]">{shotSizeLabel(shot.size)}</td>
+      <td className="px-3 py-3 text-[#374151]">{cameraMoveLabel(shot.movement)}</td>
       <td className="break-words px-3 py-3 text-[#374151]">
         {shot.dialogue ? (
           <>
@@ -200,7 +206,7 @@ function ReadCells({ shot }: { shot: Shot }) {
           </>
         ) : shot.narration ? (
           <>
-            <span className="font-semibold text-[#111827]">Lời dẫn:</span> {shot.narration}
+            <span className="font-semibold text-[#111827]">{tb.narrationLabel}</span> {shot.narration}
           </>
         ) : (
           empty
@@ -219,12 +225,13 @@ type EditCellsProps = {
 }
 
 function EditCells({ draft, durationValid, descriptionValid, set }: EditCellsProps) {
+  const tb = useT().storyboard.table
   return (
     <>
       <td className="px-2 py-2.5">
         <textarea
           aria-invalid={!descriptionValid}
-          aria-label="Mô tả hình"
+          aria-label={tb.columns.description}
           autoFocus
           className={cn(cellInput, 'min-h-[84px] resize-y', !descriptionValid && 'border-[#fca5a5]')}
           onChange={(event) => set('description', event.target.value)}
@@ -234,7 +241,7 @@ function EditCells({ draft, durationValid, descriptionValid, set }: EditCellsPro
       <td className="px-2 py-2.5">
         <input
           aria-invalid={!durationValid}
-          aria-label="Thời lượng (giây)"
+          aria-label={tb.durationLabel}
           className={cn(cellInput, !durationValid && 'border-[#fca5a5]')}
           inputMode="numeric"
           max={MAX_DURATION}
@@ -243,38 +250,42 @@ function EditCells({ draft, durationValid, descriptionValid, set }: EditCellsPro
           type="number"
           value={draft.duration}
         />
-        <span className={cn('mt-1 block text-[11px]', durationValid ? 'text-[#9ca3af]' : 'text-[#dc2626]')}>{durationValid ? 'giây' : `1–${MAX_DURATION} giây`}</span>
+        <span className={cn('mt-1 block text-[11px]', durationValid ? 'text-[#9ca3af]' : 'text-[#dc2626]')}>{durationValid ? tb.secondsUnit : tb.durationRange(MAX_DURATION)}</span>
       </td>
       <td className="px-2 py-2.5">
-        <select aria-label="Cỡ cảnh" className={cellInput} onChange={(event) => set('size', event.target.value as ShotSize)} value={draft.size}>
+        <select aria-label={tb.columns.size} className={cellInput} onChange={(event) => set('size', event.target.value as ShotSize)} value={draft.size}>
           {SHOT_SIZES.map((size) => (
-            <option key={size}>{size}</option>
+            <option key={size} value={size}>
+              {shotSizeLabel(size)}
+            </option>
           ))}
         </select>
       </td>
       <td className="px-2 py-2.5">
-        <select aria-label="Chuyển động máy" className={cellInput} onChange={(event) => set('movement', event.target.value as CameraMove)} value={draft.movement}>
+        <select aria-label={tb.columns.movement} className={cellInput} onChange={(event) => set('movement', event.target.value as CameraMove)} value={draft.movement}>
           {CAMERA_MOVES.map((move) => (
-            <option key={move}>{move}</option>
+            <option key={move} value={move}>
+              {cameraMoveLabel(move)}
+            </option>
           ))}
         </select>
       </td>
       <td className="space-y-1.5 px-2 py-2.5">
-        <input aria-label="Người nói" className={cellInput} onChange={(event) => set('character', event.target.value)} placeholder="Người nói" value={draft.character} />
+        <input aria-label={tb.speaker} className={cellInput} onChange={(event) => set('character', event.target.value)} placeholder={tb.speaker} value={draft.character} />
         <textarea
-          aria-label="Lời thoại"
+          aria-label={tb.line}
           className={cn(cellInput, 'min-h-[52px] resize-y')}
           onChange={(event) => set('dialogue', event.target.value)}
-          placeholder="Để trống nếu không có thoại"
+          placeholder={tb.linePlaceholder}
           value={draft.dialogue}
         />
       </td>
       <td className="px-2 py-2.5">
         <textarea
-          aria-label="Âm thanh"
+          aria-label={tb.columns.sound}
           className={cn(cellInput, 'min-h-[84px] resize-y')}
           onChange={(event) => set('sound', event.target.value)}
-          placeholder="vd. Tiếng mưa rơi"
+          placeholder={tb.soundPlaceholder}
           value={draft.sound}
         />
       </td>

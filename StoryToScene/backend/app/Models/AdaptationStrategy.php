@@ -12,11 +12,11 @@ class AdaptationStrategy extends Model
 
     protected $table = 'adaptation_strategies';
 
-    public $timestamps = false;
-
     protected $fillable = [
         'project_id',
-        'aspect_ratio',
+        'target_episode_count',
+        'episode_min_seconds',
+        'episode_max_seconds',
         'pacing',
         'narrative_voice',
         'retained_elements',
@@ -26,6 +26,11 @@ class AdaptationStrategy extends Model
     {
         return [
             'project_id' => 'integer',
+            'target_episode_count' => 'integer',
+            'episode_min_seconds' => 'integer',
+            'episode_max_seconds' => 'integer',
+            'created_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 

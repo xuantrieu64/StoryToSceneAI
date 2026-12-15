@@ -4,6 +4,7 @@
  *   "cú máy 5 đổi sang toàn cảnh"          → editShot (cỡ cảnh và/hoặc chuyển động máy)
  *   "tạo ảnh cả tập" / "tạo lại ảnh cú máy 3" → frames (bước Khung hình)
  *   còn lại                                 → unknown (trợ lý gợi ý cách nhắn)
+ * Hiểu cả lệnh tiếng Anh tương ứng ("shot 5 change to wide shot", "generate images"…).
  * TODO(api): thay bằng phân tích của AI khi backend sẵn sàng.
  */
 import type { CameraMove, ShotSize } from './storyboard-storage'
@@ -22,12 +23,19 @@ const normalize = (text: string) => text.normalize('NFC').toLocaleLowerCase('vi'
 
 /** Từ khóa → cỡ cảnh / chuyển động (đặt cụm dài trước để "toàn cảnh" không bị "cảnh" nuốt). */
 const SIZE_KEYWORDS: [string, ShotSize][] = [
+  ['extreme wide', 'Viễn cảnh'],
+  ['extreme close', 'Đặc tả'],
   ['viễn cảnh', 'Viễn cảnh'],
   ['toàn cảnh', 'Toàn cảnh'],
   ['trung cảnh', 'Trung cảnh'],
   ['cận cảnh', 'Cận cảnh'],
   ['cận mặt', 'Cận cảnh'],
   ['đặc tả', 'Đặc tả'],
+  ['wide', 'Toàn cảnh'],
+  ['medium', 'Trung cảnh'],
+  ['close-up', 'Cận cảnh'],
+  ['close up', 'Cận cảnh'],
+  ['closeup', 'Cận cảnh'],
 ]
 const MOVE_KEYWORDS: [string, CameraMove][] = [
   ['máy tĩnh', 'Đứng yên'],
@@ -39,6 +47,10 @@ const MOVE_KEYWORDS: [string, CameraMove][] = [
   ['zoom out', 'Kéo ra'],
   ['cầm tay', 'Máy cầm tay'],
   ['handheld', 'Máy cầm tay'],
+  ['static', 'Đứng yên'],
+  ['pan', 'Lia máy'],
+  ['push in', 'Đẩy chậm vào'],
+  ['pull out', 'Kéo ra'],
 ]
 
 const findKeyword = <T,>(text: string, keywords: [string, T][]) => keywords.find(([keyword]) => text.includes(keyword))?.[1]
@@ -49,16 +61,16 @@ export function parseDirectorCommand(message: string): DirectorCommand {
   const shot = text.match(/(?:cú máy|cú|shot)\s*(?:số\s*)?#?(\d{1,3})/u)
 
   // Xuất phim / tạo video (clip)
-  if (/(xuất phim|xuất video|render phim)/u.test(text)) return { kind: 'export' }
-  if (/(video|clip)/u.test(text) && /(tạo|dựng|làm lại|sinh|render)/u.test(text)) {
+  if (/(xuất phim|xuất video|render phim|export (?:the )?(?:film|movie|video))/u.test(text)) return { kind: 'export' }
+  if (/(video|clip)/u.test(text) && /(tạo|dựng|làm lại|sinh|render|create|generate|make|regenerate|redo)/u.test(text)) {
     return shot ? { kind: 'clips', shotNumber: Number(shot[1]) } : { kind: 'clips' }
   }
 
   // Lồng tiếng cả tập
-  if (/(lồng tiếng|đọc thoại|đọc lời|thu giọng)/u.test(text)) return { kind: 'voice' }
+  if (/(lồng tiếng|đọc thoại|đọc lời|thu giọng|voice|dub|narrat)/u.test(text)) return { kind: 'voice' }
 
   // Tạo / tạo lại ảnh (khung hình) – xét trước để "tạo lại ảnh cú máy 3" không bị hiểu là sửa cú máy
-  if (/(ảnh|khung hình|hình minh họa)/u.test(text) && /(tạo|vẽ|sinh|làm lại|render)/u.test(text)) {
+  if (/(ảnh|khung hình|hình minh họa|image|frame|picture)/u.test(text) && /(tạo|vẽ|sinh|làm lại|render|create|generate|draw|make|regenerate|redo)/u.test(text)) {
     return shot ? { kind: 'frames', shotNumber: Number(shot[1]) } : { kind: 'frames' }
   }
 
@@ -72,7 +84,8 @@ export function parseDirectorCommand(message: string): DirectorCommand {
     return { kind: 'editShot', shotNumber, ...(size ? { size } : {}), ...(movement ? { movement } : {}) }
   }
 
-  const wantsBoard = /(lập|tạo|chia|làm|viết|lên)/u.test(text) && /(phân cảnh|bảng|cú máy|storyboard)/u.test(text)
+  const wantsBoard =
+    /(lập|tạo|chia|làm|viết|lên|build|create|make|generate)/u.test(text) && /(phân cảnh|bảng|cú máy|storyboard|shot list|board)/u.test(text)
   if (wantsBoard || text.includes('storyboard')) return { kind: 'generate' }
 
   return { kind: 'unknown' }

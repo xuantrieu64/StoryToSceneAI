@@ -20,7 +20,7 @@ class OtpMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Mã xác minh tài khoản StoryToScene');
+        return new Envelope(subject: __('Mã xác minh tài khoản StoryToScene'));
     }
 
     public function content(): Content
@@ -30,12 +30,12 @@ class OtpMail extends Mailable
             with: [
                 'otp' => $this->otp,
                 'purposeLabel' => match ($this->purpose) {
-                    'register' => 'đăng ký tài khoản',
-                    'login_2fa' => 'đăng nhập hai lớp',
-                    'enable_2fa' => 'bật xác thực hai lớp',
-                    'disable_2fa' => 'tắt xác thực hai lớp',
-                    'regenerate_codes' => 'tạo lại mã khôi phục',
-                    default => 'xác minh tài khoản',
+                    'register' => __('đăng ký tài khoản'),
+                    'login_2fa' => __('đăng nhập hai lớp'),
+                    'enable_2fa' => __('bật xác thực hai lớp'),
+                    'disable_2fa' => __('tắt xác thực hai lớp'),
+                    'regenerate_codes' => __('tạo lại mã khôi phục'),
+                    default => __('xác minh tài khoản'),
                 },
                 'expiresAt' => $this->expiresAt,
             ],

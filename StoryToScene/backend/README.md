@@ -21,6 +21,12 @@ Laravel is a web application framework with expressive, elegant syntax. We belie
 
 Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
+## SPA session authentication
+
+The `/api/v1` routes use Laravel's `web` session middleware and the `web` auth guard. The frontend first requests `GET /api/v1/auth/csrf`; subsequent state-changing requests send the `X-XSRF-TOKEN` cookie value and include credentials. Authenticated requests use the HttpOnly session cookie, not bearer tokens.
+
+Password and Google login accept an optional `remember` boolean. When true, Laravel's remember-me cookie restores the session after the regular session expires. Logout invalidates the session and its CSRF token.
+
 ## Learning Laravel
 
 Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.

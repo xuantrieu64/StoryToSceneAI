@@ -1,5 +1,6 @@
 import { ArrowRight, Clapperboard, FileText, FolderOpen, LayoutTemplate, Library, Play, Sparkles, Video, type LucideIcon } from 'lucide-react'
 import { LogoMark } from '@/features/home/components/shared/Logo'
+import { useT } from '@/i18n'
 
 /** Khung hình phong cảnh hoàng hôn (vẽ bằng SVG, không cần ảnh). */
 function SunsetScene({ className }: { className?: string }) {
@@ -33,10 +34,10 @@ function SunsetScene({ className }: { className?: string }) {
 }
 
 const sidebar = [
-  { label: 'Tạo video', icon: Video, active: true },
-  { label: 'Dự án của tôi', icon: FolderOpen },
-  { label: 'Mẫu video', icon: LayoutTemplate },
-  { label: 'Thư viện AI', icon: Library },
+  { label: 'createVideo' as const, icon: Video, active: true },
+  { label: 'myProjects' as const, icon: FolderOpen },
+  { label: 'templates' as const, icon: LayoutTemplate },
+  { label: 'aiLibrary' as const, icon: Library },
 ]
 
 /**
@@ -45,7 +46,7 @@ const sidebar = [
  * Login: thẻ "Câu chuyện của bạn..." · Register: thẻ "Từ ý tưởng đến video chỉ với AI".
  */
 export function AuthIllustration({
-  storyTitle = 'Câu chuyện của bạn...',
+  storyTitle,
   storyIcon: StoryIcon = FileText,
   multilineTitle = false,
 }: {
@@ -54,8 +55,9 @@ export function AuthIllustration({
   /** Cho phép tiêu đề thẻ xuống 2 dòng (Register) thay vì cắt bằng "…" (Login). */
   multilineTitle?: boolean
 }) {
+  const t = useT()
   return (
-    <figure aria-label="Minh họa: biến câu chuyện thành video bằng AI" className="relative mx-auto aspect-[1.05] w-full max-w-[540px]">
+    <figure aria-label={t.auth.illustration.label} className="relative mx-auto aspect-[1.05] w-full max-w-[540px]">
       {/* Mảng xanh mint phía sau */}
       <div aria-hidden="true" className="absolute inset-[6%_4%_8%_10%] rounded-[45%] bg-[radial-gradient(circle_at_60%_45%,#c9f1de_0%,#e2f7ec_45%,transparent_72%)]" />
       <div aria-hidden="true" className="absolute top-[14%] right-[2%] size-[46%] rounded-full border border-jade-100/80" />
@@ -78,7 +80,7 @@ export function AuthIllustration({
                 className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[8.5px] leading-3 font-medium whitespace-nowrap ${active ? 'bg-jade-500 text-white' : 'text-slate-600'}`}
               >
                 <Icon className="size-2.5 shrink-0" />
-                <span className="truncate">{label}</span>
+                <span className="truncate">{t.auth.illustration.menu[label]}</span>
               </li>
             ))}
           </ul>
@@ -123,7 +125,7 @@ export function AuthIllustration({
       >
         <div className="flex items-center gap-2">
           <StoryIcon className={multilineTitle ? 'size-5 shrink-0 text-jade-600' : 'size-5 text-jade-600'} />
-          <span className={multilineTitle ? 'text-xs leading-4 font-semibold text-slate-700' : 'truncate text-xs font-semibold text-slate-700'}>{storyTitle}</span>
+          <span className={multilineTitle ? 'text-xs leading-4 font-semibold text-slate-700' : 'truncate text-xs font-semibold text-slate-700'}>{storyTitle ?? t.auth.illustration.defaultStoryTitle}</span>
         </div>
         <div className="mt-3 flex items-end justify-between gap-3">
           <div className="flex flex-1 flex-col gap-1.5">

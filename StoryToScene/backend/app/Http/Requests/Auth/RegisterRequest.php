@@ -52,13 +52,13 @@ class RegisterRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'name.required' => 'Vui lòng nhập họ tên.',
-            'email.required' => 'Vui lòng nhập email.',
-            'email.email' => 'Email không hợp lệ.',
-            'email.unique' => 'Không thể đăng ký bằng email này.',
-            'password.required' => 'Vui lòng nhập mật khẩu.',
-            'password.confirmed' => 'Xác nhận mật khẩu không khớp.',
-            'password' => 'Mật khẩu phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.',
+            'name.required' => __('Vui lòng nhập họ tên.'),
+            'email.required' => __('Vui lòng nhập email.'),
+            'email.email' => __('Email không hợp lệ.'),
+            'email.unique' => __('Không thể đăng ký bằng email này.'),
+            'password.required' => __('Vui lòng nhập mật khẩu.'),
+            'password.confirmed' => __('Xác nhận mật khẩu không khớp.'),
+            'password' => __('Mật khẩu phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.'),
         ];
     }
 }

@@ -40,7 +40,7 @@ class BlogService
     {
         return BlogPost::query()
             ->published()
-            ->with(['category:id,name,slug', 'author:id,name', 'tags:id,name,slug']);
+            ->with(['category:id,name,slug', 'author:id,full_name', 'tags:id,name,slug']);
     }
 
     public function findPublishedBySlug(string $slug): ?BlogPost

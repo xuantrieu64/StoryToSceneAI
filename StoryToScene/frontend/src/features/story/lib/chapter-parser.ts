@@ -24,7 +24,8 @@ export type ParseResult = {
   preambleLength: number
 }
 
-const HEADING = /^\s*(chương|hồi)\s+(\d{1,4}|[ivxlcdm]{1,8})(?=$|[\s:.\-–—)])\s*[:.\-–—)]?\s*(.*)$/iu
+/** Dòng tiêu đề chương: "Chương N", "Hồi N" (tiếng Việt) hoặc "Chapter N" (tiếng Anh). */
+const HEADING = /^\s*(chương|hồi|chapter)\s+(\d{1,4}|[ivxlcdm]{1,8})(?=$|[\s:.\-–—)])\s*[:.\-–—)]?\s*(.*)$/iu
 
 export const countWords = (text: string) => (text.trim() ? text.trim().split(/\s+/u).length : 0)
 

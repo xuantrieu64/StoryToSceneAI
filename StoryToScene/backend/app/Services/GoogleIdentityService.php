@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Services\Auth\AuthErrorCode;
+use App\Services\Auth\AuthException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -27,11 +29,19 @@ class GoogleIdentityService
                 ->timeout(10)
                 ->get('https://oauth2.googleapis.com/tokeninfo', ['id_token' => $credential]);
         } catch (ConnectionException) {
-            throw new RuntimeException('Google authentication is temporarily unavailable.');
+            throw new AuthException(
+                AuthErrorCode::GOOGLE_AUTH_UNAVAILABLE,
+                'Google authentication is temporarily unavailable.',
+                503,
+            );
         }
 
         if (!$response->successful()) {
-            throw new RuntimeException('The Google credential is invalid or has expired.');
+            throw new AuthException(
+                AuthErrorCode::INVALID_CREDENTIALS,
+                'The Google credential is invalid or has expired.',
+                401,
+            );
         }
 
         $payload = $response->json();
@@ -52,7 +62,11 @@ class GoogleIdentityService
             || ($issuedAt > 0 && $issuedAt > time() + 30)
             || ($emailVerified !== true && $emailVerified !== 'true')
         ) {
-            throw new RuntimeException('The Google credential could not be validated.');
+            throw new AuthException(
+                AuthErrorCode::INVALID_CREDENTIALS,
+                'The Google credential could not be validated.',
+                401,
+            );
         }
 
         return [

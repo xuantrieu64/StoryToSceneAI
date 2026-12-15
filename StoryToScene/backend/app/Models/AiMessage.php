@@ -19,12 +19,15 @@ class AiMessage extends Model
         'sender',
         'message_text',
         'structured_data_json',
+        'status',
+        'ai_job_id',
     ];
 
     protected function casts(): array
     {
         return [
             'conversation_id' => 'integer',
+            'ai_job_id' => 'string',
             'structured_data_json' => 'array',
             'created_at' => 'datetime',
         ];
@@ -33,6 +36,11 @@ class AiMessage extends Model
     public function conversation(): BelongsTo
     {
         return $this->belongsTo(AiConversation::class, 'conversation_id');
+    }
+
+    public function job(): BelongsTo
+    {
+        return $this->belongsTo(AiJob::class, 'ai_job_id');
     }
 
 }

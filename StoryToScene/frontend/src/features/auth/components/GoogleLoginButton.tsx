@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ComponentProps } from 'react'
 import { cn } from '@/lib/utils'
+import { getT, useLocale, useT } from '@/i18n'
 
 declare global {
   interface Window {
@@ -44,7 +45,7 @@ function loadGoogleScript(): Promise<void> {
     const existing = document.querySelector<HTMLScriptElement>('script[data-google-identity]')
     if (existing) {
       existing.addEventListener('load', () => resolve(), { once: true })
-      existing.addEventListener('error', () => reject(new Error('Không thể tải Google Identity Services.')), { once: true })
+      existing.addEventListener('error', () => reject(new Error(getT().auth.google.loadFailed)), { once: true })
       return
     }
     const script = document.createElement('script')
@@ -53,7 +54,7 @@ function loadGoogleScript(): Promise<void> {
     script.defer = true
     script.dataset.googleIdentity = 'true'
     script.onload = () => resolve()
-    script.onerror = () => reject(new Error('Không thể tải Google Identity Services.'))
+    script.onerror = () => reject(new Error(getT().auth.google.loadFailed))
     document.head.appendChild(script)
   })
 
@@ -61,6 +62,8 @@ function loadGoogleScript(): Promise<void> {
 }
 
 export function GoogleLoginButton({ onCredential, onFailure, className, ...props }: Props) {
+  const t = useT()
+  const locale = useLocale()
   const containerRef = useRef<HTMLDivElement>(null)
   const callbacksRef = useRef({ onCredential, onFailure })
 
@@ -82,7 +85,7 @@ export function GoogleLoginButton({ onCredential, onFailure, className, ...props
   useEffect(() => {
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
     if (!clientId) {
-      callbacksRef.current.onFailure('Google OAuth chưa được cấu hình.')
+      callbacksRef.current.onFailure(getT().auth.google.notConfigured)
       return
     }
 
@@ -99,7 +102,7 @@ export function GoogleLoginButton({ onCredential, onFailure, className, ...props
             callback: ({ credential }) => {
               const callbacks = getGoogleLoginState()
               if (!credential) {
-                callbacks.onFailure?.('Google không cung cấp thông tin đăng nhập.')
+                callbacks.onFailure?.(getT().auth.google.noCredential)
                 return
               }
               callbacks.onCredential?.(credential)
@@ -115,24 +118,25 @@ export function GoogleLoginButton({ onCredential, onFailure, className, ...props
           shape: 'rectangular',
           logo_alignment: 'left',
           width: containerRef.current.clientWidth || 360,
-          locale: 'vi',
+          // Nút do Google vẽ trong iframe → truyền ngôn ngữ giao diện; đổi ngôn ngữ thì vẽ lại.
+          locale,
         })
       })
       .catch((error) => {
         if (active) {
-          callbacksRef.current.onFailure(error instanceof Error ? error.message : 'Không thể tải Google Sign-In.')
+          callbacksRef.current.onFailure(error instanceof Error ? error.message : getT().auth.google.signInLoadFailed)
         }
       })
 
     return () => {
       active = false
     }
-  }, [])
+  }, [locale])
 
   return (
     <div
       ref={containerRef}
-      aria-label="Đăng nhập bằng Google"
+      aria-label={t.auth.google.buttonLabel}
       className={cn('flex min-h-12 w-full items-center justify-center overflow-hidden [&>div]:!w-full', className)}
       {...props}
     />

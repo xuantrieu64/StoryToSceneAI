@@ -6,13 +6,12 @@ import { FormNotice, PrimaryButton, TextField } from './FormControls'
 import { OtpInput } from './OtpInput'
 
 type Props = {
-  token: string
   onComplete: () => void
   onCancel: () => void
 }
 
-export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props) {
-  const { verifyTwoFactor, resendTwoFactorOtp } = useAuth()
+export function TwoFactorVerificationForm({ onComplete, onCancel }: Props) {
+  const { verifyTwoFactor, resendTwoFactorOtp, cancelTwoFactor } = useAuth()
   const [mode, setMode] = useState<'otp' | 'recovery'>('otp')
   const [otp, setOtp] = useState('')
   const [recoveryCode, setRecoveryCode] = useState('')
@@ -38,7 +37,6 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
     setSubmitting(true)
     try {
       await verifyTwoFactor(
-        token,
         mode === 'otp'
           ? { otp }
           : { recovery_code: recoveryCode.trim().toLowerCase() },
@@ -55,7 +53,7 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
     setNotice(null)
     setResending(true)
     try {
-      const response = await resendTwoFactorOtp(token)
+      const response = await resendTwoFactorOtp()
       setNotice(response.message)
       setNoticeTone('info')
     } catch (error) {
@@ -63,6 +61,16 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
       setNoticeTone('error')
     } finally {
       setResending(false)
+    }
+  }
+
+  async function cancelChallenge() {
+    try {
+      await cancelTwoFactor()
+      onCancel()
+    } catch (error) {
+      setNotice(isApiError(error) ? error.message : 'Không thể hủy xác minh. Vui lòng thử lại.')
+      setNoticeTone('error')
     }
   }
 
@@ -129,7 +137,7 @@ export function TwoFactorVerificationForm({ token, onComplete, onCancel }: Props
 
       <button
         type="button"
-        onClick={onCancel}
+        onClick={() => void cancelChallenge()}
         className="inline-flex items-center justify-center gap-1.5 text-sm text-slate-600 hover:text-slate-900"
       >
         <ArrowLeft aria-hidden="true" className="size-4" />

@@ -1,3 +1,4 @@
+// src/features/auth/components/RegisterForm.tsx
 import { useId, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -17,6 +18,7 @@ import { TwoFactorVerificationForm } from './TwoFactorVerificationForm'
 
 const MIN_PASSWORD = 10
 const OTP_LENGTH = 6
+const OTP_PATTERN = /^\d{6}$/
 
 const registerSchema = z
   .object({
@@ -39,10 +41,9 @@ const registerSchema = z
   })
 
 type RegisterValues = z.infer<typeof registerSchema>
-/** Nơi hiện thông báo "chưa kết nối máy chủ" – ngay dưới nút vừa bấm. */
+type Stage = 'details' | 'verify'
 type NoticeAt = string | null
 
-/** Nút hiện/ẩn mật khẩu nằm trong ô nhập. */
 function VisibilityToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
   return (
     <button
@@ -59,22 +60,22 @@ function VisibilityToggle({ shown, onToggle }: { shown: boolean; onToggle: () =>
 
 export function RegisterForm() {
   const navigate = useNavigate()
-  const {
-    register: registerAccount,
-    loginWithGoogle,
-    verifyEmail,
-    resendOtp,
-  } = useAuth()
   const id = useId()
+
+  // ⚠️ Đổi tên register → registerAccount NGAY TỪ ĐẦU để không bị shadow bởi useForm
+  const { register: registerAccount, loginWithGoogle, verifyEmail, resendOtp } = useAuth()
+
+  const [stage, setStage] = useState<Stage>('details')
+  const [pendingEmail, setPendingEmail] = useState('')
+  const [twoFactorPending, setTwoFactorPending] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [resending, setResending] = useState(false)
   const [notice, setNotice] = useState<NoticeAt>(null)
   const [noticeTone, setNoticeTone] = useState<'error' | 'info'>('error')
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
-  const [stage, setStage] = useState<'details' | 'verify'>('details')
-  const [pendingEmail, setPendingEmail] = useState('')
-  const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const { register, handleSubmit, control, formState, trigger, setError, setFocus, getValues } = useForm<RegisterValues>({
+
+  const { register, handleSubmit, control, formState, setError, setFocus } = useForm<RegisterValues>({
     resolver: zodResolver(registerSchema),
     defaultValues: { fullName: '', email: '', password: '', confirmPassword: '', code: '', agree: false },
   })
@@ -88,7 +89,7 @@ export function RegisterForm() {
       setNoticeTone('error')
       return
     }
-
+    // Backend dùng `name` / `password_confirmation` / `otp`; form dùng tên khác → map
     const fieldMap: Record<string, keyof RegisterValues> = {
       name: 'fullName',
       email: 'email',
@@ -105,20 +106,37 @@ export function RegisterForm() {
     setNoticeTone('error')
   }
 
-  async function beginRegistration(values: RegisterValues) {
+  /**
+   * 1 entry duy nhất cho submit — tuỳ stage mà gọi API khác nhau:
+   * - stage 'details' → POST /auth/register
+   * - stage 'verify'  → POST /auth/verify-email
+   */
+  async function submitAccount(values: RegisterValues) {
     setNotice(null)
+
+    if (stage === 'verify' && !OTP_PATTERN.test(values.code)) {
+      setError('code', { type: 'manual', message: 'Mã xác minh phải gồm 6 chữ số.' })
+      return
+    }
+
     setSubmitting(true)
     try {
-      const response = await registerAccount({
-        name: values.fullName,
-        email: values.email,
-        password: values.password,
-        password_confirmation: values.confirmPassword,
-      })
-      setPendingEmail(response.email)
-      setStage('verify')
-      setNotice('Mã xác minh đã được gửi đến email của bạn.')
-      setNoticeTone('info')
+      if (stage === 'details') {
+        const response = await registerAccount({
+          name: values.fullName.trim(),
+          email: values.email.trim(),
+          password: values.password,
+          password_confirmation: values.confirmPassword,
+        })
+        setPendingEmail(response.email)
+        setStage('verify')
+        setNotice(response.message || 'Mã xác minh đã được gửi đến email của bạn.')
+        setNoticeTone('info')
+      } else {
+        await verifyEmail(pendingEmail, values.code)
+        navigate(`${authRoutes.login}?verified=1&email=${encodeURIComponent(pendingEmail)}`,
+        { replace: true },)
+      }
     } catch (error) {
       showApiFailure(error, 'Không thể kết nối máy chủ.')
     } finally {
@@ -126,32 +144,23 @@ export function RegisterForm() {
     }
   }
 
-  /** Tạo tài khoản để gửi mã; sau đó nút này sẽ gọi endpoint gửi lại OTP. */
-  const sendCode = async () => {
+  /** Chỉ dùng ở stage 'verify' — gửi lại OTP cho email đang chờ. */
+  async function resendVerificationCode() {
+    if (!pendingEmail || resending) return
     setNotice(null)
-    if (stage === 'details') {
-      const valid = await trigger(['fullName', 'email', 'password', 'confirmPassword', 'agree'])
-      if (!valid) {
-        setFocus('email')
-        return
-      }
-      await beginRegistration(getValues())
-      return
-    }
-
-    setSubmitting(true)
+    setResending(true)
     try {
-      const response = await resendOtp(pendingEmail)
+      const response = await resendOtp(pendingEmail)  // authService.resendOtp → POST /auth/resend-otp
       setNotice(response.message)
       setNoticeTone('info')
     } catch (error) {
       showApiFailure(error, 'Không thể gửi lại mã xác minh.')
     } finally {
-      setSubmitting(false)
+      setResending(false)
     }
   }
 
-  const handleGoogleCredential = async (credential: string) => {
+  async function handleGoogleCredential(credential: string) {
     if (!agreed) {
       setError('agree', { message: 'Bạn cần đồng ý Điều khoản sử dụng và Chính sách bảo mật trước khi đăng ký bằng Google.' })
       setFocus('agree')
@@ -161,7 +170,7 @@ export function RegisterForm() {
     try {
       const result = await loginWithGoogle(credential)
       if ('requires_2fa' in result) {
-        setTwoFactorToken(result.two_factor_token)
+        setTwoFactorPending(true)
         return
       }
       navigate(authRoutes.dashboard, { replace: true })
@@ -170,201 +179,193 @@ export function RegisterForm() {
     }
   }
 
-  const submitAccount = async (values: RegisterValues) => {
+  function backToDetails() {
+    setStage('details')
     setNotice(null)
-    if (stage === 'details') {
-      await beginRegistration(values)
-      return
-    }
-
-    if (!/^\d{6}$/.test(values.code)) {
-      setError('code', { type: 'manual', message: 'Mã xác minh phải gồm 6 chữ số.' })
-      return
-    }
-
-    setSubmitting(true)
-    try {
-      await verifyEmail(pendingEmail, values.code)
-      navigate(authRoutes.dashboard, { replace: true })
-    } catch (error) {
-      showApiFailure(error, 'Không thể xác minh email.')
-    } finally {
-      setSubmitting(false)
-    }
+    setPendingEmail('')
   }
 
-  if (twoFactorToken) {
+  if (twoFactorPending) {
     return (
       <TwoFactorVerificationForm
-        token={twoFactorToken}
         onComplete={() => navigate(authRoutes.dashboard, { replace: true })}
-        onCancel={() => setTwoFactorToken(null)}
+        onCancel={() => setTwoFactorPending(false)}
       />
     )
   }
 
-  const codeLabelId = `${id}-code-label`
+  const codeErrorId = `${id}-code-error`
 
   return (
     <form noValidate onSubmit={handleSubmit(submitAccount)}>
-      {stage === 'details' && <div className="flex flex-col gap-4">
-        <TextField
-          id={`${id}-name`}
-          label="Họ và tên"
-          requiredMark
-          aria-required
-          leadingIcon={UserRound}
-          type="text"
-          autoComplete="name"
-          placeholder="Nguyễn Văn A"
-          error={errors.fullName?.message}
-          {...register('fullName')}
-        />
-        <TextField
-          id={`${id}-email`}
-          label="Email"
-          requiredMark
-          aria-required
-          leadingIcon={Mail}
-          type="email"
-          autoComplete="email"
-          placeholder="ten@example.com"
-          error={errors.email?.message}
-          {...register('email')}
-        />
-        <div>
+      {/* ─── Stage 1: điền thông tin ─── */}
+      {stage === 'details' && (
+        <div className="flex flex-col gap-4">
           <TextField
-            id={`${id}-password`}
-            label="Mật khẩu"
+            id={`${id}-name`}
+            label="Họ và tên"
+            requiredMark
+            aria-required
+            leadingIcon={UserRound}
+            type="text"
+            autoComplete="name"
+            placeholder="Nguyễn Văn A"
+            error={errors.fullName?.message}
+            {...register('fullName')}
+          />
+          <TextField
+            id={`${id}-email`}
+            label="Email"
+            requiredMark
+            aria-required
+            leadingIcon={Mail}
+            type="email"
+            autoComplete="email"
+            placeholder="ten@example.com"
+            error={errors.email?.message}
+            {...register('email')}
+          />
+          <div>
+            <TextField
+              id={`${id}-password`}
+              label="Mật khẩu"
+              requiredMark
+              aria-required
+              leadingIcon={Lock}
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              placeholder={`Tối thiểu ${MIN_PASSWORD} ký tự`}
+              error={errors.password?.message}
+              endAdornment={<VisibilityToggle shown={showPassword} onToggle={() => setShowPassword((v) => !v)} />}
+              {...register('password')}
+            />
+            <PasswordStrength id={`${id}-strength`} password={password} />
+          </div>
+          <TextField
+            id={`${id}-confirm`}
+            label="Xác nhận mật khẩu"
             requiredMark
             aria-required
             leadingIcon={Lock}
-            type={showPassword ? 'text' : 'password'}
+            type={showConfirm ? 'text' : 'password'}
             autoComplete="new-password"
-            placeholder={`Tối thiểu ${MIN_PASSWORD} ký tự`}
-            error={errors.password?.message}
-            endAdornment={<VisibilityToggle shown={showPassword} onToggle={() => setShowPassword((v) => !v)} />}
-            {...register('password')}
+            placeholder="Nhập lại mật khẩu"
+            error={errors.confirmPassword?.message}
+            endAdornment={<VisibilityToggle shown={showConfirm} onToggle={() => setShowConfirm((v) => !v)} />}
+            {...register('confirmPassword')}
           />
-          <PasswordStrength id={`${id}-strength`} password={password} />
         </div>
-        <TextField
-          id={`${id}-confirm`}
-          label="Xác nhận mật khẩu"
-          requiredMark
-          aria-required
-          leadingIcon={Lock}
-          type={showConfirm ? 'text' : 'password'}
-          autoComplete="new-password"
-          placeholder="Nhập lại mật khẩu"
-          error={errors.confirmPassword?.message}
-          endAdornment={<VisibilityToggle shown={showConfirm} onToggle={() => setShowConfirm((v) => !v)} />}
-          {...register('confirmPassword')}
-        />
-      </div>}
+      )}
 
-      {/* Xác minh email */}
-      <fieldset className="mt-5 rounded-2xl border border-jade-100 bg-jade-50/40 p-4 sm:p-5">
-        <legend className="sr-only">Xác minh email</legend>
-        {stage === 'verify' && (
-          <p className="mb-3 text-sm leading-5 text-slate-600">
-            Nhập mã gồm {OTP_LENGTH} chữ số đã gửi đến <strong className="text-slate-800">{pendingEmail}</strong>.
-          </p>
-        )}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* ─── Stage 2: nhập OTP ─── */}
+      {stage === 'verify' && (
+        <fieldset className="rounded-2xl border border-jade-100 bg-jade-50/40 p-4 sm:p-5">
+          <legend className="sr-only">Xác minh email</legend>
+
           <div className="flex items-start gap-3">
             <MailCheck aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-jade-600" strokeWidth={1.75} />
             <div>
               <p className="text-sm leading-5 font-semibold text-slate-800">Xác minh email</p>
               <p className="mt-0.5 text-xs leading-5 text-slate-500">
-                {stage === 'verify' ? 'Mã xác minh được gửi qua email.' : `Nhấn gửi mã để nhận mã xác minh ${OTP_LENGTH} số qua email.`}
+                Nhập mã gồm {OTP_LENGTH} chữ số đã gửi đến{' '}
+                <strong className="text-slate-800">{pendingEmail}</strong>.
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={sendCode}
-            disabled={submitting}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-jade-700 px-4 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-jade-800 focus-visible:ring-3 focus-visible:ring-jade-500/40 focus-visible:outline-none"
-          >
-            <Send aria-hidden="true" className="size-4" />
-            {submitting ? 'Đang gửi...' : stage === 'verify' ? 'Gửi lại mã' : 'Tạo tài khoản và gửi mã'}
-          </button>
-        </div>
 
-        <p id={codeLabelId} className="mt-4 mb-2 text-sm leading-5 font-semibold text-slate-800">
-          {stage === 'verify' ? 'Nhập mã xác minh' : 'Mã xác minh'}
-          <span aria-hidden="true" className="ml-0.5 text-rose-500">
-            *
-          </span>
-        </p>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 flex-1">
+          <div className="mt-4">
             <Controller
-            control={control}
-            name="code"
-            render={({ field }) => (
-              <OtpInput
-                id={`${id}-code`}
-                length={OTP_LENGTH}
-                value={field.value}
-                onChange={field.onChange}
-                onBlur={field.onBlur}
-                disabled={stage !== 'verify'}
-                invalid={!!errors.code}
-                describedBy={errors.code ? `${id}-code-error` : undefined}
-              />
+              control={control}
+              name="code"
+              render={({ field }) => (
+                <OtpInput
+                  id={`${id}-code`}
+                  length={OTP_LENGTH}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  invalid={!!errors.code}
+                  describedBy={errors.code ? codeErrorId : undefined}
+                />
               )}
             />
+            {errors.code && (
+              <p id={codeErrorId} className="mt-1.5 text-xs leading-4 text-rose-600">
+                {errors.code.message}
+              </p>
+            )}
           </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={resendVerificationCode}
+              disabled={resending || submitting}
+              className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-jade-200 bg-white px-3 text-sm font-semibold text-jade-700 transition-colors hover:bg-jade-50 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Send aria-hidden="true" className="size-4" />
+              {resending ? 'Đang gửi...' : 'Gửi lại mã'}
+            </button>
+            <button
+              type="button"
+              onClick={backToDetails}
+              disabled={submitting}
+              className="text-sm font-medium text-slate-600 hover:text-slate-800 hover:underline disabled:opacity-60"
+            >
+              Đổi email
+            </button>
+          </div>
+        </fieldset>
+      )}
+
+      {/* ─── Checkbox điều khoản (chỉ stage details) ─── */}
+      {stage === 'details' && (
+        <div className="mt-5">
+          <label htmlFor={`${id}-agree`} className="flex cursor-pointer items-start gap-3 text-sm leading-5 text-slate-700">
+            <input
+              id={`${id}-agree`}
+              type="checkbox"
+              aria-invalid={errors.agree ? true : undefined}
+              aria-describedby={errors.agree ? `${id}-agree-error` : undefined}
+              className="mt-0.5 size-5 shrink-0 cursor-pointer rounded accent-jade-600"
+              {...register('agree')}
+            />
+            <span>
+              Tôi đồng ý với{' '}
+              <ActionLink href={siteLinks.terms} className="font-semibold text-jade-700 hover:underline">
+                Điều khoản sử dụng
+              </ActionLink>{' '}
+              và{' '}
+              <ActionLink href={siteLinks.privacy} className="font-semibold text-jade-700 hover:underline">
+                Chính sách bảo mật
+              </ActionLink>{' '}
+              của StoryToScene.
+            </span>
+          </label>
+          {errors.agree && (
+            <p id={`${id}-agree-error`} className="mt-1.5 text-xs leading-4 text-rose-600">
+              {errors.agree.message}
+            </p>
+          )}
         </div>
-        {errors.code && (
-          <p id={`${id}-code-error`} className="mt-1.5 text-xs leading-4 text-rose-600">
-            {errors.code.message}
-          </p>
-        )}
-      </fieldset>
+      )}
 
-      {/* Điều khoản */}
-      {stage === 'details' && <div className="mt-5">
-        <label htmlFor={`${id}-agree`} className="flex cursor-pointer items-start gap-3 text-sm leading-5 text-slate-700">
-          <input
-            id={`${id}-agree`}
-            type="checkbox"
-            aria-invalid={errors.agree ? true : undefined}
-            aria-describedby={errors.agree ? `${id}-agree-error` : undefined}
-            className="mt-0.5 size-5 shrink-0 cursor-pointer rounded accent-jade-600"
-            {...register('agree')}
-          />
-          <span>
-            Tôi đồng ý với{' '}
-            <ActionLink href={siteLinks.terms} className="font-semibold text-jade-700 hover:underline">
-              Điều khoản sử dụng
-            </ActionLink>{' '}
-            và{' '}
-            <ActionLink href={siteLinks.privacy} className="font-semibold text-jade-700 hover:underline">
-              Chính sách bảo mật
-            </ActionLink>{' '}
-            của StoryToScene.
-          </span>
-        </label>
-        {errors.agree && (
-          <p id={`${id}-agree-error`} className="mt-1.5 text-xs leading-4 text-rose-600">
-            {errors.agree.message}
-          </p>
-        )}
-      </div>}
-
+      {/* ─── Nút submit chính (đổi text theo stage) ─── */}
       <PrimaryButton
         type="submit"
         disabled={submitting}
         className="mt-5 h-[52px] gap-2 rounded-xl bg-jade-700 text-base shadow-[0_12px_24px_-12px_rgb(3_108_69/0.7)] hover:bg-jade-800"
       >
         {submitting
-          ? stage === 'verify' ? 'Đang xác minh...' : 'Đang đăng ký...'
-          : stage === 'verify' ? 'Xác minh email và tiếp tục' : 'Đăng ký tài khoản'}
+          ? stage === 'verify'
+            ? 'Đang xác minh...'
+            : 'Đang đăng ký...'
+          : stage === 'verify'
+            ? 'Xác minh email và tiếp tục'
+            : 'Đăng ký tài khoản'}
         <ArrowRight aria-hidden="true" className="size-5" />
       </PrimaryButton>
+
       {notice && <FormNotice tone={noticeTone}>{notice}</FormNotice>}
 
       {stage === 'details' && (
@@ -378,12 +379,14 @@ export function RegisterForm() {
         </>
       )}
 
-      {stage === 'details' && <p className="mt-6 text-center text-[15px] leading-6 text-slate-700">
-        Đã có tài khoản?{' '}
-        <Link to={authRoutes.login} className="font-semibold text-jade-600 hover:text-jade-700 hover:underline">
-          Đăng nhập ngay
-        </Link>
-      </p>}
+      {stage === 'details' && (
+        <p className="mt-6 text-center text-[15px] leading-6 text-slate-700">
+          Đã có tài khoản?{' '}
+          <Link to={authRoutes.login} className="font-semibold text-jade-600 hover:text-jade-700 hover:underline">
+            Đăng nhập ngay
+          </Link>
+        </p>
+      )}
     </form>
   )
 }

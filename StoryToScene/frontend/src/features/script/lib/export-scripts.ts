@@ -1,3 +1,4 @@
+import { getT } from '@/i18n'
 import { sceneHeading, scriptHeading, type Script } from './script-storage'
 
 /** Nội dung văn bản thuần của các kịch bản (xuất file .txt). */
@@ -11,9 +12,9 @@ export function scriptsToText(projectName: string, scripts: Script[]) {
     })
     const content = script.content.trim()
     const body = [...scenes, ...(content ? [content] : [])]
-    return [scriptHeading(script), ...(body.length ? body : ['  (Chưa có nội dung)'])].join('\n')
+    return [scriptHeading(script), ...(body.length ? body : [getT().script.exportFile.noContent])].join('\n')
   })
-  const title = `${projectName} – Kịch bản`
+  const title = getT().script.exportFile.title(projectName)
   return `${title}\n${'='.repeat(title.length)}\n\n${blocks.join('\n\n')}\n`
 }
 

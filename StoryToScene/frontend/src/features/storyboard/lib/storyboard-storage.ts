@@ -1,21 +1,11 @@
-/*
- * ============================================================================
- *  LƯU BẢNG PHÂN CẢNH THEO TỪNG DỰ ÁN BẰNG localStorage (GIẢI PHÁP FRONTEND TẠM THỜI)
- * ============================================================================
- *  Khóa: `storytoscene.storyboards.v1.<projectId>` → { [scriptId]: Storyboard }.
- *  Mỗi tập kịch bản có tối đa một bảng phân cảnh. Mặc định rỗng – chỉ có dữ liệu
- *  sau khi người dùng bấm "Lập bảng phân cảnh" (hoặc nhắn trợ lý).
- *  Ảnh minh họa người dùng tải lên được thu nhỏ rồi lưu dạng data URL trong cú máy.
- *
- *  TODO(api): thay bằng API phân cảnh + kho ảnh khi backend sẵn sàng.
- * ============================================================================
- */
-
 import { renameVoiceSetting } from './voice-settings'
+import { getT } from '@/i18n'
 
+/** Giá trị lưu trong dữ liệu (định danh, tiếng Việt). Hiển thị: `shotSizeLabel()`. */
 export const SHOT_SIZES = ['Viễn cảnh', 'Toàn cảnh', 'Trung cảnh', 'Cận cảnh', 'Đặc tả'] as const
 export type ShotSize = (typeof SHOT_SIZES)[number]
 
+/** Giá trị lưu trong dữ liệu (định danh, tiếng Việt). Hiển thị: `cameraMoveLabel()`. */
 export const CAMERA_MOVES = ['Đứng yên', 'Đẩy chậm vào', 'Kéo ra', 'Lia máy', 'Máy cầm tay'] as const
 export type CameraMove = (typeof CAMERA_MOVES)[number]
 
@@ -25,20 +15,24 @@ const LEGACY_MOVES: Record<string, CameraMove> = { 'Máy tĩnh': 'Đứng yên',
 export const ASPECT_RATIOS = ['16:9', '9:16', '1:1'] as const
 export type AspectRatio = (typeof ASPECT_RATIOS)[number]
 
-/** Khung hình AI (mô phỏng) của cú máy – trạng thái suy ra theo thời gian, nên chuyển trang không mất tiến trình. */
 export type ShotFrameRender = {
   tier: 'standard' | 'premium'
-  /** Thời điểm bắt đầu tạo (ms); trước mốc này = đang xếp hàng. */
   startedAt: number
   durationMs: number
-  /** Biến thể hình (mỗi lần tạo lại ra một biến thể khác). */
   seed: number
-  /** Lần tạo này thất bại (mô phỏng) – lộ ra khi hết thời gian tạo. */
   fails?: boolean
 }
 
-/** Giọng đọc (mô phỏng) của một câu – trạng thái suy ra theo thời gian như khung hình. */
+/** Giọng đọc của một câu (từ backend ShotAudio hoặc mô phỏng). */
 export type VoiceRender = {
+  id?: string
+  audioUrl?: string
+  ttsVoiceId?: number
+  speedRate?: 'slow' | 'normal' | 'fast'
+  sourceTextHash?: string
+  charCount?: number
+  durationSeconds?: number
+  aiJobId?: string | null
   startedAt: number
   durationMs: number
   /** Băm (lời + giọng + tốc độ) lúc đọc; khác hiện tại = cần đọc lại. */
@@ -46,19 +40,23 @@ export type VoiceRender = {
   chars: number
 }
 
-/** Clip video (mô phỏng) của cú máy – trạng thái suy ra theo thời gian như khung hình / giọng. */
+/** Clip video (từ backend ShotVideoVariant hoặc mô phỏng). */
 export type ClipRender = {
+  id?: string
+  videoUrl?: string
+  sourceImageVariantId?: string | null
+  motionPromptUsed?: string | null
+  durationSeconds?: number
+  creditsConsumed?: number
+  clipKey?: string | null
+  aiJobId?: string | null
   startedAt: number
   durationMs: number
   seed: number
-  /** Độ phân giải lúc tạo, vd. "1080p". */
   resolution: string
-  /** Băm (mô tả + cỡ cảnh + chuyển động + thời lượng + khung hình) lúc tạo; khác hiện tại = cần tạo lại. */
   key: string
-  /** Model và độ dài clip lúc tạo (5 / 10 / 15 giây). */
   model?: string
   length?: number
-  /** Lần tạo này thất bại (mô phỏng) – lộ ra khi hết thời gian tạo. */
   fails?: boolean
 }
 
@@ -80,39 +78,27 @@ export type ExportJob = { settings: ExportSettings; startedAt: number; durationM
 
 export type Shot = {
   id: string
-  /** Số thứ tự trong cả tập (1, 2, 3…). */
   number: number
   size: ShotSize
   movement: CameraMove
-  /** Hình ảnh / hành động / bối cảnh trong khung. */
   description: string
-  /** Nhân vật xuất hiện trong khung. */
+  motionPrompt?: string
   characters: string[]
-  /** Nhân vật nói (nếu cú máy có thoại). */
   character?: string
   dialogue?: string
-  /** Lời dẫn (thuyết minh) đọc trên cú máy. */
   narration?: string
   sound: string
-  /** Thời lượng (giây). */
   duration: number
-  /** Chuyển cảnh sau cú máy (vd. "Cắt sang"). */
   transition?: string
-  /** Ảnh minh họa người dùng tải lên (data URL) – ưu tiên hơn khung hình AI. */
   image?: string
-  /** Khung hình do bước Khung hình tạo (mục 6). */
   frame?: ShotFrameRender
-  /** Cách nói của lời thoại, vd. "khẽ" (từ ghi chú trong ngoặc ở kịch bản). */
   delivery?: string
-  /** Giọng đọc đã tạo ở bước Lồng tiếng (mục 7) cho thoại / lời dẫn. */
   voice?: { dialogue?: VoiceRender; narration?: VoiceRender }
-  /** Clip video đã tạo ở bước Video (mục 8). */
   clip?: ClipRender
 }
 
 export type StoryboardScene = {
   id: string
-  /** 0 = phần mở đầu trước cảnh đầu tiên. */
   number: number
   heading: string
   shots: Shot[]
@@ -122,9 +108,7 @@ export type Storyboard = {
   scriptId: string
   aspectRatio: AspectRatio
   scenes: StoryboardScene[]
-  /** Thiết lập xuất phim đã chọn (mục 8). */
   exportSettings?: ExportSettings
-  /** Model / độ dài clip khi tạo video (mục 8). */
   videoSettings?: VideoSettings
   exportJob?: ExportJob
   createdAt: string
@@ -150,6 +134,7 @@ function normalizeShot(value: unknown): Shot | null {
     size: SHOT_SIZES.includes(item.size as ShotSize) ? (item.size as ShotSize) : 'Trung cảnh',
     movement: CAMERA_MOVES.includes(movement as CameraMove) ? (movement as CameraMove) : 'Đứng yên',
     description: item.description,
+    ...optionalString('motionPrompt', item.motionPrompt),
     characters,
     ...optionalString('character', item.character),
     ...optionalString('dialogue', item.dialogue),
@@ -157,7 +142,7 @@ function normalizeShot(value: unknown): Shot | null {
     sound: isString(item.sound) ? item.sound : '',
     duration: typeof item.duration === 'number' && item.duration > 0 ? item.duration : 3,
     ...optionalString('transition', item.transition),
-    ...(isString(item.image) && item.image.startsWith('data:image/') ? { image: item.image } : {}),
+    ...(isString(item.image) && (item.image.startsWith('data:image/') || item.image.startsWith('http://') || item.image.startsWith('https://') || item.image.startsWith('/')) ? { image: item.image } : {}),
     ...(normalizeFrame(item.frame) ? { frame: normalizeFrame(item.frame) } : {}),
     ...optionalString('delivery', item.delivery ?? legacyDelivery(item)),
     ...(normalizeVoice(item.voice) ? { voice: normalizeVoice(item.voice) } : {}),
@@ -176,7 +161,23 @@ function normalizeVoiceRender(value: unknown): VoiceRender | undefined {
   if (!value || typeof value !== 'object') return undefined
   const item = value as Record<string, unknown>
   if (typeof item.startedAt !== 'number' || typeof item.durationMs !== 'number' || !isString(item.key)) return undefined
-  return { startedAt: item.startedAt, durationMs: item.durationMs, key: item.key, chars: typeof item.chars === 'number' ? item.chars : 0 }
+  const speedRate =
+    item.speedRate === 'slow' || item.speedRate === 'normal' || item.speedRate === 'fast'
+      ? item.speedRate
+      : undefined
+  return {
+    ...(isString(item.id) ? { id: item.id } : {}),
+    ...(isString(item.audioUrl) && item.audioUrl.trim() ? { audioUrl: item.audioUrl } : {}),
+    ...(typeof item.ttsVoiceId === 'number' ? { ttsVoiceId: item.ttsVoiceId } : {}),
+    ...(speedRate ? { speedRate } : {}),
+    ...(isString(item.sourceTextHash) ? { sourceTextHash: item.sourceTextHash } : {}),
+    ...(typeof item.charCount === 'number' ? { charCount: item.charCount } : {}),
+    ...(typeof item.durationSeconds === 'number' ? { durationSeconds: item.durationSeconds } : {}),
+    startedAt: item.startedAt,
+    durationMs: item.durationMs,
+    key: item.key,
+    chars: typeof item.chars === 'number' ? item.chars : 0,
+  }
 }
 
 function normalizeVoice(value: unknown): Shot['voice'] | undefined {
@@ -192,6 +193,18 @@ function normalizeClip(value: unknown): ClipRender | undefined {
   const item = value as Record<string, unknown>
   if (typeof item.startedAt !== 'number' || typeof item.durationMs !== 'number' || typeof item.seed !== 'number' || !isString(item.key)) return undefined
   return {
+    ...(isString(item.id) ? { id: item.id } : {}),
+    ...(isString(item.videoUrl) && item.videoUrl.trim() ? { videoUrl: item.videoUrl } : {}),
+    ...(isString(item.sourceImageVariantId) || item.sourceImageVariantId === null
+      ? { sourceImageVariantId: item.sourceImageVariantId as string | null }
+      : {}),
+    ...(isString(item.motionPromptUsed) || item.motionPromptUsed === null
+      ? { motionPromptUsed: item.motionPromptUsed as string | null }
+      : {}),
+    ...(typeof item.durationSeconds === 'number' ? { durationSeconds: item.durationSeconds } : {}),
+    ...(typeof item.creditsConsumed === 'number' ? { creditsConsumed: item.creditsConsumed } : {}),
+    ...(isString(item.clipKey) || item.clipKey === null ? { clipKey: item.clipKey as string | null } : {}),
+    ...(isString(item.aiJobId) || item.aiJobId === null ? { aiJobId: item.aiJobId as string | null } : {}),
     startedAt: item.startedAt,
     durationMs: item.durationMs,
     seed: item.seed,
@@ -308,6 +321,16 @@ export function saveStoryboard(projectId: string, storyboard: Storyboard): boole
   }
 }
 
+/** Ghi đè toàn bộ map bảng phân cảnh của dự án theo dữ liệu chuẩn từ database. */
+export function replaceStoryboards(projectId: string, boards: Record<string, Storyboard>): boolean {
+  try {
+    window.localStorage.setItem(keyFor(projectId), JSON.stringify(boards))
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Số tập đã có bảng phân cảnh / tổng số tập (chỉ tính các tập còn tồn tại). */
 export function storyboardProgress(projectId: string, scripts: { id: string }[]) {
   const boards = loadStoryboards(projectId)
@@ -322,13 +345,20 @@ export const totalDuration = (storyboard: Storyboard) => allShots(storyboard).re
 export const sceneCharacters = (scene: StoryboardScene) => [...new Set(scene.shots.flatMap((shot) => shot.characters))]
 
 /** "Cảnh 1: Tiệm sách cũ · Đêm mưa" / "Mở đầu". */
-export const sceneTitle = (scene: StoryboardScene) => (scene.number > 0 ? `Cảnh ${scene.number}: ${scene.heading}` : scene.heading)
+export const sceneTitle = (scene: StoryboardScene) => (scene.number > 0 ? getT().storyboard.sceneTitle(scene.number, scene.heading) : scene.heading)
+
+/* --------------------- Nhãn hiển thị theo ngôn ngữ giao diện --------------------- */
+
+export const shotSizeLabel = (size: string) => getT().storyboard.shotSizes[size] ?? size
+export const cameraMoveLabel = (move: string) => getT().storyboard.cameraMoves[move] ?? move
+export const exportQualityLabel = (quality: string) => getT().storyboard.exportQualities[quality] ?? quality
 
 /** "1 phút 05 giây" / "45 giây". */
 export function formatDuration(seconds: number) {
   const minutes = Math.floor(seconds / 60)
   const rest = seconds % 60
-  return minutes > 0 ? `${minutes} phút ${String(rest).padStart(2, '0')} giây` : `${rest} giây`
+  const s = getT().storyboard
+  return minutes > 0 ? s.duration(minutes, String(rest).padStart(2, '0')) : s.durationSeconds(rest)
 }
 
 /** "0:31" – dùng cho thước Timeline. */

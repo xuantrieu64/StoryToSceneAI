@@ -23,8 +23,8 @@ class ResendRegistrationOtpRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'email.required' => 'Vui lòng nhập email.',
-            'email.email' => 'Email không hợp lệ.',
+            'email.required' => __('Vui lòng nhập email.'),
+            'email.email' => __('Email không hợp lệ.'),
         ];
     }
 }

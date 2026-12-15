@@ -16,9 +16,12 @@ class FinalVideoRender extends Model
 
     protected $fillable = [
         'storyboard_id',
+        'manifest_json',
+        'render_status',
+        'progress_percent',
         'final_video_url',
         'srt_subtitle_url',
-        'render_status',
+        'total_duration_seconds',
         'error_message',
         'rendered_at',
     ];
@@ -27,8 +30,12 @@ class FinalVideoRender extends Model
     {
         return [
             'storyboard_id' => 'integer',
+            'manifest_json' => 'array',
+            'progress_percent' => 'integer',
+            'total_duration_seconds' => 'decimal:2',
             'rendered_at' => 'datetime',
             'created_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 

@@ -21,6 +21,7 @@ type ChapterTableProps = {
   onToggle: (ids: string[], checked: boolean) => void
   onEdit: (chapter: StoryChapter) => void
   onDelete: (chapter: StoryChapter) => void
+  onViewEvents: (chapter: StoryChapter) => void
   onPageChange: (page: number) => void
   onPageSizeChange: (size: number) => void
 }
@@ -36,6 +37,7 @@ export function ChapterTable({
   onToggle,
   onEdit,
   onDelete,
+  onViewEvents,
   onPageChange,
   onPageSizeChange,
 }: ChapterTableProps) {
@@ -96,7 +98,19 @@ export function ChapterTable({
                     <span className="line-clamp-2 break-words">{chapter.content || 'Không có'}</span>
                     <span className="mt-0.5 block text-xs text-[#9ca3af]">{chapter.wordCount.toLocaleString('vi-VN')} chữ</span>
                   </td>
-                  <td className="px-3 py-3.5 align-top text-[13px] text-[#9ca3af]">Chưa phân tích</td>
+                  <td className="px-3 py-3.5 align-top text-[13px]">
+                    {chapter.eventsAnalyzedAt || (chapter.eventsCount ?? 0) > 0 ? (
+                      <button
+                        className="inline-flex items-center rounded-full bg-[#eaf7e9] px-2.5 py-0.5 text-xs font-semibold text-[#198c22] hover:bg-[#dcf2da] focus-visible:outline-2 focus-visible:outline-[#39b536]"
+                        onClick={() => onViewEvents(chapter)}
+                        type="button"
+                      >
+                        {chapter.eventsCount ?? 0} sự kiện
+                      </button>
+                    ) : (
+                      <span className="text-[#9ca3af]">Chưa phân tích</span>
+                    )}
+                  </td>
                   <td className="px-3 py-3 align-top">
                     <div className="flex items-center justify-center gap-1">
                       <button

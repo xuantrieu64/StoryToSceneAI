@@ -16,33 +16,30 @@ class Scene extends Model
     public $timestamps = false;
 
     protected $fillable = [
-        'version_id',
+        'script_version_id',
         'scene_order',
-        'scene_title',
+        'title',
         'description',
+        'location_asset_id',
     ];
 
     protected function casts(): array
     {
         return [
-            'version_id' => 'integer',
+            'script_version_id' => 'integer',
             'scene_order' => 'integer',
+            'location_asset_id' => 'integer',
         ];
     }
 
-    public function version(): BelongsTo
+    public function scriptVersion(): BelongsTo
     {
-        return $this->belongsTo(ScriptVersion::class, 'version_id');
+        return $this->belongsTo(ScriptVersion::class, 'script_version_id');
     }
 
-    public function actions(): HasMany
+    public function lines(): HasMany
     {
-        return $this->hasMany(ScriptAction::class, 'scene_id');
-    }
-
-    public function dialogues(): HasMany
-    {
-        return $this->hasMany(ScriptDialogue::class, 'scene_id');
+        return $this->hasMany(ScriptLine::class, 'scene_id');
     }
 
     public function shots(): HasMany

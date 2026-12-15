@@ -13,8 +13,6 @@ class CreditPurchase extends Model
 
     protected $table = 'credit_purchases';
 
-    public const UPDATED_AT = null;
-
     protected $fillable = [
         'user_id',
         'credit_package_id',
@@ -22,6 +20,7 @@ class CreditPurchase extends Model
         'payment_status',
         'payment_method',
         'transaction_code',
+        'gateway_payload_json',
         'paid_at',
     ];
 
@@ -33,6 +32,7 @@ class CreditPurchase extends Model
             'amount_paid' => 'decimal:2',
             'paid_at' => 'datetime',
             'created_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 

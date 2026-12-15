@@ -2,12 +2,22 @@
  * Lượt tạo ảnh đã dùng hôm nay + chất lượng đang chọn (localStorage, mô phỏng hạn mức gói).
  * Sang ngày mới (theo giờ máy) thì lượt đã dùng tự về 0.
  */
-import { generationTiers, tierById, type GenerationTierId } from '../data/generation-tiers'
+import type { GenerationTierId } from '../types/generation-tier'
 
 const USAGE_KEY = 'storytoscene.generation-usage.v1'
 const TIER_KEY = 'storytoscene.generation-tier.v1'
 
 type Usage = { date: string; used: Record<GenerationTierId, number> }
+
+const DAILY_LIMITS: Record<GenerationTierId, number> = { standard: 20, premium: 10 }
+
+export function generationTierLabel(tier: GenerationTierId) {
+  return tier === 'premium' ? 'Cao cấp' : 'Thường'
+}
+
+export function generationTierLimit(tier: GenerationTierId) {
+  return DAILY_LIMITS[tier]
+}
 
 function today() {
   const now = new Date()
@@ -26,15 +36,18 @@ function loadUsage(): Usage {
 }
 
 export function remainingToday(tier: GenerationTierId) {
-  return Math.max(0, tierById(tier).dailyLimit - loadUsage().used[tier])
+  return Math.max(0, generationTierLimit(tier) - loadUsage().used[tier])
 }
 
-export const remainingByTier = () => Object.fromEntries(generationTiers.map((tier) => [tier.id, remainingToday(tier.id)])) as Record<GenerationTierId, number>
+export const remainingByTier = (): Record<GenerationTierId, number> => ({
+  standard: remainingToday('standard'),
+  premium: remainingToday('premium'),
+})
 
 /** Dùng 1 lượt; false nếu đã hết lượt hôm nay hoặc không ghi được. */
 export function consumeGeneration(tier: GenerationTierId): boolean {
   const usage = loadUsage()
-  if (usage.used[tier] >= tierById(tier).dailyLimit) return false
+  if (usage.used[tier] >= generationTierLimit(tier)) return false
   usage.used[tier] += 1
   try {
     window.localStorage.setItem(USAGE_KEY, JSON.stringify(usage))

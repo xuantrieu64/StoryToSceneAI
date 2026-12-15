@@ -33,7 +33,7 @@ class BlogPostController extends Controller
         $q = trim((string) ($data['q'] ?? ''));
 
         $posts = BlogPost::query()
-            ->with(['category:id,name,slug', 'author:id,name', 'tags:id,name,slug'])
+            ->with(['category:id,name,slug', 'author:id,full_name', 'tags:id,name,slug'])
             ->when($q !== '', fn (Builder $b) => $b->where(fn (Builder $w) => $w
                 ->where('title', 'like', '%'.addcslashes($q, '%_\\').'%')
                 ->orWhere('slug', 'like', '%'.addcslashes($q, '%_\\').'%')))
@@ -72,7 +72,7 @@ class BlogPostController extends Controller
     {
         $post->delete();
 
-        return response()->json(['message' => 'Đã xóa bài viết.']);
+        return response()->json(['message' => __('Đã xóa bài viết.')]);
     }
 
     /** Xem trước nội dung (Markdown → HTML giống trang công khai), không lưu. */

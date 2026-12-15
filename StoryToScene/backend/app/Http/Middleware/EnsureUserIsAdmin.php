@@ -11,7 +11,7 @@ class EnsureUserIsAdmin
 {
     public function handle(Request $request, Closure $next): Response
     {
-        abort_unless($request->user()?->isAdmin(), 403, 'Bạn không có quyền quản trị.');
+        abort_unless($request->user()?->isAdmin(), 403, __('Bạn không có quyền quản trị.'));
 
         return $next($request);
     }

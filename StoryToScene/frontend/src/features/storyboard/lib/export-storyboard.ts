@@ -4,8 +4,8 @@
  * kiểu "store" (không nén) nên chỉ cần tính CRC-32.
  */
 import { allShots, sceneTitle, type Storyboard } from './storyboard-storage'
+import { getT } from '@/i18n'
 
-const HEADER = ['Cảnh', 'STT', 'Mô tả hình', 'Thời lượng (giây)', 'Cỡ cảnh', 'Chuyển động máy', 'Người nói', 'Lời thoại', 'Âm thanh', 'Nhân vật', 'Lời dẫn', 'Chuyển cảnh']
 
 function rows(storyboard: Storyboard): (string | number)[][] {
   return storyboard.scenes.flatMap((scene) =>
@@ -168,8 +168,9 @@ const slugify = (value: string) =>
 
 /** Tải bảng phân cảnh của một tập về máy dạng .xlsx. */
 export function downloadStoryboardExcel(storyboard: Storyboard, episodeLabel: string) {
-  const data = [HEADER, ...rows(storyboard)]
-  const blob = zip(xlsxFiles('Phân cảnh', data))
+  const s = getT().storyboard
+  const data = [s.excelHeader, ...rows(storyboard)]
+  const blob = zip(xlsxFiles(s.excelSheet, data))
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url

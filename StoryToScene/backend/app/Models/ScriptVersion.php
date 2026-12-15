@@ -16,28 +16,30 @@ class ScriptVersion extends Model
     public const UPDATED_AT = null;
 
     protected $fillable = [
-        'script_id',
+        'episode_id',
         'version_number',
+        'source',
+        'note',
+        'restored_from_version_id',
         'total_char_count',
-        'snapshot_json',
         'created_by',
     ];
 
     protected function casts(): array
     {
         return [
-            'script_id' => 'integer',
+            'episode_id' => 'integer',
             'version_number' => 'integer',
             'total_char_count' => 'integer',
-            'snapshot_json' => 'array',
+            'restored_from_version_id' => 'integer',
             'created_by' => 'integer',
             'created_at' => 'datetime',
         ];
     }
 
-    public function script(): BelongsTo
+    public function episode(): BelongsTo
     {
-        return $this->belongsTo(Script::class, 'script_id');
+        return $this->belongsTo(Episode::class, 'episode_id');
     }
 
     public function creator(): BelongsTo
@@ -47,12 +49,7 @@ class ScriptVersion extends Model
 
     public function scenes(): HasMany
     {
-        return $this->hasMany(Scene::class, 'version_id');
-    }
-
-    public function storyboards(): HasMany
-    {
-        return $this->hasMany(Storyboard::class, 'script_version_id');
+        return $this->hasMany(Scene::class, 'script_version_id');
     }
 
 }

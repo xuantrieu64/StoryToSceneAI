@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import { BLOCK_LABELS, splitParenthetical, type BlockType, type ScriptBlock } from '../../lib/script-blocks'
 import { BlockTypeMenu } from './BlockTypeMenu'
 import { LineEditor, type CommitIntent, type LineDraft } from './LineEditor'
+import { useT } from '@/i18n'
 
 /** Cột nhãn + cột nội dung; trên màn hình hẹp nhãn nằm trên nội dung. */
 const LINE_GRID = 'grid grid-cols-[96px_minmax(0,1fr)] items-start gap-x-4 max-[560px]:grid-cols-1 max-[560px]:gap-y-1'
@@ -52,6 +53,7 @@ type SceneHeadingProps = LineHandlers & {
 }
 
 export function SceneHeading({ block, number, editing, actionCount, dialogueCount, ...handlers }: SceneHeadingProps) {
+  const e = useT().script.editor
   return (
     <div className={cn(LINE_GRID, 'border-b border-[#eef0f3] pb-2.5')}>
       <div className="pt-[3px]">
@@ -59,7 +61,7 @@ export function SceneHeading({ block, number, editing, actionCount, dialogueCoun
       </div>
       <div className="flex min-w-0 items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-start gap-1 text-[15px] font-semibold leading-7 text-[#111827]">
-          <span className="shrink-0 py-0.5">Cảnh {number}.</span>
+          <span className="shrink-0 py-0.5">{e.scenePrefix(number)}</span>
           {editing ? (
             <div className="min-w-0 flex-1 py-0.5">
               <LineEditor
@@ -67,18 +69,18 @@ export function SceneHeading({ block, number, editing, actionCount, dialogueCoun
                 onCommit={handlers.onCommit}
                 onDeleteEmpty={handlers.onDeleteEmpty}
                 onDraftChange={handlers.onDraftChange}
-                placeholder="Bối cảnh · Thời gian (vd. Tiệm sách cũ · Đêm mưa)"
+                placeholder={e.scenePlaceholder}
                 textClassName="text-[15px] font-semibold leading-7 text-[#111827]"
               />
             </div>
           ) : (
-            <EditTarget className="min-w-0 flex-1" label={`Sửa bối cảnh cảnh ${number}`} onStartEdit={handlers.onStartEdit}>
-              {block.text || <Placeholder>Bối cảnh · Thời gian</Placeholder>}
+            <EditTarget className="min-w-0 flex-1" label={e.editScene(number)} onStartEdit={handlers.onStartEdit}>
+              {block.text || <Placeholder>{e.sceneEmpty}</Placeholder>}
             </EditTarget>
           )}
         </div>
         <span className="shrink-0 whitespace-nowrap pt-1.5 text-xs text-[#9ca3af] max-[560px]:hidden">
-          {actionCount} hành động · {dialogueCount} thoại
+          {e.sceneStats(actionCount, dialogueCount)}
         </span>
       </div>
     </div>
@@ -97,6 +99,7 @@ type ScriptLineProps = LineHandlers & {
 const BODY_TEXT = 'text-[15px] leading-7 text-[#1f2937]'
 
 export function ScriptLine({ block, editing, speakerTone, ...handlers }: ScriptLineProps) {
+  const e = useT().script.editor
   const isDialogue = block.type === 'dialogue'
   const isTransition = block.type === 'transition'
   const accent = speakerTone === 'primary' ? 'border-[#39b536]' : 'border-[#d1d5db]'
@@ -109,7 +112,7 @@ export function ScriptLine({ block, editing, speakerTone, ...handlers }: ScriptL
         onCommit={handlers.onCommit}
         onDeleteEmpty={handlers.onDeleteEmpty}
         onDraftChange={handlers.onDraftChange}
-        placeholder={isDialogue ? '(cảm xúc) Lời thoại' : isTransition ? 'Vd. CẮT SANG:' : 'Mô tả hành động, bối cảnh…'}
+        placeholder={isDialogue ? e.dialoguePlaceholder : isTransition ? e.transitionPlaceholder : e.actionPlaceholder}
         textClassName={cn(BODY_TEXT, isTransition && 'text-right text-[13px] font-semibold uppercase tracking-[0.6px] text-[#4b5563]')}
       />
     )
@@ -117,26 +120,26 @@ export function ScriptLine({ block, editing, speakerTone, ...handlers }: ScriptL
   } else if (isDialogue) {
     const { note, line } = splitParenthetical(block.text)
     body = (
-      <EditTarget className={cn('rounded-l-none border-l-2 pl-3.5', accent)} label={`Sửa thoại của ${block.character || 'nhân vật'}`} onStartEdit={handlers.onStartEdit}>
+      <EditTarget className={cn('rounded-l-none border-l-2 pl-3.5', accent)} label={e.editDialogue(block.character ?? '')} onStartEdit={handlers.onStartEdit}>
         <span className={cn('block text-[13px] font-semibold leading-5', speakerTone === 'primary' ? 'text-[#39b536]' : 'text-[#111827]')}>
-          {block.character || <Placeholder>Tên nhân vật</Placeholder>}
+          {block.character || <Placeholder>{e.characterName}</Placeholder>}
         </span>
         <span className={cn('block whitespace-pre-wrap', BODY_TEXT)}>
           {note && <em className="mr-1 text-[#6b7280]">({note})</em>}
-          {line || <Placeholder>Lời thoại</Placeholder>}
+          {line || <Placeholder>{e.line}</Placeholder>}
         </span>
       </EditTarget>
     )
   } else if (isTransition) {
     body = (
-      <EditTarget className="text-right" label="Sửa chuyển cảnh" onStartEdit={handlers.onStartEdit}>
-        <span className="text-[13px] font-semibold uppercase leading-7 tracking-[0.6px] text-[#4b5563]">{block.text || <Placeholder>Chuyển cảnh</Placeholder>}</span>
+      <EditTarget className="text-right" label={e.editTransition} onStartEdit={handlers.onStartEdit}>
+        <span className="text-[13px] font-semibold uppercase leading-7 tracking-[0.6px] text-[#4b5563]">{block.text || <Placeholder>{e.transition}</Placeholder>}</span>
       </EditTarget>
     )
   } else {
     body = (
-      <EditTarget label="Sửa hành động" onStartEdit={handlers.onStartEdit}>
-        <span className={cn('block whitespace-pre-wrap', BODY_TEXT)}>{block.text || <Placeholder>Mô tả hành động</Placeholder>}</span>
+      <EditTarget label={e.editAction} onStartEdit={handlers.onStartEdit}>
+        <span className={cn('block whitespace-pre-wrap', BODY_TEXT)}>{block.text || <Placeholder>{e.action}</Placeholder>}</span>
       </EditTarget>
     )
   }
@@ -160,9 +163,10 @@ const ADD_OPTIONS: { type: BlockType; icon: typeof Plus }[] = [
 ]
 
 export function AddLineBar({ onAdd }: { onAdd: (type: BlockType) => void }) {
+  const e = useT().script.editor
   return (
     <div className={cn(LINE_GRID, 'pt-1')}>
-      <span className="pt-1.5 text-right text-xs text-[#9ca3af] max-[560px]:text-left">Thêm dòng:</span>
+      <span className="pt-1.5 text-right text-xs text-[#9ca3af] max-[560px]:text-left">{e.addLine}</span>
       <div className="flex flex-wrap gap-2">
         {ADD_OPTIONS.map(({ type, icon: Icon }) => (
           <button
@@ -181,7 +185,7 @@ export function AddLineBar({ onAdd }: { onAdd: (type: BlockType) => void }) {
           type="button"
         >
           <Plus aria-hidden="true" className="size-3.5" strokeWidth={2.2} />
-          Cảnh mới
+          {e.newScene}
         </button>
       </div>
     </div>

@@ -1,12 +1,8 @@
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 
-const levels = [
-  { label: 'Rất yếu', text: 'text-rose-600' },
-  { label: 'Yếu', text: 'text-rose-600' },
-  { label: 'Trung bình', text: 'text-amber-600' },
-  { label: 'Khá', text: 'text-jade-600' },
-  { label: 'Mạnh', text: 'text-jade-700' },
-]
+/** Màu theo mức 0–4; nhãn lấy từ `t.auth.form.strengthLevels`. */
+const levelTones = ['text-rose-600', 'text-rose-600', 'text-amber-600', 'text-jade-600', 'text-jade-700']
 
 /** Chấm điểm 0–4: đủ 10 ký tự, có chữ hoa + thường, có số, có ký tự đặc biệt. */
 function scorePassword(pw: string) {
@@ -22,7 +18,8 @@ function scorePassword(pw: string) {
 /** Thanh 4 đoạn đánh giá độ mạnh mật khẩu (tính ngay trên trình duyệt, không gửi đi đâu). */
 export function PasswordStrength({ password, id }: { password: string; id: string }) {
   const score = scorePassword(password)
-  const level = levels[score]
+  const f = useT().auth.form
+  const level = { label: f.strengthLevels[score], text: levelTones[score] }
   return (
     <div id={id} className="mt-2 flex items-center gap-3">
       <div aria-hidden="true" className="grid flex-1 grid-cols-4 gap-1.5">
@@ -37,7 +34,7 @@ export function PasswordStrength({ password, id }: { password: string; id: strin
         ))}
       </div>
       <p className="shrink-0 text-xs leading-4 text-slate-500" aria-live="polite">
-        Mức độ mạnh: <span className={cn('font-semibold', password ? level.text : 'text-slate-400')}>{password ? level.label : '—'}</span>
+        {f.strength} <span className={cn('font-semibold', password ? level.text : 'text-slate-400')}>{password ? level.label : '—'}</span>
       </p>
     </div>
   )

@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { BlogPostCard } from '../api/blog-api'
+import { useT } from '@/i18n'
 import { cardLabel, formatBlogDate } from '../lib/format'
 
 type BlogCardProps = {
@@ -13,6 +14,7 @@ type BlogCardProps = {
 
 /** Thẻ bài viết – giữ nguyên thiết kế khối "Góc điện ảnh" trên trang chủ. */
 export function BlogCard({ post, headingLevel: Heading = 'h3', eager = false }: BlogCardProps) {
+  const readMore = useT().blog.readMore
   return (
     <article className="group relative flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs transition-shadow focus-within:ring-2 focus-within:ring-jade-500/40 hover:shadow-lg">
       <div className="relative aspect-[16/9] overflow-hidden bg-slate-900">
@@ -44,7 +46,7 @@ export function BlogCard({ post, headingLevel: Heading = 'h3', eager = false }: 
         </Heading>
         <p className="mt-2 flex-1 text-[13px] leading-5 text-slate-500">{post.excerpt}</p>
         <span aria-hidden="true" className="mt-6 inline-flex w-fit items-center gap-1 text-xs leading-4 font-semibold text-jade-600 group-hover:underline">
-          Đọc tiếp <ArrowRight className="size-3" />
+          {readMore} <ArrowRight className="size-3" />
         </span>
       </div>
     </article>

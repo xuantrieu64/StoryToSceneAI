@@ -31,10 +31,10 @@ class ResendOtpRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'email.required' => 'Vui lòng nhập email.',
-            'email.email' => 'Email không hợp lệ.',
-            'purpose.required' => 'Mục đích gửi mã không được để trống.',
-            'purpose.in' => 'Mục đích gửi mã không hợp lệ.',
+            'email.required' => __('Vui lòng nhập email.'),
+            'email.email' => __('Email không hợp lệ.'),
+            'purpose.required' => __('Mục đích gửi mã không được để trống.'),
+            'purpose.in' => __('Mục đích gửi mã không hợp lệ.'),
         ];
     }
 }

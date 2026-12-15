@@ -31,7 +31,7 @@ class AuthController extends Controller
         $key = 'login:'.Str::lower($data['email']).'|'.$request->ip();
         if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
             throw ValidationException::withMessages([
-                'email' => 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau '.RateLimiter::availableIn($key).' giây.',
+                'email' => __('Bạn đã thử quá nhiều lần. Vui lòng thử lại sau :seconds giây.', ['seconds' => RateLimiter::availableIn($key)]),
             ])->status(429);
         }
 
@@ -39,7 +39,7 @@ class AuthController extends Controller
 
         if (! $user || ! Hash::check($data['password'], $user->password)) {
             RateLimiter::hit($key, 60);
-            throw ValidationException::withMessages(['email' => 'Email hoặc mật khẩu không đúng.']);
+            throw ValidationException::withMessages(['email' => __('Email hoặc mật khẩu không đúng.')]);
         }
 
         RateLimiter::clear($key);
@@ -62,7 +62,7 @@ class AuthController extends Controller
     {
         $request->user()->currentAccessToken()?->delete();
 
-        return response()->json(['message' => 'Đã đăng xuất.']);
+        return response()->json(['message' => __('Đã đăng xuất.')]);
     }
 
     /** @return array{id: int, name: string, email: string, role: string, is_admin: bool} */

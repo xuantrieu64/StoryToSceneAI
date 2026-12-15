@@ -1,6 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Check, Clapperboard, Download, Film, LoaderCircle, Play, RefreshCw, TriangleAlert, Users } from 'lucide-react'
+import { useAuth } from '@/auth/useAuth'
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
 import { cn } from '@/lib/utils'
 import {
@@ -16,7 +17,6 @@ import {
   recordPlaceholderClip,
   remainingVideoCredits,
   shotsMissingClips,
-  VIDEO_DAILY_LIMIT,
   VIDEO_MODELS,
   videoModelById,
   type ClipStatus,
@@ -37,6 +37,9 @@ type VideoWorkspaceProps = {
   /** "Tập 1: …" – tên file tải về. */
   episodeLabel: string
   now: number
+  generating?: boolean
+  progress?: number | null
+  generatingShotNumbers?: number[]
   onGenerateClips: (shotNumbers: number[]) => void
   onStartExport: (settings: ExportSettings) => void
   /** Đổi model / độ dài clip của tập. */
@@ -68,15 +71,32 @@ const slug = (value: string) =>
  * Bước 8 – Video (dùng chung cho tab "Video" ở mục 5 và mục 8 trên Sidebar):
  * tổng quan clip · bản dựng 3 làn · danh sách cú máy theo cảnh · xem thử · xuất phim. Chỉ mô phỏng.
  */
-export function VideoWorkspace({ projectId, storyboard, episodeLabel, now, onGenerateClips, onStartExport, onVideoSettingsChange, exportOpen, onExportOpenChange }: VideoWorkspaceProps) {
+export function VideoWorkspace({
+  projectId,
+  storyboard,
+  episodeLabel,
+  now,
+  generating = false,
+  progress = null,
+  generatingShotNumbers = [],
+  onGenerateClips,
+  onStartExport,
+  onVideoSettingsChange,
+  exportOpen,
+  onExportOpenChange,
+}: VideoWorkspaceProps) {
+  const { user } = useAuth()
   const [selected, setSelected] = useState<number | null>(null)
   const [preview, setPreview] = useState<{ shot: number; key: number } | null>(null)
   const [recording, setRecording] = useState<Set<number>>(new Set())
   const [confirmAll, setConfirmAll] = useState(false)
+  const [confirmRegenShot, setConfirmRegenShot] = useState<number | null>(null)
   const voiceSettings = loadVoiceSettings(projectId)
   const stats = clipStats(storyboard, now)
   const missing = shotsMissingClips(storyboard, now)
   const shots = allShots(storyboard)
+  const missingWithFrame = missing.filter((num) => Boolean(shots.find((shot) => shot.number === num)?.image))
+  const jobPercent = progress !== null ? Math.min(100, Math.max(0, progress)) : null
   const lines = voiceLines(storyboard)
   const voiceReady = lines.filter((line) => voiceStatus(line, voiceSettings, now) === 'ready').length
   const settings = defaultExportSettings(storyboard)
@@ -84,10 +104,14 @@ export function VideoWorkspace({ projectId, storyboard, episodeLabel, now, onGen
   const videoSettings = defaultVideoSettings(storyboard)
   const model = videoModelById(videoSettings.model)
   const remainingCredits = remainingVideoCredits()
-  /** "Tạo lại tất cả": mọi cú máy không đang tạo. */
+  const creditsPerShot = user?.wallet?.video_credits_per_shot || 10
+  const displayCredits = user?.wallet
+    ? (user.wallet.available_credits ?? (user.wallet.plan_credits + user.wallet.usable_credits))
+    : remainingCredits * creditsPerShot
+  /** "Tạo lại tất cả": mọi cú máy đã có khung hình và không đang tạo. */
   const regenerable = shots.filter((shot) => {
     const status = clipStatus(shot, now)
-    return status !== 'queued' && status !== 'generating'
+    return Boolean(shot.image) && status !== 'queued' && status !== 'generating'
   })
 
   const select = useCallback((shotNumber: number) => {
@@ -101,6 +125,32 @@ export function VideoWorkspace({ projectId, storyboard, episodeLabel, now, onGen
   }
 
   async function download(shot: Shot, heading: string) {
+    if (shot.clip?.videoUrl) {
+      setRecording((current) => new Set(current).add(shot.number))
+      try {
+        const res = await fetch(shot.clip.videoUrl)
+        if (!res.ok) throw new Error('fetch failed')
+        const blob = await res.blob()
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `${slug(episodeLabel)}-cu-may-${shot.number}.mp4`
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+        URL.revokeObjectURL(url)
+      } catch {
+        window.open(shot.clip.videoUrl, '_blank', 'noopener,noreferrer')
+      } finally {
+        setRecording((current) => {
+          const next = new Set(current)
+          next.delete(shot.number)
+          return next
+        })
+      }
+      return
+    }
+
     setRecording((current) => new Set(current).add(shot.number))
     const toastId = toast.loading(`Đang chuẩn bị clip cú máy ${shot.number}… (${shot.duration} giây)`)
     try {
@@ -170,9 +220,9 @@ export function VideoWorkspace({ projectId, storyboard, episodeLabel, now, onGen
         </span>
         <button
           className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#39b536] px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:bg-[#a7dca5]"
-          disabled={regenerable.length === 0 || remainingCredits < model.credits}
+          disabled={generating || regenerable.length === 0 || displayCredits < creditsPerShot}
           onClick={() => setConfirmAll(true)}
-          title={remainingCredits < model.credits ? 'Hết lượt tạo video hôm nay' : undefined}
+          title={displayCredits < creditsPerShot ? 'Không đủ Điểm tạo video' : undefined}
           type="button"
         >
           <RefreshCw aria-hidden="true" className="size-3.5" />
@@ -185,7 +235,7 @@ export function VideoWorkspace({ projectId, storyboard, episodeLabel, now, onGen
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 items-start gap-3">
             <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#ecf8eb] text-[#39b536]">
-              {stats.pending > 0 ? <LoaderCircle aria-hidden="true" className="size-[18px] animate-spin" /> : <Film aria-hidden="true" className="size-[18px]" />}
+              {generating || stats.pending > 0 ? <LoaderCircle aria-hidden="true" className="size-[18px] animate-spin" /> : <Film aria-hidden="true" className="size-[18px]" />}
             </span>
             <div className="min-w-0">
               <p className="m-0 text-[15px] text-[#111827]">
@@ -193,16 +243,19 @@ export function VideoWorkspace({ projectId, storyboard, episodeLabel, now, onGen
                   {stats.ready}/{stats.total}
                 </b>{' '}
                 cú máy có video
-                {stats.pending > 0 && <span className="text-[13px] text-[#6b7280]"> · đang tạo {stats.pending} clip, khoảng {stats.secondsLeft} giây</span>}
+                {generating && jobPercent !== null && (
+                  <span className="text-[13px] font-medium text-[#198c22]"> · đang tạo video ({jobPercent}%)</span>
+                )}
+                {!generating && stats.pending > 0 && <span className="text-[13px] text-[#6b7280]"> · đang tạo {stats.pending} clip, khoảng {stats.secondsLeft} giây</span>}
                 {stats.failed > 0 && <span className="text-[13px] text-[#dc2626]"> · {stats.failed} clip lỗi</span>}
                 {stats.outdated > 0 && <span className="text-[13px] text-[#b45309]"> · {stats.outdated} cần tạo lại</span>}
               </p>
               <p className="mb-0 mt-0.5 text-xs leading-5 text-[#6b7280]">
-                Clip {videoSettings.clipLength} giây (dài hơn cú máy thì tự cắt khi dựng) · {model.label} dùng {model.credits} lượt/clip · hôm nay còn{' '}
-                <b className={cn('font-semibold', remainingCredits === 0 ? 'text-[#dc2626]' : 'text-[#111827]')}>
-                  {remainingCredits}/{VIDEO_DAILY_LIMIT}
+                Clip {videoSettings.clipLength} giây · Đơn giá {creditsPerShot} Điểm/cú máy · Bạn còn{' '}
+                <b className={cn('font-semibold', displayCredits < creditsPerShot ? 'text-[#dc2626]' : 'text-[#111827]')}>
+                  {displayCredits.toLocaleString('vi-VN')} Điểm tạo video
                 </b>{' '}
-                lượt · khung hình {shots.filter((shot) => hasFrameImage(shot, now)).length}/{shots.length} · giọng {voiceReady}/{lines.length} câu
+                · khung hình {shots.filter((shot) => hasFrameImage(shot, now)).length}/{shots.length} · giọng {voiceReady}/{lines.length} câu
                 {exporting === 'exporting' && <span className="text-[#1d4ed8]"> · đang xuất phim {Math.round(exportProgress(storyboard, now) * 100)}%</span>}
                 {exporting === 'done' && <span className="text-[#198c22]"> · đã xuất phim</span>}
               </p>
@@ -210,23 +263,49 @@ export function VideoWorkspace({ projectId, storyboard, episodeLabel, now, onGen
           </div>
           <button
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#39b536] bg-white px-3.5 text-[13px] font-medium text-[#198c22] transition-colors hover:bg-[#ecf8eb] disabled:cursor-not-allowed disabled:border-[#e5e7eb] disabled:text-[#9ca3af] disabled:hover:bg-white"
-            disabled={missing.length === 0}
-            onClick={() => onGenerateClips(missing)}
+            disabled={generating || missingWithFrame.length === 0}
+            onClick={() => {
+              const allowedShots = Math.min(missingWithFrame.length, Math.floor(displayCredits / creditsPerShot))
+              if (allowedShots <= 0) {
+                toast.error(`Không đủ Điểm tạo video (cần ${creditsPerShot} Điểm/cú máy, hiện còn ${displayCredits} Điểm).`)
+                return
+              }
+              if (allowedShots < missingWithFrame.length) {
+                const skipped = missingWithFrame.length - allowedShots
+                toast.info(
+                  `Đã đưa ${allowedShots} cú máy vào tạo video (${allowedShots * creditsPerShot} Điểm). ${skipped} cú máy còn lại tạm bỏ qua do chưa đủ Điểm tạo video.`,
+                )
+              }
+              onGenerateClips(missingWithFrame.slice(0, allowedShots))
+            }}
             type="button"
           >
             <Clapperboard aria-hidden="true" className="size-4" />
-            {missing.length > 0 ? `Tạo video cho ${missing.length} cú máy còn thiếu` : stats.pending > 0 ? 'Đang tạo các clip còn lại…' : 'Mọi cú máy đã có clip'}
+            {generating
+              ? `Đang tạo video… ${jobPercent ?? 0}%`
+              : missingWithFrame.length > 0
+                ? missingWithFrame.length === shots.length
+                  ? `Tạo video cả tập (${missingWithFrame.length * creditsPerShot} Điểm)`
+                  : `Tạo video cho ${missingWithFrame.length} cú máy còn thiếu (${missingWithFrame.length * creditsPerShot} Điểm)`
+                : missing.length > 0
+                  ? 'Cần tạo khung hình ở Bước 6 trước'
+                  : stats.pending > 0
+                    ? 'Đang tạo các clip còn lại…'
+                    : 'Mọi cú máy đã có clip'}
           </button>
         </div>
         <div
-          aria-label={`${stats.ready}/${stats.total} cú máy có video`}
-          aria-valuemax={stats.total}
+          aria-label={generating && jobPercent !== null ? `Tiến độ tạo video ${jobPercent}%` : `${stats.ready}/${stats.total} cú máy có video`}
+          aria-valuemax={generating && jobPercent !== null ? 100 : stats.total}
           aria-valuemin={0}
-          aria-valuenow={stats.ready}
+          aria-valuenow={generating && jobPercent !== null ? jobPercent : stats.ready}
           className="mt-3.5 h-1.5 overflow-hidden rounded-full bg-[#eef2ee]"
           role="progressbar"
         >
-          <div className="h-full rounded-full bg-[#39b536] transition-[width] duration-500" style={{ width: `${(stats.ready / Math.max(1, stats.total)) * 100}%` }} />
+          <div
+            className="h-full rounded-full bg-[#39b536] transition-[width] duration-500"
+            style={{ width: `${generating && jobPercent !== null ? jobPercent : (stats.ready / Math.max(1, stats.total)) * 100}%` }}
+          />
         </div>
       </section>
 
@@ -253,21 +332,34 @@ export function VideoWorkspace({ projectId, storyboard, episodeLabel, now, onGen
               </span>
             </h3>
             <ol className="m-0 list-none space-y-2.5 p-0">
-              {scene.shots.map((shot) => (
-                <ClipCard
-                  heading={scene.heading}
-                  key={shot.id}
-                  now={now}
-                  onDownload={() => void download(shot, sceneTitle(scene))}
-                  onGenerate={() => onGenerateClips([shot.number])}
-                  onPreview={() => openPreview(shot.number)}
-                  onSelect={() => select(shot.number)}
-                  recording={recording.has(shot.number)}
-                  selected={shot.number === selected}
-                  shot={shot}
-                  voiceCount={lines.filter((line) => line.shot.id === shot.id).length}
-                />
-              ))}
+              {scene.shots.map((shot) => {
+                const status = clipStatus(shot, now)
+                const isShotGenerating =
+                  generating && (generatingShotNumbers.length === 0 || generatingShotNumbers.includes(shot.number))
+                return (
+                  <ClipCard
+                    creditsPerShot={creditsPerShot}
+                    heading={scene.heading}
+                    isJobGenerating={isShotGenerating}
+                    key={shot.id}
+                    now={now}
+                    onDownload={() => void download(shot, sceneTitle(scene))}
+                    onGenerate={() => {
+                      if (status === 'ready' || status === 'outdated') {
+                        setConfirmRegenShot(shot.number)
+                        return
+                      }
+                      onGenerateClips([shot.number])
+                    }}
+                    onPreview={() => openPreview(shot.number)}
+                    onSelect={() => select(shot.number)}
+                    recording={recording.has(shot.number)}
+                    selected={shot.number === selected}
+                    shot={shot}
+                    voiceCount={lines.filter((line) => line.shot.id === shot.id).length}
+                  />
+                )
+              })}
             </ol>
           </section>
         )
@@ -287,15 +379,41 @@ export function VideoWorkspace({ projectId, storyboard, episodeLabel, now, onGen
       )}
 
       <ConfirmDeleteDialog
-        confirmLabel="Tạo lại tất cả"
-        description={`Tạo lại clip cho ${regenerable.length} cú máy bằng ${model.label} · ${videoSettings.clipLength} giây. Clip hiện có sẽ bị thay. Dùng tối đa ${regenerable.length * model.credits} lượt (clip lỗi thử lại không tính lượt), hôm nay còn ${remainingCredits}.`}
+        confirmLabel={`Tạo lại tất cả (${regenerable.length * creditsPerShot} Điểm)`}
+        description={`Tạo lại clip cho ${regenerable.length} cú máy sẽ dùng tối đa ${regenerable.length * creditsPerShot} Điểm tạo video (Bạn còn ${displayCredits} Điểm).`}
         onCancel={() => setConfirmAll(false)}
         onConfirm={() => {
           setConfirmAll(false)
-          onGenerateClips(regenerable.map((shot) => shot.number))
+          const allowedShots = Math.min(regenerable.length, Math.floor(displayCredits / creditsPerShot))
+          if (allowedShots <= 0) {
+            toast.error(`Không đủ Điểm tạo video (cần ${creditsPerShot} Điểm/cú máy, hiện còn ${displayCredits} Điểm).`)
+            return
+          }
+          if (allowedShots < regenerable.length) {
+            const skipped = regenerable.length - allowedShots
+            toast.info(
+              `Đã đưa ${allowedShots} cú máy vào tạo video (${allowedShots * creditsPerShot} Điểm). ${skipped} cú máy còn lại tạm bỏ qua do chưa đủ Điểm tạo video.`,
+            )
+          }
+          onGenerateClips(regenerable.slice(0, allowedShots).map((shot) => shot.number))
         }}
         open={confirmAll}
         title="Tạo lại video cho cả tập?"
+      />
+
+      <ConfirmDeleteDialog
+        confirmLabel={`Tạo lại (${creditsPerShot} Điểm)`}
+        description={`Cú máy này đã có video. Tạo phiên bản chuyển động mới sẽ dùng ${creditsPerShot} Điểm tạo video (Bạn còn ${displayCredits} Điểm).`}
+        onCancel={() => setConfirmRegenShot(null)}
+        onConfirm={() => {
+          const targetShot = confirmRegenShot
+          setConfirmRegenShot(null)
+          if (targetShot !== null) {
+            onGenerateClips([targetShot])
+          }
+        }}
+        open={confirmRegenShot !== null}
+        title={confirmRegenShot !== null ? `Tạo lại video cú máy ${confirmRegenShot}?` : 'Tạo lại video?'}
       />
 
       {exportOpen && (
@@ -318,6 +436,8 @@ type ClipCardProps = {
   shot: Shot
   heading: string
   now: number
+  creditsPerShot: number
+  isJobGenerating?: boolean
   selected: boolean
   recording: boolean
   voiceCount: number
@@ -328,11 +448,15 @@ type ClipCardProps = {
 }
 
 /** Thẻ ngang của một cú máy: khung hình · thông tin · trạng thái clip · Xem / Tải / Tạo lại. */
-function ClipCard({ shot, heading, now, selected, recording, voiceCount, onSelect, onPreview, onDownload, onGenerate }: ClipCardProps) {
-  const status = clipStatus(shot, now)
+function ClipCard({ shot, heading, now, creditsPerShot, isJobGenerating = false, selected, recording, voiceCount, onSelect, onPreview, onDownload, onGenerate }: ClipCardProps) {
+  const status = isJobGenerating && !shot.clip?.videoUrl ? 'generating' : clipStatus(shot, now)
   const busy = status === 'queued' || status === 'generating'
   const progress = Math.round(clipProgress(shot, now) * 100)
   const lens = lensFor(shot.size)
+  const hasKeyframe = Boolean(shot.image)
+  const missingVoiceSync =
+    Boolean(shot.dialogue?.trim() || shot.narration?.trim()) &&
+    !(shot.voice?.dialogue?.audioUrl || shot.voice?.narration?.audioUrl)
 
   return (
     <li
@@ -382,13 +506,22 @@ function ClipCard({ shot, heading, now, selected, recording, voiceCount, onSelec
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
           <Chip className={STATUS[status].chip}>
-            {status === 'ready' && shot.clip ? `Clip xong ${shot.clip.resolution}` : status === 'generating' ? `Đang tạo ${progress}%` : STATUS[status].label}
+            {status === 'ready' && shot.clip
+              ? shot.clip.videoUrl
+                ? `Video AI · ${shot.clip.durationSeconds ?? shot.duration}s`
+                : `Clip xong ${shot.clip.resolution}`
+              : status === 'generating'
+                ? isJobGenerating
+                  ? 'Đang tạo video AI…'
+                  : `Đang tạo ${progress}%`
+                : STATUS[status].label}
           </Chip>
-          {!hasFrameImage(shot, now) && <Chip className="bg-[#f3f4f6] text-[#6b7280]">Khung tạm</Chip>}
+          {!hasKeyframe && <Chip className="bg-[#fef2f2] text-[#b91c1c]">Cần khung hình (Bước 6)</Chip>}
+          {missingVoiceSync && <Chip className="bg-[#fffbeb] text-[#b45309]">Nên tạo thoại trước (Bước 7)</Chip>}
           {voiceCount > 0 && <Chip className="bg-[#eff6ff] text-[#1d4ed8]">{voiceCount} câu thoại</Chip>}
           <span className="text-[#9ca3af]">
             {shot.movement} · {lens.lens} · {lens.aperture}
-            {status === 'ready' && shot.clip && ` · ${videoModelById(shot.clip.model).label} · clip ${shot.clip.length ?? 5}s · seed ${shot.clip.seed}`}
+            {status === 'ready' && shot.clip && !shot.clip.videoUrl && ` · ${videoModelById(shot.clip.model).label} · clip ${shot.clip.length ?? 5}s · seed ${shot.clip.seed}`}
           </span>
         </div>
       </div>
@@ -408,13 +541,20 @@ function ClipCard({ shot, heading, now, selected, recording, voiceCount, onSelec
           </button>
         ) : (
           <button
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#b9e3b6] bg-[#f6fbf5] px-3 text-xs font-medium text-[#198c22] hover:bg-[#ecf8eb] disabled:cursor-progress disabled:opacity-60"
-            disabled={busy}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#b9e3b6] bg-[#f6fbf5] px-3 text-xs font-medium text-[#198c22] hover:bg-[#ecf8eb] disabled:cursor-not-allowed disabled:border-[#e5e7eb] disabled:bg-[#f9fafb] disabled:text-[#9ca3af] disabled:opacity-70"
+            disabled={busy || !hasKeyframe}
             onClick={onGenerate}
+            title={!hasKeyframe ? 'Cú máy cần có khung hình ở Bước 6 trước khi tạo video' : undefined}
             type="button"
           >
             <Clapperboard aria-hidden="true" className="size-3.5" />
-            {busy ? 'Đang tạo…' : status === 'failed' ? 'Thử lại · không tính lượt' : status === 'outdated' ? 'Tạo lại video' : 'Tạo video'}
+            {busy
+              ? 'Đang tạo…'
+              : status === 'failed'
+                ? 'Thử lại · không tính lượt'
+                : status === 'outdated'
+                  ? `Tạo lại video (${creditsPerShot} Điểm)`
+                  : `Tạo video (${creditsPerShot} Điểm)`}
           </button>
         )}
         <IconButton disabled={status !== 'ready' || recording} label={recording ? 'Đang chuẩn bị file…' : `Tải clip cú máy ${shot.number} (.webm)`} onClick={onDownload}>

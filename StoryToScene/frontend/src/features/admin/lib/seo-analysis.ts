@@ -1,3 +1,5 @@
+import { getT, intlLocale } from '@/i18n'
+
 /** Slug giống phía server (App\Support\Slug): bỏ dấu tiếng Việt, chữ thường, nối bằng "-". */
 export function slugify(value: string, maxLength = 120): string {
   let slug = value
@@ -66,6 +68,7 @@ export const SEO_TITLE_RANGE = { min: 30, max: 60 }
 export const META_DESCRIPTION_RANGE = { min: 120, max: 160 }
 
 export function analyzeSeo(input: SeoInput): { checks: SeoCheck[]; score: number } {
+  const m = getT().admin.seo
   const checks: SeoCheck[] = []
   const add = (id: string, status: SeoStatus, message: string) => checks.push({ id, status, message })
 
@@ -83,28 +86,28 @@ export function analyzeSeo(input: SeoInput): { checks: SeoCheck[]; score: number
 
   // --- Focus keyword ---
   if (!keyword) {
-    add('keyword', 'bad', 'Chưa có Focus Keyword – nhập từ khóa chính bài viết muốn lên top.')
+    add('keyword', 'bad', m.noKeyword)
   } else {
-    add('kw-title', countOccurrences(effectiveTitle, keyword) ? 'good' : 'bad', countOccurrences(effectiveTitle, keyword) ? 'Từ khóa có trong SEO Title.' : 'SEO Title chưa chứa từ khóa chính.')
+    add('kw-title', countOccurrences(effectiveTitle, keyword) ? 'good' : 'bad', countOccurrences(effectiveTitle, keyword) ? m.kwInTitle : m.kwNotInTitle)
     add(
       'kw-desc',
       countOccurrences(effectiveDescription, keyword) ? 'good' : 'warn',
-      countOccurrences(effectiveDescription, keyword) ? 'Từ khóa có trong Meta Description.' : 'Meta Description chưa chứa từ khóa chính.',
+      countOccurrences(effectiveDescription, keyword) ? m.kwInDesc : m.kwNotInDesc,
     )
     const kwSlug = slugify(keyword)
-    add('kw-slug', kwSlug && input.slug.includes(kwSlug) ? 'good' : 'warn', kwSlug && input.slug.includes(kwSlug) ? 'Từ khóa có trong URL (slug).' : 'URL (slug) chưa chứa từ khóa chính.')
+    add('kw-slug', kwSlug && input.slug.includes(kwSlug) ? 'good' : 'warn', kwSlug && input.slug.includes(kwSlug) ? m.kwInSlug : m.kwNotInSlug)
     add(
       'kw-intro',
       firstParagraph && countOccurrences(firstParagraph, keyword) ? 'good' : 'warn',
-      firstParagraph && countOccurrences(firstParagraph, keyword) ? 'Từ khóa xuất hiện ở đoạn mở đầu.' : 'Nên đưa từ khóa vào đoạn mở đầu bài viết.',
+      firstParagraph && countOccurrences(firstParagraph, keyword) ? m.kwInIntro : m.kwNotInIntro,
     )
     const inHeading = headings.some((h) => h.level >= 2 && countOccurrences(h.text, keyword))
-    add('kw-heading', inHeading ? 'good' : 'warn', inHeading ? 'Từ khóa có trong ít nhất một tiêu đề H2/H3.' : 'Nên dùng từ khóa trong ít nhất một tiêu đề H2/H3.')
+    add('kw-heading', inHeading ? 'good' : 'warn', inHeading ? m.kwInHeading : m.kwNotInHeading)
     if (words > 0) {
       const keywordWords = countWords(keyword)
       const density = (countOccurrences(text, keyword) * keywordWords * 100) / words
-      const label = `Mật độ từ khóa ${density.toFixed(1)}%`
-      add('kw-density', density >= 0.5 && density <= 2.5 ? 'good' : density > 2.5 ? 'warn' : 'warn', density > 2.5 ? `${label} – quá dày, dễ bị coi là nhồi từ khóa.` : density < 0.5 ? `${label} – hơi thấp (nên 0,5–2,5%).` : `${label} – hợp lý.`)
+      const label = m.density(density.toLocaleString(intlLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }))
+      add('kw-density', density >= 0.5 && density <= 2.5 ? 'good' : density > 2.5 ? 'warn' : 'warn', density > 2.5 ? m.densityHigh(label) : density < 0.5 ? m.densityLow(label) : m.densityOk(label))
     }
   }
 
@@ -114,50 +117,50 @@ export function analyzeSeo(input: SeoInput): { checks: SeoCheck[]; score: number
     'title-length',
     titleLength >= SEO_TITLE_RANGE.min && titleLength <= SEO_TITLE_RANGE.max ? 'good' : titleLength === 0 ? 'bad' : 'warn',
     titleLength > SEO_TITLE_RANGE.max
-      ? `SEO Title dài ${titleLength} ký tự – Google có thể cắt bớt (nên ≤ ${SEO_TITLE_RANGE.max}).`
+      ? m.titleLong(titleLength, SEO_TITLE_RANGE.max)
       : titleLength < SEO_TITLE_RANGE.min
-        ? `SEO Title ngắn (${titleLength} ký tự) – nên ${SEO_TITLE_RANGE.min}–${SEO_TITLE_RANGE.max} ký tự.`
-        : `SEO Title ${titleLength} ký tự – độ dài tốt.`,
+        ? m.titleShort(titleLength, SEO_TITLE_RANGE.min, SEO_TITLE_RANGE.max)
+        : m.titleOk(titleLength),
   )
 
   const descLength = input.seoDescription.trim().length
   if (!descLength) {
-    add('desc-missing', 'bad', 'Thiếu Meta Description – đang dùng tạm mô tả ngắn (excerpt).')
+    add('desc-missing', 'bad', m.descMissing)
   } else {
     add(
       'desc-length',
       descLength >= META_DESCRIPTION_RANGE.min && descLength <= META_DESCRIPTION_RANGE.max ? 'good' : 'warn',
       descLength > META_DESCRIPTION_RANGE.max
-        ? `Meta Description dài ${descLength} ký tự – có thể bị cắt (nên ≤ ${META_DESCRIPTION_RANGE.max}).`
+        ? m.descLong(descLength, META_DESCRIPTION_RANGE.max)
         : descLength < META_DESCRIPTION_RANGE.min
-          ? `Meta Description ngắn (${descLength} ký tự) – nên ${META_DESCRIPTION_RANGE.min}–${META_DESCRIPTION_RANGE.max}.`
-          : `Meta Description ${descLength} ký tự – độ dài tốt.`,
+          ? m.descShort(descLength, META_DESCRIPTION_RANGE.min, META_DESCRIPTION_RANGE.max)
+          : m.descOk(descLength),
     )
   }
-  if (!input.seoKeywords.trim()) add('keywords', 'warn', 'Chưa nhập SEO Keywords (từ khóa phụ).')
+  if (!input.seoKeywords.trim()) add('keywords', 'warn', m.noKeywords)
 
   // --- Cấu trúc nội dung ---
-  add('words', words >= 600 ? 'good' : words >= 300 ? 'warn' : 'bad', words >= 600 ? `Nội dung ${words} từ – đủ chiều sâu.` : `Nội dung ${words} từ – nên từ 600 từ trở lên.`)
-  if (headings.some((h) => h.level === 1)) add('h1', 'warn', 'Nội dung có H1 (#) – hệ thống tự hạ thành H2 vì tiêu đề bài đã là H1 duy nhất.')
+  add('words', words >= 600 ? 'good' : words >= 300 ? 'warn' : 'bad', words >= 600 ? m.wordsOk(words) : m.wordsLow(words))
+  if (headings.some((h) => h.level === 1)) add('h1', 'warn', m.hasH1)
   const h2Count = headings.filter((h) => h.level === 2).length
-  add('h2', h2Count >= 2 ? 'good' : 'warn', h2Count >= 2 ? `Có ${h2Count} tiêu đề H2 – cấu trúc rõ ràng, có mục lục.` : 'Nên chia bài bằng ít nhất 2 tiêu đề H2 (## ...).')
+  add('h2', h2Count >= 2 ? 'good' : 'warn', h2Count >= 2 ? m.h2Ok(h2Count) : m.h2Low)
   const skipped = headings.some((h, i) => i > 0 && h.level > headings[i - 1].level + 1)
-  if (skipped) add('heading-order', 'warn', 'Thứ bậc heading bị nhảy cấp (vd. H2 → H4).')
+  if (skipped) add('heading-order', 'warn', m.headingSkip)
 
   // --- Hình ảnh ---
   const missingAlt = images.filter((img) => !img.alt).length
-  if (images.length === 0) add('images', 'warn', 'Nội dung chưa có hình ảnh minh họa.')
-  else add('img-alt', missingAlt ? 'bad' : 'good', missingAlt ? `${missingAlt}/${images.length} ảnh trong nội dung thiếu ALT.` : `Tất cả ${images.length} ảnh đều có ALT.`)
-  if (!input.thumbnailUrl.trim()) add('thumb', 'warn', 'Chưa có ảnh đại diện (thumbnail).')
-  else if (!input.thumbnailAlt.trim()) add('thumb-alt', 'bad', 'Ảnh đại diện thiếu ALT.')
-  else add('thumb-alt', 'good', 'Ảnh đại diện có ALT.')
+  if (images.length === 0) add('images', 'warn', m.noImages)
+  else add('img-alt', missingAlt ? 'bad' : 'good', missingAlt ? m.imagesMissingAlt(missingAlt, images.length) : m.imagesAltOk(images.length))
+  if (!input.thumbnailUrl.trim()) add('thumb', 'warn', m.noThumb)
+  else if (!input.thumbnailAlt.trim()) add('thumb-alt', 'bad', m.thumbNoAlt)
+  else add('thumb-alt', 'good', m.thumbAltOk)
 
   // --- Liên kết ---
   const internalLinks = [...input.content.matchAll(/\]\((\/blog\/[^)\s]+)/g)].length
   add(
     'internal-links',
     internalLinks > 0 ? 'good' : 'warn',
-    internalLinks > 0 ? `Có ${internalLinks} liên kết nội bộ tới bài khác.` : 'Chưa có liên kết nội bộ thủ công (hệ thống sẽ tự chèn theo focus keyword của bài liên quan).',
+    internalLinks > 0 ? m.internalLinks(internalLinks) : m.noInternalLinks,
   )
 
   const weights = { good: 1, warn: 0.5, bad: 0 }

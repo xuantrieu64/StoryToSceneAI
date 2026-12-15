@@ -6,6 +6,8 @@ final class AuthErrorCode
 {
     public const INVALID_CREDENTIALS = 'invalid_credentials';
 
+    public const GOOGLE_AUTH_UNAVAILABLE = 'google_auth_unavailable';
+
     public const EMAIL_UNVERIFIED = 'email_unverified';
 
     public const EMAIL_ALREADY_REGISTERED = 'email_already_registered';
@@ -14,9 +16,9 @@ final class AuthErrorCode
 
     public const OTP_THROTTLED = 'otp_throttled';
 
-    public const TOKEN_EXPIRED = 'token_expired';
+    public const SESSION_UNAUTHENTICATED = 'session_unauthenticated';
 
-    public const TOKEN_INVALID = 'token_invalid';
+    public const TWO_FACTOR_CHALLENGE_INVALID = 'two_factor_challenge_invalid';
 
     public const TWO_FACTOR_REQUIRED = 'two_factor_required';
 

@@ -17,11 +17,14 @@ class GoogleLoginRequest extends FormRequest
      */
     public function rules(): array
     {
-        return ['credential' => ['required', 'string', 'max:8192']];
+        return [
+            'credential' => ['required', 'string', 'max:8192'],
+            'remember' => ['sometimes', 'boolean'],
+        ];
     }
 
     public function messages(): array
     {
-        return ['credential.required' => 'Thiếu thông tin xác thực Google.'];
+        return ['credential.required' => __('Thiếu thông tin xác thực Google.')];
     }
 }

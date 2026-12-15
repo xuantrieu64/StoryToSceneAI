@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -11,12 +10,19 @@ return new class extends Migration
     {
         Schema::create('events', function (Blueprint $table) {
             $table->id();
-            $table->bigInteger('chapter_id');
+            $table->unsignedBigInteger('chapter_id');
             $table->integer('event_order');
             $table->longText('description');
             $table->string('location_setting', 255)->nullable();
-            $table->dateTime('created_at', 7)->default(DB::raw('SYSDATETIME()'));
+            $table->json('characters_json')->nullable();
+            $table->string('hook_level', 20)->nullable();
+            $table->string('hook_note', 255)->nullable();
+            $table->string('pacing', 20)->nullable();
+            $table->integer('estimated_seconds')->nullable();
+            $table->json('tags_json')->nullable();
+            $table->timestamps();
 
+            $table->unique(['chapter_id', 'event_order']);
             $table->foreign('chapter_id')->references('id')->on('chapters');
         });
     }

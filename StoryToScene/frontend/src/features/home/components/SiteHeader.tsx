@@ -3,7 +3,6 @@ import { ArrowRight, Menu, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { anchor, sectionIds, siteLinks } from '@/config/site-links'
 import { cn } from '@/lib/utils'
-import { mainNav, type NavItem } from '../data/home-content'
 import { LanguageToggle } from './LanguageToggle'
 import { ActionLink } from './shared/ActionLink'
 import { homeButton } from './shared/button-styles'
@@ -43,19 +42,18 @@ export function SiteHeader({ page = 'home' }: SiteHeaderProps) {
   const isHome = page === 'home'
 
   /** Link menu: route nội bộ dùng react-router, anchor section dùng thẻ <a>. */
-  const renderNavLink = (item: NavItem, className: string, onClick?: () => void) => {
-    const href = item.href ?? ''
+  const renderNavLink = (label: string, href: string, itemPage: 'tutorials' | 'blog' | undefined, className: string, onClick?: () => void) => {
     if (href.startsWith('/')) {
-      const active = item.page === page
+      const active = itemPage === page
       return (
         <Link to={href} onClick={onClick} aria-current={active ? 'page' : undefined} className={cn(className, active && 'font-semibold text-jade-700 hover:text-jade-700')}>
-          {item.label}
+          {label}
         </Link>
       )
     }
     return (
       <a href={isHome ? href : `/${href}`} onClick={onClick} className={className}>
-        {item.label}
+        {label}
       </a>
     )
   }
@@ -75,15 +73,12 @@ export function SiteHeader({ page = 'home' }: SiteHeaderProps) {
 
         <nav aria-label="Điều hướng chính" className="hidden xl:block">
           <ul className="flex items-center gap-8">
-            {mainNav.map((item) => (
-              <li key={item.label}>
-                {renderNavLink(
-                  item,
-                  // Mục đang chọn: gạch chân xanh sát mép dưới header
-                  cn(navLink, item.page === page && "relative after:absolute after:inset-x-0 after:-bottom-[26px] after:h-0.5 after:rounded-full after:bg-jade-500 after:content-['']"),
-                )}
-              </li>
-            ))}
+            <li>{renderNavLink('Cách hoạt động', anchor(sectionIds.pipeline), undefined, navLink)}</li>
+            <li>{renderNavLink('Thể loại', anchor(sectionIds.genres), undefined, navLink)}</li>
+            <li>{renderNavLink('Bảng giá', anchor(sectionIds.pricing), undefined, navLink)}</li>
+            <li>{renderNavLink('FAQ', anchor(sectionIds.faq), undefined, navLink)}</li>
+            <li>{renderNavLink('Hướng dẫn', siteLinks.tutorials ?? '/tutorials', 'tutorials', cn(navLink, page === 'tutorials' && "relative after:absolute after:inset-x-0 after:-bottom-[26px] after:h-0.5 after:rounded-full after:bg-jade-500 after:content-['']"))}</li>
+            <li>{renderNavLink('Blog', siteLinks.blog ?? '/blog', 'blog', cn(navLink, page === 'blog' && "relative after:absolute after:inset-x-0 after:-bottom-[26px] after:h-0.5 after:rounded-full after:bg-jade-500 after:content-['']"))}</li>
           </ul>
         </nav>
 
@@ -122,9 +117,12 @@ export function SiteHeader({ page = 'home' }: SiteHeaderProps) {
         <Container className="pb-4">
           <nav aria-label="Điều hướng (thu gọn)">
             <ul className="flex flex-col py-2">
-              {mainNav.map((item) => (
-                <li key={item.label}>{renderNavLink(item, cn(navLink, 'block rounded-lg px-2 py-3 hover:bg-slate-50'), close)}</li>
-              ))}
+              <li>{renderNavLink('Cách hoạt động', anchor(sectionIds.pipeline), undefined, cn(navLink, 'block rounded-lg px-2 py-3 hover:bg-slate-50'), close)}</li>
+              <li>{renderNavLink('Thể loại', anchor(sectionIds.genres), undefined, cn(navLink, 'block rounded-lg px-2 py-3 hover:bg-slate-50'), close)}</li>
+              <li>{renderNavLink('Bảng giá', anchor(sectionIds.pricing), undefined, cn(navLink, 'block rounded-lg px-2 py-3 hover:bg-slate-50'), close)}</li>
+              <li>{renderNavLink('FAQ', anchor(sectionIds.faq), undefined, cn(navLink, 'block rounded-lg px-2 py-3 hover:bg-slate-50'), close)}</li>
+              <li>{renderNavLink('Hướng dẫn', siteLinks.tutorials ?? '/tutorials', 'tutorials', cn(navLink, 'block rounded-lg px-2 py-3 hover:bg-slate-50'), close)}</li>
+              <li>{renderNavLink('Blog', siteLinks.blog ?? '/blog', 'blog', cn(navLink, 'block rounded-lg px-2 py-3 hover:bg-slate-50'), close)}</li>
             </ul>
           </nav>
           <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-2 pt-4 sm:hidden">

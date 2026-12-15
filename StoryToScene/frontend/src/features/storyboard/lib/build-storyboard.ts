@@ -10,6 +10,7 @@
  */
 import { blocksFromScript, groupByScene, isEmptyBlock, splitParenthetical } from '@/features/script/lib/script-blocks'
 import type { Script } from '@/features/script/lib/script-storage'
+import { getMessages, type Locale } from '@/i18n'
 import type { CameraMove, Shot, Storyboard, StoryboardScene } from './storyboard-storage'
 
 /** Tối đa số cú máy cho một tập (tránh bảng quá dài với kịch bản rất lớn). */
@@ -20,15 +21,19 @@ const scriptLines = (script: Script) => blocksFromScript(script).filter((block) 
 /** Tập có nội dung để lập phân cảnh không. */
 export const hasScriptContent = (script: Script) => scriptLines(script).length > 0
 
-function ambience(heading: string) {
+type Generated = ReturnType<typeof getMessages>['storyboard']['generated']
+
+/** Đoán âm thanh nền từ tiêu đề cảnh (nhận từ khóa tiếng Việt lẫn tiếng Anh). */
+function ambience(heading: string, g: Generated) {
   const text = heading.toLocaleLowerCase('vi')
+  const has = (...words: string[]) => words.some((word) => text.includes(word))
   const sounds: string[] = []
-  if (text.includes('mưa')) sounds.push('tiếng mưa rơi')
-  if (text.includes('đêm') || text.includes('tối')) sounds.push('không khí đêm tĩnh lặng')
-  if (text.includes('phố') || text.includes('đường') || text.includes('chợ')) sounds.push('tiếng xe cộ, người qua lại')
-  if (text.includes('biển') || text.includes('sông')) sounds.push('tiếng sóng nước')
-  if (text.includes('quán') || text.includes('tiệm') || text.includes('cà phê')) sounds.push('tiếng chuông cửa, tiếng ly tách')
-  if (sounds.length === 0) return 'Âm thanh nền của bối cảnh'
+  if (has('mưa', 'rain')) sounds.push(g.rain)
+  if (has('đêm', 'tối', 'night')) sounds.push(g.night)
+  if (has('phố', 'đường', 'chợ', 'street', 'road', 'market')) sounds.push(g.street)
+  if (has('biển', 'sông', 'sea', 'beach', 'river')) sounds.push(g.water)
+  if (has('quán', 'tiệm', 'cà phê', 'cafe', 'café', 'coffee', 'shop', 'bar')) sounds.push(g.cafe)
+  if (sounds.length === 0) return g.ambienceDefault
   const joined = sounds.join(', ')
   return joined.charAt(0).toLocaleUpperCase('vi') + joined.slice(1)
 }
@@ -43,7 +48,12 @@ function mentionedCharacters(text: string, names: string[]) {
   return names.filter((name) => lower.includes(name.toLocaleLowerCase('vi')))
 }
 
-export function buildStoryboard(script: Script): Storyboard {
+/**
+ * @param contentLocale Ngôn ngữ của nội dung sinh ra (mô tả, âm thanh…) = "Ngôn ngữ AI viết" của dự án,
+ *   không phụ thuộc ngôn ngữ giao diện.
+ */
+export function buildStoryboard(script: Script, contentLocale: Locale = 'vi'): Storyboard {
+  const g = getMessages(contentLocale).storyboard.generated
   const now = new Date().toISOString()
   const scenes: StoryboardScene[] = []
   const lines = scriptLines(script)
@@ -53,7 +63,7 @@ export function buildStoryboard(script: Script): Storyboard {
 
   for (const group of groupByScene(lines)) {
     if (shotNumber >= MAX_SHOTS) break
-    const heading = group.scene?.text.trim() || (group.number === 0 ? 'Mở đầu' : 'Chưa rõ bối cảnh')
+    const heading = group.scene?.text.trim() || (group.number === 0 ? g.opening : g.unknownSetting)
     const shots: Shot[] = []
     const push = (shot: Omit<Shot, 'id' | 'number'>) => {
       if (shotNumber >= MAX_SHOTS) return
@@ -64,9 +74,9 @@ export function buildStoryboard(script: Script): Storyboard {
       push({
         size: 'Toàn cảnh',
         movement: 'Lia máy',
-        description: `Giới thiệu bối cảnh: ${heading}.`,
+        description: g.establishing(heading),
         characters: [],
-        sound: ambience(heading),
+        sound: ambience(heading, g),
         duration: 3,
       })
     }
@@ -79,16 +89,16 @@ export function buildStoryboard(script: Script): Storyboard {
       }
       if (line.type === 'dialogue') {
         const { note, line: spoken } = splitParenthetical(line.text)
-        const character = line.character?.trim() || 'Nhân vật'
+        const character = line.character?.trim() || getMessages(contentLocale).storyboard.character
         push({
           size: 'Cận cảnh',
           movement: 'Đứng yên',
-          description: note ? `${character} (${note}).` : `${character} nói.`,
+          description: note ? `${character} (${note}).` : g.speaks(character),
           characters: [character],
           ...(note ? { delivery: note } : {}),
           character,
           dialogue: spoken.trim(),
-          sound: 'Thoại rõ, nền bối cảnh nhỏ',
+          sound: g.dialogueSound,
           duration: dialogueSeconds(spoken),
         })
         continue
@@ -99,7 +109,7 @@ export function buildStoryboard(script: Script): Storyboard {
         movement,
         description: line.text.trim(),
         characters: mentionedCharacters(line.text, names),
-        sound: ambience(heading),
+        sound: ambience(heading, g),
         duration: actionSeconds(line.text),
       })
     }

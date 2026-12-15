@@ -14,11 +14,22 @@ class CreditWalletResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $planCredits = (int) ($this->plan_credits ?? 0);
+        $heldPlanCredits = (int) ($this->held_plan_credits ?? 0);
+        $usableCredits = (int) $this->usable_credits;
+        $heldCredits = (int) $this->held_credits;
+        $availableCredits = $planCredits + $usableCredits;
+        $totalHeldCredits = $heldPlanCredits + $heldCredits;
+
         return [
             'id' => $this->id,
-            'usable_credits' => (int) $this->usable_credits,
-            'held_credits' => (int) $this->held_credits,
-            'total_balance' => (int) ($this->usable_credits + $this->held_credits),
+            'plan_credits' => $planCredits,
+            'held_plan_credits' => $heldPlanCredits,
+            'usable_credits' => $usableCredits,
+            'held_credits' => $heldCredits,
+            'available_credits' => $availableCredits,
+            'total_balance' => $availableCredits + $totalHeldCredits,
+            'video_credits_per_shot' => \App\Services\Billing\CreditWalletService::VIDEO_CREDITS_PER_SHOT,
             'updated_at' => $this->updated_at,
         ];
     }

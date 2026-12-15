@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { ChevronDown, ListTree } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { TocItem } from '../api/blog-api'
+import { useT } from '@/i18n'
 
 /** Theo dõi heading đang đọc để đánh dấu trong mục lục. */
 function useActiveHeading(ids: string[]) {
@@ -58,6 +59,7 @@ function TocList({ items, active, onNavigate }: { items: TocItem[]; active: stri
 
 /** Mục lục tự động: cột dính ở desktop, khối thu gọn ở điện thoại/tablet. */
 export function TableOfContents({ items, variant }: { items: TocItem[]; variant: 'sidebar' | 'inline' }) {
+  const c = useT().blog.toc
   const ids = useMemo(() => items.map((i) => i.id), [items])
   const active = useActiveHeading(ids)
   const [open, setOpen] = useState(false)
@@ -66,10 +68,10 @@ export function TableOfContents({ items, variant }: { items: TocItem[]; variant:
 
   if (variant === 'sidebar') {
     return (
-      <nav aria-label="Mục lục" className="max-h-[calc(100svh-8rem)] overflow-y-auto pr-1">
+      <nav aria-label={c.label} className="max-h-[calc(100svh-8rem)] overflow-y-auto pr-1">
         <p className="mb-3 flex items-center gap-2 text-xs leading-4 font-semibold tracking-[0.06em] text-slate-900 uppercase">
           <ListTree aria-hidden="true" className="size-4 text-jade-600" />
-          Mục lục
+          {c.label}
         </p>
         <TocList items={items} active={active} />
       </nav>
@@ -77,7 +79,7 @@ export function TableOfContents({ items, variant }: { items: TocItem[]; variant:
   }
 
   return (
-    <nav aria-label="Mục lục" className="rounded-2xl border border-slate-200 bg-slate-50/60">
+    <nav aria-label={c.label} className="rounded-2xl border border-slate-200 bg-slate-50/60">
       <button
         type="button"
         aria-expanded={open}
@@ -86,7 +88,7 @@ export function TableOfContents({ items, variant }: { items: TocItem[]; variant:
       >
         <span className="flex items-center gap-2">
           <ListTree aria-hidden="true" className="size-4 text-jade-600" />
-          Mục lục ({items.filter((i) => i.level === 2).length} phần)
+          {c.withCount(items.filter((i) => i.level === 2).length)}
         </span>
         <ChevronDown aria-hidden="true" className={cn('size-4 text-slate-500 transition-transform', open && 'rotate-180')} />
       </button>
