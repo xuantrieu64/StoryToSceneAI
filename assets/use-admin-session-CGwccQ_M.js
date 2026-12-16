@@ -1,1 +1,0 @@
-import{i as e,t}from"./query-vendor-D47ogXBc.js";import{V as n}from"./index-BJWmkaw8.js";import{l as r,t as i}from"./admin-api-BK2BQ0MF.js";function a(){let a=!!n();return e({queryKey:i.me,queryFn:r,enabled:a,retry:(e,n)=>!(n instanceof t&&[401,403].includes(n.response?.status??0))&&e<2,staleTime:3e5})}export{a as t};
