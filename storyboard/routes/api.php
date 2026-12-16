@@ -1,0 +1,200 @@
+<?php
+
+use App\Http\Controllers\Api\Admin\BlogPostController;
+use App\Http\Controllers\Api\Admin\BlogTaxonomyController;
+use App\Http\Controllers\Api\Admin\BlogUploadController;
+use App\Http\Controllers\Api\AuthController as AdminAuthController;
+use App\Http\Controllers\Api\Blog\PublicBlogController;
+use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\Plan\PlanController;
+use App\Http\Controllers\Project\AiJobController;
+use App\Http\Controllers\Project\CharacterController;
+use App\Http\Controllers\Project\FrameController;
+use App\Http\Controllers\Project\ProjectController;
+use App\Http\Controllers\Project\ScriptAssistantController;
+use App\Http\Controllers\Project\ScriptController;
+use App\Http\Controllers\Project\StoryController;
+use App\Http\Controllers\Project\StoryboardController;
+use App\Http\Controllers\Project\VideoController;
+use App\Http\Controllers\Project\VoiceController;
+use App\Http\Controllers\StorytellingStyleController;
+use App\Http\Controllers\Subscription\SubscriptionController;
+use App\Http\Controllers\VisualStyleController;
+use App\Http\Controllers\Webhook\VietQrWebhookController;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->group(function () {
+    Route::prefix('auth')->group(function () {
+        Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:auth-register');
+        Route::post('/verify-email', [AuthController::class, 'verifyEmail'])->middleware('throttle:auth-verify-email');
+        Route::post('/resend-otp', [AuthController::class, 'resendOtp'])->middleware('throttle:auth-resend-otp');
+        Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:auth-login');
+        Route::post('/google', [AuthController::class, 'googleLogin'])->middleware('throttle:auth-google');
+
+        // 2FA challenge (dùng challenge token)
+        Route::middleware('auth:sanctum')->group(function () {
+            Route::post('/2fa/verify', [AuthController::class, 'verifyTwoFactor'])
+                ->middleware('throttle:auth-two-factor-verify');
+            Route::post('/2fa/resend', [AuthController::class, 'resendTwoFactor'])
+                ->middleware('throttle:auth-two-factor-resend');
+            Route::post('/2fa/cancel', [AuthController::class, 'cancelTwoFactor'])
+                ->middleware('throttle:auth-two-factor-verify');
+
+            Route::post('/2fa/enable/request', [AuthController::class, 'requestEnableTwoFactor'])
+                ->middleware('throttle:auth-two-factor-enable');
+            Route::post('/2fa/enable/confirm', [AuthController::class, 'confirmEnableTwoFactor'])
+                ->middleware('throttle:auth-two-factor-enable');
+            Route::post('/2fa/disable/request', [AuthController::class, 'requestDisableTwoFactor'])
+                ->middleware('throttle:auth-two-factor-disable');
+            Route::post('/2fa/disable/confirm', [AuthController::class, 'confirmDisableTwoFactor'])
+                ->middleware('throttle:auth-two-factor-disable');
+            Route::post('/2fa/recovery-codes/regenerate', [AuthController::class, 'regenerateRecoveryCodes'])
+                ->middleware('throttle:auth-two-factor-recovery-codes');
+
+            Route::post('/logout', [AuthController::class, 'logout'])
+                ->middleware('throttle:auth-logout');
+        });
+    });
+
+    Route::get('/me', [AuthController::class, 'me'])
+        ->middleware(['auth:sanctum', 'throttle:auth-me']);
+
+    Route::get('/plans', [PlanController::class, 'index']);
+
+    Route::prefix('subscriptions')->middleware('auth:sanctum')->group(function () {
+        Route::get('/orders', [SubscriptionController::class, 'index'])
+            ->middleware('throttle:subscription-poll');
+        Route::post('/orders', [SubscriptionController::class, 'store'])
+            ->middleware('throttle:subscription-orders');
+        Route::get('/orders/{order}', [SubscriptionController::class, 'show'])
+            ->whereNumber('order')
+            ->middleware('throttle:subscription-poll');
+        Route::post('/orders/{order}/cancel', [SubscriptionController::class, 'cancel'])
+            ->whereNumber('order')
+            ->middleware('throttle:subscription-orders');
+    });
+
+    Route::post('/webhooks/vietqr', [VietQrWebhookController::class, 'handle'])
+        ->middleware('throttle:vietqr-webhook');
+
+    Route::prefix('projects')->middleware('auth:sanctum')->group(function () {
+        Route::get('/', [ProjectController::class, 'index']);
+        Route::post('/', [ProjectController::class, 'store']);
+        Route::get('/{project}', [ProjectController::class, 'show']);
+        Route::patch('/{project}', [ProjectController::class, 'update']);
+        Route::delete('/{project}', [ProjectController::class, 'destroy']);
+        Route::post('/{project}/context/suggest', [ProjectController::class, 'suggestContext']);
+
+        Route::get('/{project}/story', [StoryController::class, 'show']);
+        Route::put('/{project}/story/source', [StoryController::class, 'saveSource']);
+        Route::post('/{project}/story/import', [StoryController::class, 'import']);
+        Route::post('/{project}/story/analyze', [StoryController::class, 'analyze']);
+        Route::patch('/{project}/chapters/{chapter}', [StoryController::class, 'updateChapter']);
+        Route::delete('/{project}/chapters/{chapter}', [StoryController::class, 'destroyChapter']);
+        Route::post('/{project}/chapters/bulk-delete', [StoryController::class, 'bulkDestroyChapters']);
+        Route::get('/{project}/chapters/{chapter}/events', [StoryController::class, 'chapterEvents']);
+
+        Route::get('/{project}/script-assistant', [ScriptAssistantController::class, 'show']);
+        Route::post('/{project}/script-assistant/messages', [ScriptAssistantController::class, 'sendMessage']);
+        Route::put('/{project}/script-assistant/outline', [ScriptAssistantController::class, 'updateOutline']);
+        Route::put('/{project}/script-assistant/strategy', [ScriptAssistantController::class, 'updateStrategy']);
+        Route::put('/{project}/script-assistant/episodes/{episode}', [ScriptAssistantController::class, 'updateEpisodeScript']);
+        Route::delete('/{project}/script-assistant/episodes/{episode}', [ScriptAssistantController::class, 'destroyEpisode']);
+        Route::post('/{project}/script-assistant/memory', [ScriptAssistantController::class, 'memoryAction']);
+
+        Route::get('/{project}/scripts', [ScriptController::class, 'index']);
+        Route::post('/{project}/scripts', [ScriptController::class, 'store']);
+        Route::post('/{project}/scripts/bulk', [ScriptController::class, 'bulkStore']);
+        Route::post('/{project}/scripts/bulk-delete', [ScriptController::class, 'bulkDestroy']);
+        Route::delete('/{project}/scripts/{episode}', [ScriptController::class, 'destroy']);
+
+        Route::get('/{project}/characters', [CharacterController::class, 'index']);
+        Route::post('/{project}/characters', [CharacterController::class, 'store']);
+        Route::get('/{project}/characters/{asset}', [CharacterController::class, 'show']);
+        Route::patch('/{project}/characters/{asset}', [CharacterController::class, 'update']);
+        Route::delete('/{project}/characters/{asset}', [CharacterController::class, 'destroy']);
+        Route::post('/{project}/characters/{asset}/generate-image', [CharacterController::class, 'generateImage']);
+        Route::post('/{project}/characters/{asset}/approve', [CharacterController::class, 'approveImage']);
+
+        Route::get('/{project}/storyboards', [StoryboardController::class, 'workspace']);
+        Route::get('/{project}/episodes/{episode}/storyboard', [StoryboardController::class, 'show']);
+        Route::post('/{project}/episodes/{episode}/storyboard/generate', [StoryboardController::class, 'generate']);
+        Route::patch('/{project}/episodes/{episode}/storyboard/shots/{shotNumber}', [StoryboardController::class, 'updateShot']);
+        Route::post('/{project}/episodes/{episode}/storyboard/chat', [StoryboardController::class, 'chat']);
+
+        Route::post('/{project}/episodes/{episode}/frames/generate', [FrameController::class, 'generate']);
+        Route::post('/{project}/episodes/{episode}/shots/{shotNumber}/frames/select', [FrameController::class, 'selectVariant']);
+
+        Route::get('/{project}/voice/workspace', [VoiceController::class, 'workspace']);
+        Route::put('/{project}/voice/settings', [VoiceController::class, 'updateSetting']);
+        Route::post('/{project}/episodes/{episode}/voice/generate', [VoiceController::class, 'generate']);
+
+        Route::post('/{project}/episodes/{episode}/video/generate', [VideoController::class, 'generate']);
+
+        Route::get('/{project}/ai-jobs/{aiJob}', [AiJobController::class, 'show'])->whereUuid('aiJob');
+    });
+
+    Route::post('/visual-styles', [VisualStyleController::class, 'store']);
+    Route::post('/storytelling-styles', [StorytellingStyleController::class, 'store']);
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/visual-styles', [VisualStyleController::class, 'index']);
+        Route::patch('/visual-styles/{visualStyle}', [VisualStyleController::class, 'update']);
+        Route::delete('/visual-styles/{visualStyle}', [VisualStyleController::class, 'destroy']);
+
+        Route::get('/storytelling-styles', [StorytellingStyleController::class, 'index']);
+        Route::patch('/storytelling-styles/{storytellingStyle}', [StorytellingStyleController::class, 'update']);
+        Route::delete('/storytelling-styles/{storytellingStyle}', [StorytellingStyleController::class, 'destroy']);
+    });
+});
+
+Route::get('/health', function () {
+    return response()->json([
+        'status' => 'ok',
+        'db' => DB::connection()->getPdo() ? 'connected' : 'failed',
+        'redis' => Cache::store('redis')->put('health', 1, 10) ? 'connected' : 'failed',
+    ]);
+});
+
+/* ------------------- Xác thực khu quản trị (Sanctum) ---------------------- */
+/* Tách riêng khỏi đăng nhập người dùng JWT ở /api/v1/auth. */
+
+Route::prefix('auth')->group(function () {
+    Route::post('/login', [AdminAuthController::class, 'login'])->middleware('throttle:20,1');
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/me', [AdminAuthController::class, 'me']);
+        Route::post('/logout', [AdminAuthController::class, 'logout']);
+    });
+});
+
+/* --------------------------- Blog – công khai ----------------------------- */
+
+Route::prefix('blog')->middleware('throttle:120,1')->group(function () {
+    Route::get('/posts', [PublicBlogController::class, 'index']);
+    Route::get('/posts/{slug}', [PublicBlogController::class, 'show'])->where('slug', '[a-z0-9-]+');
+    Route::get('/categories', [PublicBlogController::class, 'categories']);
+    Route::get('/tags', [PublicBlogController::class, 'tags']);
+});
+
+/* --------------------------- Blog – quản trị ------------------------------ */
+
+Route::prefix('admin/blog')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.blog.')
+    ->group(function () {
+        Route::post('/posts/preview', [BlogPostController::class, 'preview'])->name('posts.preview');
+        Route::apiResource('posts', BlogPostController::class);
+
+        Route::get('/categories', [BlogTaxonomyController::class, 'categories'])->name('categories.index');
+        Route::post('/categories', [BlogTaxonomyController::class, 'storeCategory'])->name('categories.store');
+        Route::put('/categories/{category}', [BlogTaxonomyController::class, 'updateCategory'])->name('categories.update');
+        Route::delete('/categories/{category}', [BlogTaxonomyController::class, 'destroyCategory'])->name('categories.destroy');
+
+        Route::get('/tags', [BlogTaxonomyController::class, 'tags'])->name('tags.index');
+        Route::post('/tags', [BlogTaxonomyController::class, 'storeTag'])->name('tags.store');
+        Route::put('/tags/{tag}', [BlogTaxonomyController::class, 'updateTag'])->name('tags.update');
+        Route::delete('/tags/{tag}', [BlogTaxonomyController::class, 'destroyTag'])->name('tags.destroy');
+
+        Route::post('/uploads', [BlogUploadController::class, 'store'])->middleware('throttle:30,1')->name('uploads.store');
+    });

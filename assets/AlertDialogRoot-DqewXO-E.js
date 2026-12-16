@@ -1,0 +1,1 @@
+import{o as e}from"./DialogTitle-C6QPMcb1.js";function t(t){return e(`alert-dialog`,t)}export{t};

@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{u as t}from"./form-vendor-50L-yubC.js";var n=e(t(),1),r=0;function i(){(0,n.useEffect)(()=>{let e=document.documentElement;return r+=1,e.classList.add(`admin-theme`),()=>{--r,r===0&&e.classList.remove(`admin-theme`)}},[])}export{i as t};

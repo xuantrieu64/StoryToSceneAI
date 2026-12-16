@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{u as t}from"./form-vendor-50L-yubC.js";var n=e(t(),1),r=(0,n.createContext)(()=>void 0);function i(){return(0,n.useContext)(r)}export{i as n,r as t};

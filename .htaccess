@@ -1,0 +1,19 @@
+<IfModule mod_rewrite.c>
+    Options -MultiViews -Indexes
+    RewriteEngine On
+    RewriteRule ^storyboard(/|$) - [F,L]
+    RewriteRule ^\. - [F,L]
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+    RewriteCond %{HTTP:x-xsrf-token} .
+    RewriteRule .* - [E=HTTP_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+    RewriteRule ^api(/|$) laravel.php [L]
+    RewriteRule ^blog(/|$) laravel.php [L]
+    RewriteRule ^sitemap\.xml$ laravel.php [L]
+    RewriteRule ^robots\.txt$ laravel.php [L]
+    RewriteRule ^up$ laravel.php [L]
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+    RewriteRule ^ index.html [L]
+</IfModule>
