@@ -57,8 +57,9 @@ jobs:
           # Copy React build ra root của public_html
           cp -r StoryToScene/frontend/dist/* deploy_bundle/
 
-          # Copy Laravel vào storyboard (giữ lại .env và storage trên server)
+          # Copy Laravel vào storyboard (giữ lại .env và storage trên server; bỏ .gitignore để không chặn vendor/)
           rsync -a \
+            --exclude='/.gitignore' \
             --exclude='.env' \
             --exclude='.env.*' \
             --exclude='node_modules' \
@@ -125,6 +126,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
+
+          if ! git ls-files --error-unmatch storyboard/vendor/autoload.php >/dev/null 2>&1; then
+            echo "ERROR: storyboard/vendor/autoload.php chưa được đưa vào nhánh deploy!"
+            exit 1
+          fi
 
           if git diff --cached --quiet; then
             echo "Không có thay đổi mới trên nhánh deploy."
