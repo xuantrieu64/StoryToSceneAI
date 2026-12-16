@@ -35,6 +35,8 @@ jobs:
 
       - name: Build Frontend (React + Vite)
         working-directory: StoryToScene/frontend
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
         run: |
           npm ci
           npm run build
