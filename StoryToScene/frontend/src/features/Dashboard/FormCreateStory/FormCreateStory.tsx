@@ -348,7 +348,7 @@ function CreateStoryDialog({
                   Phong cách hình ảnh
                 </TabButton>
                 <TabButton active={activeTab === 'storytelling'} id="storytelling" onClick={() => setActiveTab('storytelling')}>
-                  Phong cách kể chuyện
+                  Thể loại kể chuyện
                 </TabButton>
                 <TabButton active={activeTab === 'context'} id="context" onClick={() => setActiveTab('context')}>
                   Bối cảnh
