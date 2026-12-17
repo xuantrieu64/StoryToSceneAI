@@ -2,19 +2,21 @@ import { Link } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { activeVersion, isApproved, versionStatus, type Character } from '../lib/character-storage'
 import { CharacterAvatar } from './CharacterAvatar'
+import { useT } from '@/i18n'
 
 /** Thẻ nhân vật trong danh sách – bấm để mở trang quản lý nhân vật. */
 export function CharacterCard({ character, href, now }: { character: Character; href: string; now: number }) {
+  const t = useT()
   const active = activeVersion(character)
   const generating = character.versions.some((version) => versionStatus(version, now) === 'generating')
   const approved = isApproved(character, now)
   const previewImage = active?.image ?? character.versions.at(-1)?.image
 
   const status = generating
-    ? { label: 'Đang tạo…', className: 'border-[#fde68a] bg-[#fffbeb] text-[#b45309]' }
+    ? { label: t.characters.card.generating, className: 'border-[#fde68a] bg-[#fffbeb] text-[#b45309]' }
     : approved
-      ? { label: 'Đã duyệt', className: 'border-[#b9e3b6] bg-[#eaf7e9] text-[#2f9a2d]' }
-      : { label: 'Chưa duyệt', className: 'border-[#e5e7eb] bg-[#f9fafb] text-[#6b7280]' }
+      ? { label: t.characters.card.approved, className: 'border-[#b9e3b6] bg-[#eaf7e9] text-[#2f9a2d]' }
+      : { label: t.characters.card.notApproved, className: 'border-[#e5e7eb] bg-[#f9fafb] text-[#6b7280]' }
 
   return (
     <Link
@@ -41,8 +43,8 @@ export function CharacterCard({ character, href, now }: { character: Character; 
         </div>
         <p className="m-0 text-xs text-[#9ca3af]">
           {character.versions.length > 0 && active
-            ? `Đang dùng v${active.number} · ${character.versions.length} phiên bản`
-            : 'Chưa có ảnh mẫu'}
+            ? t.characters.card.usingVersion(active.number, character.versions.length)
+            : t.characters.detail.noSample}
         </p>
         <p className="mb-0 mt-1.5 line-clamp-2 text-[13px] leading-5 text-[#4b5563]">{character.description}</p>
       </div>

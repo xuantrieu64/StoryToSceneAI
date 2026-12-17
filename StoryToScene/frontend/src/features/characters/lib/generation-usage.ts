@@ -2,6 +2,7 @@
  * Lượt tạo ảnh đã dùng hôm nay + chất lượng đang chọn (localStorage, mô phỏng hạn mức gói).
  * Sang ngày mới (theo giờ máy) thì lượt đã dùng tự về 0.
  */
+import { getT } from '@/i18n'
 import type { GenerationTierId } from '../types/generation-tier'
 
 const USAGE_KEY = 'storytoscene.generation-usage.v1'
@@ -12,7 +13,7 @@ type Usage = { date: string; used: Record<GenerationTierId, number> }
 const DAILY_LIMITS: Record<GenerationTierId, number> = { standard: 20, premium: 10 }
 
 export function generationTierLabel(tier: GenerationTierId) {
-  return tier === 'premium' ? 'Cao cấp' : 'Thường'
+  return getT().characters.tiers[tier === 'premium' ? 'premium' : 'standard']
 }
 
 export function generationTierLimit(tier: GenerationTierId) {

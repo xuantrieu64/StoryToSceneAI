@@ -25,6 +25,7 @@ import type { GenerationTierId } from '../types/generation-tier'
 import { CharacterAvatar } from './CharacterAvatar'
 import { CharacterFormDialog } from './CharacterFormDialog'
 import { TierToggle } from './TierToggle'
+import { intlLocale, useT } from '@/i18n'
 
 type CharacterDetailProps = {
   projectId: string
@@ -67,7 +68,9 @@ export function CharacterDetail({
   const approvedImageId = rawAsset.approved_image_id
   const approvedVersion = character.versions.find((v) => v.id === approvedImageId) ?? null
   const viewing = character.versions.find((v) => v.id === viewingId) ?? approvedVersion ?? character.versions.at(-1) ?? null
-  const kindLabel = KIND_LABELS[character.kind].toLocaleLowerCase('vi')
+  const t = useT()
+  const d = t.characters.detail
+  const kindLabel = KIND_LABELS[character.kind].toLocaleLowerCase(intlLocale())
   const validEpisodes = scripts.filter((script) => character.episodeIds.includes(script.id))
   const remainingForTier = quota ? quota[tier].remaining : 0
 
@@ -90,9 +93,9 @@ export function CharacterDetail({
       syncLocalCharacter(res.character)
       setQuota(res.quota)
       setViewingId(res.image.id)
-      toast.success(`Đã tạo ảnh v${res.image.version_number} bằng Cloudflare AI`)
+      toast.success(d.generated(res.image.version_number))
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không thể tạo ảnh nhân vật.')
+      toast.error(isApiError(error) ? error.message : d.generateFailed)
     } finally {
       setGenerating(false)
     }
@@ -105,9 +108,9 @@ export function CharacterDetail({
       const res = await characterService.approveImage(projectId, character.id, viewing.id)
       setRawAsset(res.rawAsset)
       syncLocalCharacter(res.character)
-      toast.success(`Đã duyệt ảnh v${viewing.number} (“Dùng ảnh này”)`)
+      toast.success(d.approvedToast(viewing.number))
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không thể duyệt ảnh.')
+      toast.error(isApiError(error) ? error.message : d.approveFailed)
     } finally {
       setApproving(false)
     }
@@ -116,7 +119,7 @@ export function CharacterDetail({
   async function toggleLockAppearance() {
     if (saving) return
     if (!character.lockAppearance && !approvedImageId) {
-      toast.info('Vui lòng bấm “Dùng ảnh này” để duyệt ảnh trước khi khóa ngoại hình.')
+      toast.info(d.approveBeforeLock)
       return
     }
     setSaving(true)
@@ -128,11 +131,11 @@ export function CharacterDetail({
       syncLocalCharacter(res.character)
       toast.success(
         res.character.lockAppearance
-          ? `Đã khóa ngoại hình xuyên cảnh (v${approvedVersion?.number ?? ''})`
-          : 'Đã mở khóa ngoại hình',
+          ? d.lockedToast(approvedVersion?.number ?? '')
+          : t.characters.detail.unlocked,
       )
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không thể cập nhật trạng thái khóa.')
+      toast.error(isApiError(error) ? error.message : d.lockFailed)
     } finally {
       setSaving(false)
     }
@@ -141,7 +144,7 @@ export function CharacterDetail({
   async function toggleEpisode(scriptId: string) {
     const selected = character.episodeIds.includes(scriptId)
     if (selected && validEpisodes.length === 1) {
-      toast.info('Nhân vật cần xuất hiện trong ít nhất một tập')
+      toast.info(t.characters.detail.needEpisode)
       return
     }
     const nextEpisodeIds = selected
@@ -155,7 +158,7 @@ export function CharacterDetail({
       setRawAsset(res.rawAsset)
       syncLocalCharacter(res.character)
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không thể cập nhật tập xuất hiện.')
+      toast.error(isApiError(error) ? error.message : d.episodesFailed)
     }
   }
 
@@ -169,9 +172,9 @@ export function CharacterDetail({
       setRawAsset(res.rawAsset)
       syncLocalCharacter(res.character)
       setEditingDescription(null)
-      toast.success('Đã lưu mô tả')
+      toast.success(t.characters.detail.descriptionSaved)
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không lưu được mô tả.')
+      toast.error(isApiError(error) ? error.message : d.descriptionSaveFailed)
     } finally {
       setSaving(false)
     }
@@ -183,10 +186,10 @@ export function CharacterDetail({
       const rest = loadCharacters(projectId).filter((item) => item.id !== character.id)
       saveCharacters(projectId, rest)
       onProjectChange?.()
-      toast.success(`Đã xóa “${character.name}”`)
+      toast.success(d.deleted(character.name))
       navigate(projectPaths.characters(projectId))
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không xóa được nhân vật.')
+      toast.error(isApiError(error) ? error.message : d.deleteFailed)
     }
   }
 
@@ -196,17 +199,17 @@ export function CharacterDetail({
   return (
     <div className="flex h-[calc(100vh-152px)] min-h-[600px] overflow-hidden rounded-xl border border-[#eceef1] bg-white max-[900px]:h-auto max-[900px]:flex-col">
       {/* Xem trước (giữa) */}
-      <section aria-label="Xem trước" className="flex min-w-0 flex-1 flex-col bg-[#f8f9fa] max-[900px]:min-h-[420px]">
+      <section aria-label={t.characters.detail.preview} className="flex min-w-0 flex-1 flex-col bg-[#f8f9fa] max-[900px]:min-h-[420px]">
         <div className="flex items-center justify-between gap-3 px-5 pt-4">
           <Link
             className="inline-flex items-center gap-1 rounded-md py-1 pr-1 text-[13px] text-[#4b5563] hover:text-[#39b536] focus-visible:outline-2 focus-visible:outline-[#39b536]"
             to={projectPaths.characters(projectId)}
           >
             <ChevronLeft aria-hidden="true" className="size-4" />
-            Danh sách nhân vật
+            {t.characters.workspace.listLabel}
           </Link>
           <span className="text-xs text-[#9ca3af]">
-            {viewing ? `Đang xem v${viewing.number}` : 'Chưa có ảnh mẫu'}
+            {viewing ? d.viewing(viewing.number) : d.noSample}
           </span>
         </div>
 
@@ -218,7 +221,7 @@ export function CharacterDetail({
                   <CharacterAvatar className="size-24 animate-pulse" kind={character.kind} />
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-[#fde68a] bg-[#fffbeb] px-3 py-1 text-xs font-medium text-[#b45309]">
                     <span className="size-1.5 animate-pulse rounded-full bg-[#f59e0b]" />
-                    Đang tạo ảnh v{nextVersionNumber} bằng Cloudflare AI…
+                    {d.generatingWith(nextVersionNumber)}
                   </span>
                 </div>
               ) : viewing?.image ? (
@@ -237,14 +240,14 @@ export function CharacterDetail({
                     )}
                   >
                     <span className={cn('size-1.5 rounded-full', isViewingApproved ? 'bg-[#39b536]' : 'bg-[#9ca3af]')} />
-                    {isViewingApproved ? `Đang dùng v${viewing.number}` : `Xem trước v${viewing.number}`}
+                    {isViewingApproved ? d.usingVersion(viewing.number) : d.previewVersion(viewing.number)}
                   </span>
                 </>
               ) : (
                 <div className="flex flex-col items-center gap-4 px-5 text-center">
                   <CharacterAvatar className="size-24" kind={character.kind} />
                   <p className="m-0 text-xs leading-5 text-[#6b7280]">
-                    Chưa có ảnh mẫu. Hãy bấm tạo ảnh v1 bằng Cloudflare AI ở bảng bên phải.
+                    {d.noSampleHint}
                   </p>
                 </div>
               )}
@@ -259,7 +262,7 @@ export function CharacterDetail({
                 type="button"
               >
                 <Check aria-hidden="true" className="size-3.5" />
-                {approving ? 'Đang duyệt…' : 'Dùng ảnh này'}
+                {approving ? d.approving : d.useThisImage}
               </button>
             )}
           </div>
@@ -267,7 +270,7 @@ export function CharacterDetail({
       </section>
 
       {/* Thông tin & thiết lập (phải) */}
-      <aside aria-label={`Thiết lập ${kindLabel}`} className="flex w-[380px] shrink-0 flex-col overflow-y-auto border-l border-[#eceef1] max-[1100px]:w-[340px] max-[900px]:w-full max-[900px]:border-l-0 max-[900px]:border-t">
+      <aside aria-label={d.settings(kindLabel)} className="flex w-[380px] shrink-0 flex-col overflow-y-auto border-l border-[#eceef1] max-[1100px]:w-[340px] max-[900px]:w-full max-[900px]:border-l-0 max-[900px]:border-t">
         <div className="flex flex-col gap-6 p-5">
           {/* Tên */}
           <div className="flex items-start justify-between gap-3">
@@ -281,18 +284,18 @@ export function CharacterDetail({
               type="button"
             >
               <PencilLine aria-hidden="true" className="size-3.5" />
-              Sửa
+              {t.characters.detail.edit}
             </button>
           </div>
 
           {/* Phiên bản */}
           <section>
-            <SectionTitle>Phiên bản ảnh</SectionTitle>
+            <SectionTitle>{d.imageVersions}</SectionTitle>
             {character.versions.length === 0 ? (
-              <p className="m-0 text-[13px] text-[#6b7280]">Chưa có phiên bản ảnh nào. Tạo ảnh v1 ở bên dưới.</p>
+              <p className="m-0 text-[13px] text-[#6b7280]">{d.noVersions}</p>
             ) : (
               <>
-                <div aria-label="Phiên bản" className="grid grid-cols-2 gap-2.5" role="listbox">
+                <div aria-label={t.characters.detail.versions} className="grid grid-cols-2 gap-2.5" role="listbox">
                   {character.versions.map((version) => {
                     const isViewing = viewing?.id === version.id
                     const isApprovedVersion = version.id === approvedImageId
@@ -310,16 +313,16 @@ export function CharacterDetail({
                       >
                         <span className="block text-[13px] font-bold text-[#111827]">v{version.number}</span>
                         <span className={cn('block text-xs', isApprovedVersion ? 'font-medium text-[#2f9a2d]' : 'text-[#9ca3af]')}>
-                          {isApprovedVersion ? 'đang dùng' : 'sẵn sàng'}
-                          {version.tier === 'premium' && ' · cao cấp'}
+                          {isApprovedVersion ? t.characters.detail.statusActive : t.characters.detail.statusReady}
+                          {version.tier === 'premium' && t.characters.detail.premium}
                         </span>
                       </button>
                     )
                   })}
                 </div>
                 <p className="mb-0 mt-3 text-[13px] text-[#374151]">
-                  {viewing ? `Đang xem v${viewing.number}` : ''}
-                  {approvedVersion ? ` · đang dùng v${approvedVersion.number}` : ' · chưa duyệt ảnh'}
+                  {viewing ? d.viewing(viewing.number) : ''}
+                  {approvedVersion ? d.activeSuffix(approvedVersion.number) : d.notApprovedSuffix}
                 </p>
                 {viewing && !isViewingApproved && (
                   <button
@@ -328,7 +331,7 @@ export function CharacterDetail({
                     onClick={() => void approveViewingImage()}
                     type="button"
                   >
-                    {approving ? 'Đang duyệt…' : `Dùng ảnh này (v${viewing.number})`}
+                    {approving ? d.approving : d.useThisImageVersion(viewing.number)}
                   </button>
                 )}
               </>
@@ -337,7 +340,7 @@ export function CharacterDetail({
 
           {/* Mô tả */}
           <section>
-            <SectionTitle>Mô tả</SectionTitle>
+            <SectionTitle>{t.characters.detail.description}</SectionTitle>
             {editingDescription === null ? (
               <>
                 <p className="m-0 whitespace-pre-wrap text-[13px] leading-[22px] text-[#1f2937]">{character.description}</p>
@@ -347,13 +350,13 @@ export function CharacterDetail({
                   type="button"
                 >
                   <PencilLine aria-hidden="true" className="size-3.5" />
-                  Sửa mô tả
+                  {t.characters.detail.editDescription}
                 </button>
               </>
             ) : (
               <div className="flex flex-col gap-2">
                 <textarea
-                  aria-label="Mô tả"
+                  aria-label={t.characters.detail.description}
                   autoFocus
                   className="h-28 w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-[13px] leading-[22px] text-[#1f2937] outline-none focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15"
                   maxLength={CHARACTER_DESCRIPTION_LIMIT}
@@ -362,11 +365,11 @@ export function CharacterDetail({
                 />
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs tabular-nums text-[#9ca3af]">
-                    {editingDescription.length}/{CHARACTER_DESCRIPTION_LIMIT} ký tự
+                    {t.characters.form.chars(editingDescription.length, CHARACTER_DESCRIPTION_LIMIT)}
                   </span>
                   <div className="flex gap-2">
                     <button className="h-8 rounded-lg bg-[#f3f4f6] px-3 text-xs font-medium text-[#374151] hover:bg-[#e5e7eb]" onClick={() => setEditingDescription(null)} type="button">
-                      Hủy
+                      {t.common.cancel}
                     </button>
                     <button
                       className="h-8 rounded-lg bg-[#39b536] px-3 text-xs font-semibold text-white hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:opacity-50"
@@ -374,7 +377,7 @@ export function CharacterDetail({
                       onClick={() => void handleSaveDescription()}
                       type="button"
                     >
-                      Lưu
+                      {t.common.save}
                     </button>
                   </div>
                 </div>
@@ -384,9 +387,9 @@ export function CharacterDetail({
 
           {/* Xuất hiện trong */}
           <section>
-            <SectionTitle>Xuất hiện trong</SectionTitle>
+            <SectionTitle>{t.characters.detail.appearsIn}</SectionTitle>
             {scripts.length === 0 ? (
-              <p className="m-0 text-[13px] text-[#9ca3af]">Dự án chưa có tập kịch bản.</p>
+              <p className="m-0 text-[13px] text-[#9ca3af]">{t.characters.detail.noScripts}</p>
             ) : (
               <div className="flex flex-wrap gap-2">
                 {scripts.map((script) => {
@@ -403,7 +406,7 @@ export function CharacterDetail({
                       title={script.title}
                       type="button"
                     >
-                      Tập {script.episode}
+                      {d.episode(script.episode)}
                     </button>
                   )
                 })}
@@ -415,7 +418,7 @@ export function CharacterDetail({
           <section className={cn('flex items-start gap-3 rounded-xl border p-4', character.lockAppearance ? 'border-[#d7efd5] bg-[#f3faf2]' : 'border-[#e5e7eb] bg-[#f9fafb]')}>
             <button
               aria-checked={character.lockAppearance}
-              aria-label="Khóa ngoại hình xuyên cảnh"
+              aria-label={t.characters.detail.lockLabel}
               className={cn(
                 'relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] disabled:cursor-not-allowed disabled:opacity-50',
                 character.lockAppearance ? 'bg-[#39b536]' : 'bg-[#d1d5db]',
@@ -423,17 +426,17 @@ export function CharacterDetail({
               disabled={!approvedImageId || saving}
               onClick={() => void toggleLockAppearance()}
               role="switch"
-              title={!approvedImageId ? 'Bấm “Dùng ảnh này” để duyệt ảnh trước khi khóa' : undefined}
+              title={!approvedImageId ? d.lockNeedsApproval : undefined}
               type="button"
             >
               <span className={cn('absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left]', character.lockAppearance ? 'left-[18px]' : 'left-0.5')} />
             </button>
             <div>
-              <p className="m-0 text-[13px] font-semibold text-[#111827]">Khóa ngoại hình xuyên cảnh</p>
+              <p className="m-0 text-[13px] font-semibold text-[#111827]">{t.characters.detail.lockLabel}</p>
               <p className="mb-0 mt-0.5 text-xs leading-5 text-[#6b7280]">
                 {character.lockAppearance && approvedVersion
-                  ? `Đã khóa v${approvedVersion.number} – hình cú máy mới gửi kèm đúng bản này.`
-                  : 'Duyệt ảnh rồi bật khóa để giữ đồng nhất khuôn mặt qua các cảnh.'}
+                  ? d.lockedVersionHint(approvedVersion.number)
+                  : d.lockHint}
               </p>
             </div>
           </section>
@@ -455,9 +458,9 @@ export function CharacterDetail({
               onClick={() => void createVersion()}
               title={
                 generating
-                  ? 'Đang tạo ảnh bằng Cloudflare AI…'
+                  ? d.generatingCloudflare
                   : quota !== null && remainingForTier === 0
-                    ? 'Đã hết lượt tạo ảnh hôm nay'
+                    ? d.noImageCredits
                     : undefined
               }
               type="button"
@@ -468,14 +471,14 @@ export function CharacterDetail({
                 <RefreshCw aria-hidden="true" className={cn('size-4 text-[#39b536]', generating && 'animate-spin')} />
               )}
               {generating
-                ? `Đang tạo v${nextVersionNumber}…`
+                ? d.generatingVersion(nextVersionNumber)
                 : character.versions.length === 0
-                  ? `Tạo ảnh v1 · 1 lượt ${generationTierLabel(tier).toLocaleLowerCase('vi')}`
-                  : `Tạo ảnh v${nextVersionNumber} · 1 lượt ${generationTierLabel(tier).toLocaleLowerCase('vi')}`}
+                  ? d.createImage(1, generationTierLabel(tier))
+                  : d.createImage(nextVersionNumber, generationTierLabel(tier))}
             </button>
             {!imageAiConfigured && (
               <p className="m-0 text-[11px] text-amber-600">
-                Lưu ý: Backend chưa cấu hình <code>CLOUDFLARE_ACCOUNT_ID</code> hoặc <code>CLOUDFLARE_API_TOKEN</code> trong file <code>.env</code>.
+                {d.cloudflareMissingLead} <code>CLOUDFLARE_ACCOUNT_ID</code> {d.or} <code>CLOUDFLARE_API_TOKEN</code> {d.inFile} <code>.env</code>.
               </p>
             )}
           </section>
@@ -486,7 +489,7 @@ export function CharacterDetail({
             type="button"
           >
             <Trash2 aria-hidden="true" className="size-3.5" />
-            Xóa {kindLabel}
+            {d.delete(kindLabel)}
           </button>
         </div>
       </aside>
@@ -505,27 +508,27 @@ export function CharacterDetail({
             setRawAsset(res.rawAsset)
             syncLocalCharacter(res.character)
             setForm((state) => ({ ...state, open: false }))
-            toast.success('Đã lưu thay đổi')
+            toast.success(t.characters.detail.saved)
             return true
           } catch (error) {
-            toast.error(isApiError(error) ? error.message : 'Không lưu được thay đổi.')
+            toast.error(isApiError(error) ? error.message : d.saveFailed)
             return false
           }
         }}
         open={form.open}
         validateName={(kind, name) => {
           const taken = findByName(loadCharacters(projectId), kind, name, character.id)
-          return taken ? `Đã có “${taken.name}” trong dự án. Tên dùng để nhận diện nên không được trùng.` : null
+          return taken ? t.characters.nameTaken(taken.name) : null
         }}
       />
 
       <ConfirmDeleteDialog
-        confirmLabel={`Xóa ${kindLabel}`}
-        description={`“${character.name}” và ${character.versions.length} phiên bản ảnh sẽ bị xóa khỏi dự án. Không thể hoàn tác.`}
+        confirmLabel={d.delete(kindLabel)}
+        description={d.confirmBodyImages(character.name, character.versions.length)}
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => void handleDeleteCharacter()}
         open={confirmDelete}
-        title={`Xóa ${kindLabel}?`}
+        title={d.confirmTitle(kindLabel)}
       />
     </div>
   )

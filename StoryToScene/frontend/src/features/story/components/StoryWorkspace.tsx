@@ -20,6 +20,7 @@ import { ChapterTable } from './ChapterTable'
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog'
 import { EditChapterDialog } from './EditChapterDialog'
 import { ImportStoryDialog } from './ImportStoryDialog'
+import { getT, useT } from '@/i18n'
 
 const byChapterNumber = (a: StoryChapter, b: StoryChapter) => a.index - b.index
 
@@ -31,6 +32,7 @@ type StoryWorkspaceProps = {
 
 /** Nội dung màn hình Truyện: thanh công cụ, trạng thái trống hoặc danh sách chương, modal nhập bản gốc. */
 export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps) {
+  const t = useT()
   const [story, setStory] = useState<StoredStory>(emptyStory)
   const [loading, setLoading] = useState(true)
   const [analyzing, setAnalyzing] = useState(false)
@@ -67,7 +69,7 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
       })
       .catch((error) => {
         if (cancelled) return
-        toast.error(isApiError(error) ? error.message : 'Không tải được dữ liệu truyện.')
+        toast.error(isApiError(error) ? error.message : getT().story.workspace.loadFailed)
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -122,10 +124,10 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
       }
       syncLocal(next, false)
       setEditing(null)
-      toast.success(`Đã lưu ${saved.label}`)
+      toast.success(t.story.workspace.saved(saved.label))
       return true
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không lưu được thay đổi chương.')
+      toast.error(isApiError(error) ? error.message : t.story.workspace.chapterSaveFailed)
       return false
     }
   }
@@ -148,9 +150,9 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
       }
       syncLocal(next, true)
       setSelectedIds((current) => new Set([...current].filter((id) => !ids.has(id))))
-      toast.success(targets.length === 1 ? `Đã xóa ${targets[0].label}` : `Đã xóa ${targets.length} chương`)
+      toast.success(targets.length === 1 ? t.story.workspace.deletedOne(targets[0].label) : t.story.workspace.deletedMany(targets.length))
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không thể xóa chương.')
+      toast.error(isApiError(error) ? error.message : t.story.workspace.deleteFailed)
     }
   }
 
@@ -163,10 +165,10 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
     if (!file) return
     try {
       const content = await readStoryFile(file)
-      if (!content.trim()) throw new StoryFileError('Tệp không có nội dung văn bản.')
+      if (!content.trim()) throw new StoryFileError(t.story.file.empty)
       openDialog(content)
     } catch (error) {
-      toast.error(error instanceof StoryFileError ? error.message : 'Không đọc được tệp.')
+      toast.error(error instanceof StoryFileError ? error.message : t.story.file.readFailed)
     } finally {
       if (fileInput.current) fileInput.current.value = ''
     }
@@ -186,7 +188,7 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
       syncLocal(next, false)
       return true
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không lưu được bản gốc.')
+      toast.error(isApiError(error) ? error.message : t.story.workspace.sourceSaveFailed)
       return false
     }
   }
@@ -212,10 +214,10 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
       setSelectedIds(new Set())
       setPage(1)
       setDialogOpen(false)
-      toast.success(`Đã nhập ${result.chapters.length} chương vào dự án`)
+      toast.success(t.story.workspace.imported(result.chapters.length))
       return true
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không lưu được các chương.')
+      toast.error(isApiError(error) ? error.message : t.story.workspace.chaptersSaveFailed)
       return false
     }
   }
@@ -233,9 +235,9 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
         if (refreshed) setViewingEvents(refreshed)
       }
       const count = targets?.length ?? updatedChapters.length
-      toast.success(`Đã phân tích sự kiện cho ${count} chương`)
+      toast.success(t.story.workspace.analyzed(count))
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không thể phân tích sự kiện.')
+      toast.error(isApiError(error) ? error.message : t.story.workspace.analyzeFailed)
     } finally {
       setAnalyzing(false)
     }
@@ -257,45 +259,45 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
             type="button"
           >
             <Plus aria-hidden="true" className="size-4" />
-            Nhập bản gốc
+            {t.story.workspace.importSource}
           </button>
           <button
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#eaf7e9] px-3.5 text-[13px] font-medium text-[#39b536] hover:bg-[#dcf2da] disabled:cursor-not-allowed disabled:opacity-60"
             disabled={selectedChapters.length === 0}
             onClick={() => setPendingDelete(selectedChapters)}
-            title={selectedChapters.length === 0 ? 'Tích chọn chương để xóa hàng loạt' : undefined}
+            title={selectedChapters.length === 0 ? t.story.workspace.bulkDeleteHint : undefined}
             type="button"
           >
             <Trash2 aria-hidden="true" className="size-4" />
-            Xóa hàng loạt
+            {t.story.workspace.bulkDelete}
             {selectedChapters.length > 0 && <span className="rounded-full bg-white px-1.5 text-[11px] font-semibold">{selectedChapters.length}</span>}
           </button>
           <button
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#f3f4f6] px-3.5 text-[13px] font-medium text-[#374151] hover:bg-[#e5e7eb] disabled:cursor-not-allowed disabled:opacity-60"
             disabled={!hasChapters || analyzing}
             onClick={() => void analyzeChapters(selectedChapters.length > 0 ? selectedChapters : undefined)}
-            title={!hasChapters ? 'Nhập chương trước khi phân tích sự kiện' : selectedChapters.length > 0 ? `Phân tích ${selectedChapters.length} chương đã chọn` : 'Phân tích sự kiện toàn bộ chương'}
+            title={!hasChapters ? t.story.workspace.analyzeNeedsChapters : selectedChapters.length > 0 ? t.story.workspace.analyzeSelected(selectedChapters.length) : t.story.workspace.analyzeAll}
             type="button"
           >
             <AlignJustify aria-hidden="true" className="size-4" />
             {analyzing
-              ? 'Đang phân tích…'
+              ? t.story.workspace.analyzing
               : selectedChapters.length > 0
-                ? `Phân tích sự kiện (${selectedChapters.length})`
-                : 'Phân tích sự kiện'}
+                ? t.story.workspace.analyzeCount(selectedChapters.length)
+                : t.story.workspace.analyzeEvents}
           </button>
         </div>
 
         <form className="flex items-center gap-2 max-[560px]:w-full" onSubmit={submitSearch} role="search">
           <input
-            aria-label="Tìm theo tên chương"
+            aria-label={t.story.workspace.searchLabel}
             className="h-9 w-[230px] rounded-lg border border-[#e5e7eb] bg-white px-3 text-[13px] text-[#1f2937] outline-none placeholder:text-[#9ca3af] focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15 disabled:bg-[#f9fafb] max-[560px]:min-w-0 max-[560px]:flex-1"
             disabled={!hasChapters}
             onChange={(event) => {
               setQueryInput(event.target.value)
               if (!event.target.value) setQuery('')
             }}
-            placeholder="Tìm theo tên chương..."
+            placeholder={t.story.workspace.searchPlaceholder}
             type="search"
             value={queryInput}
           />
@@ -305,19 +307,19 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
             type="submit"
           >
             <Search aria-hidden="true" className="size-4" />
-            <span className="max-[420px]:sr-only">Tìm kiếm</span>
+            <span className="max-[420px]:sr-only">{t.story.workspace.search}</span>
           </button>
         </form>
       </div>
 
       {loading ? (
         <div className="mt-5 rounded-xl border border-[#e5e7eb] bg-white px-5 py-12 text-center text-sm text-[#6b7280]" role="status">
-          Đang tải dữ liệu truyện…
+          {t.story.workspace.loading}
         </div>
       ) : hasChapters ? (
         visibleChapters.length === 0 ? (
           <p className="mt-5 rounded-xl border border-[#e5e7eb] bg-white px-5 py-10 text-center text-sm text-[#6b7280]">
-            Không có chương nào khớp với “{query}”.
+            {t.story.workspace.noMatch(query)}
           </p>
         ) : (
           <ChapterTable
@@ -345,10 +347,10 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
               <BookOpen aria-hidden="true" className="size-6" strokeWidth={1.75} />
             </span>
             <h2 id="story-empty-title" className="mb-0 mt-4 text-base font-bold leading-6 text-[#111827]">
-              Dự án chưa có truyện
+              {t.story.workspace.emptyTitle}
             </h2>
             <p className="mb-0 mt-1.5 text-[13px] leading-[22px] text-[#4b5563]">
-              Dán truyện hoặc tải file lên. StoryToScene tự tách chương theo các dòng “Chương N” hoặc “Hồi N”.
+              {t.story.workspace.emptyBody}
             </p>
             <div className="mt-5 flex gap-2.5">
               <button
@@ -356,17 +358,17 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
                 onClick={() => openDialog()}
                 type="button"
               >
-                Dán truyện
+                {t.story.workspace.paste}
               </button>
               <button
                 className="min-h-10 rounded-lg border border-[#d1d5db] bg-white px-6 text-[13px] font-medium text-[#111827] hover:bg-gray-50"
                 onClick={() => fileInput.current?.click()}
                 type="button"
               >
-                Tải file
+                {t.story.workspace.upload}
               </button>
             </div>
-            <p className="mb-0 mt-3 text-[11px] leading-4 text-[#9ca3af]">File .txt hoặc .docx, nên dưới 10 MB</p>
+            <p className="mb-0 mt-3 text-[11px] leading-4 text-[#9ca3af]">{t.story.workspace.fileHint}</p>
           </div>
         </section>
       )}
@@ -396,16 +398,16 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
       />
 
       <ConfirmDeleteDialog
-        confirmLabel={pendingDelete && pendingDelete.length > 1 ? `Xóa ${pendingDelete.length} chương` : 'Xóa chương'}
+        confirmLabel={pendingDelete && pendingDelete.length > 1 ? t.story.workspace.deleteMany(pendingDelete.length) : t.story.workspace.deleteOne}
         description={
           pendingDelete?.length === 1
-            ? `${pendingDelete[0].label}${pendingDelete[0].title ? `: ${pendingDelete[0].title}` : ''} sẽ bị xóa khỏi dự án. Không thể hoàn tác.`
-            : `${pendingDelete?.length ?? 0} chương đã chọn sẽ bị xóa khỏi dự án. Không thể hoàn tác.`
+            ? t.story.workspace.deleteOneBody(`${pendingDelete[0].label}${pendingDelete[0].title ? `: ${pendingDelete[0].title}` : ''}`)
+            : t.story.workspace.deleteManyBody(pendingDelete?.length ?? 0)
         }
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => pendingDelete && void deleteChapters(pendingDelete)}
         open={pendingDelete !== null}
-        title={pendingDelete && pendingDelete.length > 1 ? 'Xóa các chương đã chọn?' : 'Xóa chương?'}
+        title={pendingDelete && pendingDelete.length > 1 ? t.story.workspace.deleteManyTitle : t.story.workspace.deleteOneTitle}
       />
 
       <ImportStoryDialog

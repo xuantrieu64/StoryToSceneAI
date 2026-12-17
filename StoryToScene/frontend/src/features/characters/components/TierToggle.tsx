@@ -2,6 +2,7 @@ import { cn } from '@/lib/utils'
 import type { ImageQuotaSummary } from '@/services/characterService'
 import { remainingByTier } from '../lib/generation-usage'
 import type { GenerationTierId } from '../types/generation-tier'
+import { useT } from '@/i18n'
 
 type TierToggleProps = {
   tier: GenerationTierId
@@ -13,6 +14,7 @@ type TierToggleProps = {
 
 /** Chọn chất lượng tạo ảnh Thường / Cao cấp, kèm số lượt còn lại hôm nay từ gói hiện tại. */
 export function TierToggle({ tier, onChange, quota, full = false }: TierToggleProps) {
+  const t = useT()
   const fallback = remainingByTier()
   const stdRemaining = quota ? quota.standard.remaining : fallback.standard
   const stdLimit = quota ? quota.standard.limit : 20
@@ -20,7 +22,7 @@ export function TierToggle({ tier, onChange, quota, full = false }: TierTogglePr
   const premLimit = quota ? quota.premium.limit : 10
 
   return (
-    <div aria-label="Chất lượng tạo ảnh" className={cn('inline-flex rounded-lg bg-[#f3f4f6] p-1 max-[560px]:w-full', full && 'w-full')} role="radiogroup">
+    <div aria-label={t.characters.tier.label} className={cn('inline-flex rounded-lg bg-[#f3f4f6] p-1 max-[560px]:w-full', full && 'w-full')} role="radiogroup">
       <button
         aria-checked={tier === 'standard'}
         className={cn(
@@ -30,13 +32,13 @@ export function TierToggle({ tier, onChange, quota, full = false }: TierTogglePr
         )}
         onClick={() => onChange('standard')}
         role="radio"
-        title={`Thường: còn ${stdRemaining}/${stdLimit} lượt tạo ảnh hôm nay`}
+        title={t.characters.tier.remainingTitle(t.characters.tiers.standard, stdRemaining, stdLimit)}
         type="button"
       >
-        <span className={cn('font-semibold', tier === 'standard' ? 'text-[#111827]' : 'text-[#4b5563]')}>Thường</span>
+        <span className={cn('font-semibold', tier === 'standard' ? 'text-[#111827]' : 'text-[#4b5563]')}>{t.characters.tiers.standard}</span>
         <span className={cn(stdRemaining === 0 ? 'text-[#dc2626]' : tier === 'standard' ? 'text-[#39b536]' : 'text-[#9ca3af]')}>
-          còn {stdRemaining}/{stdLimit}
-          <span className={cn('max-[560px]:hidden', full && 'hidden')}> hôm nay</span>
+          {t.characters.tier.remaining(stdRemaining, stdLimit)}
+          <span className={cn('max-[560px]:hidden', full && 'hidden')}>{t.characters.tier.today}</span>
         </span>
       </button>
       <button
@@ -48,13 +50,13 @@ export function TierToggle({ tier, onChange, quota, full = false }: TierTogglePr
         )}
         onClick={() => onChange('premium')}
         role="radio"
-        title={`Cao cấp: còn ${premRemaining}/${premLimit} lượt tạo ảnh hôm nay`}
+        title={t.characters.tier.remainingTitle(t.characters.tiers.premium, premRemaining, premLimit)}
         type="button"
       >
-        <span className={cn('font-semibold', tier === 'premium' ? 'text-[#111827]' : 'text-[#4b5563]')}>Cao cấp</span>
+        <span className={cn('font-semibold', tier === 'premium' ? 'text-[#111827]' : 'text-[#4b5563]')}>{t.characters.tiers.premium}</span>
         <span className={cn(premRemaining === 0 ? 'text-[#dc2626]' : tier === 'premium' ? 'text-[#39b536]' : 'text-[#9ca3af]')}>
-          còn {premRemaining}/{premLimit}
-          <span className={cn('max-[560px]:hidden', full && 'hidden')}> hôm nay</span>
+          {t.characters.tier.remaining(premRemaining, premLimit)}
+          <span className={cn('max-[560px]:hidden', full && 'hidden')}>{t.characters.tier.today}</span>
         </span>
       </button>
     </div>

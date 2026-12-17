@@ -1,9 +1,5 @@
+import { formatDate } from '@/i18n'
 import type { Project } from '../types/project'
-
-export const projectTypeLabel: Record<Project['type'], string> = {
-  novel: 'Tiểu thuyết',
-  script: 'Kịch bản',
-}
 
 /** Ảnh đại diện: ảnh phong cách đã chọn → ảnh thể loại → null (khung mặc định). */
 export function projectCover(project: Project) {
@@ -14,7 +10,8 @@ export function projectCover(project: Project) {
   )
 }
 
-export const formatProjectDate = (iso: string) => new Date(iso).toLocaleDateString('vi-VN')
+/** Ngày tạo dự án, định dạng theo ngôn ngữ giao diện hiện tại. */
+export const formatProjectDate = (iso: string) => formatDate(iso)
 
 /** Đường dẫn các màn hình của một dự án (giữ ID dự án trên URL để tải lại vẫn đúng dự án). */
 export const projectPaths = {

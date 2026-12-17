@@ -1,4 +1,5 @@
 
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { homeButton } from './button-styles'
 import { ActionLink } from './ActionLink'
@@ -14,12 +15,13 @@ export function PlanCTA({
     href,
     className,
 }: PlanCTAProps) {
+    const pricing = useT().home.pricing
     const isFree = planCode === 'free'
 
     return (
         <ActionLink
             href={href}
-            unavailableLabel="Thanh toán trực tuyến sắp ra mắt"
+            unavailableLabel={pricing.checkoutUnavailable}
             className={cn(
                 'mt-8',
                 homeButton({
@@ -30,7 +32,7 @@ export function PlanCTA({
                 className,
             )}
         >
-            {isFree ? 'Bắt đầu miễn phí' : 'Mua ngay'}
+            {isFree ? pricing.plans.free.cta : pricing.buyNow}
         </ActionLink>
     )
 }

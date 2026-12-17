@@ -1,3 +1,4 @@
+import { getT } from '@/i18n'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import type { ImageQuotaSummary } from '@/services/characterService'
 import type { CreditWallet } from '@/types/auth'
@@ -250,7 +251,7 @@ export function mapApiStoryboardToFrontend(
       sceneGroups.set(sceneId, {
         id: sceneId,
         number: apiShot.scene?.scene_order ?? sceneGroups.size + 1,
-        heading: apiShot.scene?.title ?? `Cảnh ${sceneGroups.size + 1}`,
+        heading: apiShot.scene?.title ?? getT().storyboard.sceneFallback(sceneGroups.size + 1),
         shots: [],
       })
     }

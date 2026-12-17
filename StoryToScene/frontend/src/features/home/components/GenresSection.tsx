@@ -10,6 +10,7 @@ import genreTrinhTham from '@/assets/home/genres/trinh-tham.jpg'
 import genreTienHiep from '@/assets/home/genres/tien-hiep.jpg'
 import { Container } from './shared/Container'
 import { SectionHeading } from './shared/SectionHeading'
+import { useT } from '@/i18n'
 
 function GenreCard({ code, tag, title, description, lens, image }: { code: string; tag: string; title: string; description: string; lens: string; image: string }) {
   return (
@@ -41,25 +42,26 @@ function GenreCard({ code, tag, title, description, lens, image }: { code: strin
 }
 
 export function GenresSection() {
+  const t = useT()
   return (
     <section id={sectionIds.genres} aria-labelledby="genres-title" className="bg-white py-16 lg:py-24">
       <Container>
         <SectionHeading
           id="genres-title"
           layout="split"
-          eyebrow="Studio presets • 08 thể loại cốt lõi"
-          title="Không gian cho mọi cốt truyện điện ảnh"
-          description="Chọn phong cách thị giác và định hướng kể chuyện đặc thù. Studio tự động tinh chỉnh góc máy, ánh sáng và thoại phù hợp từng thể loại."
+          eyebrow={t.home.genres.eyebrow}
+          title={t.home.genres.title}
+          description={t.home.genres.description}
         />
         <ul className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:mt-12 lg:grid-cols-4 lg:gap-6">
-          <li><GenreCard code="#01" tag="Thôn quê hóm hỉnh" title="Hài hước đời sống" description="Tiết tấu nhanh, thoại hóm hỉnh, bắt trọn từng khoảnh khắc bình dị rộn rã tiếng cười." lens="18 phong cách lens" image={genreHaiHuoc} /></li>
-          <li><GenreCard code="#02" tag="Học đường nhật ký" title="Thanh xuân hoài niệm" description="Trong trẻo, góc quay đón nắng dịu mát, lột tả trọn vẹn xúc cảm rung động đầu đời." lens="Tone pastel dịu" image={genreThanhXuan} /></li>
-          <li><GenreCard code="#03" tag="Tình cảm gia đình" title="Gia đình ấm áp" description="Tình cảm dung dị qua mâm cơm gia đình, nhịp cắt tĩnh lặng giàu chiều sâu rung cảm." lens="Ánh sáng vàng ấm" image={genreGiaDinh} /></li>
-          <li><GenreCard code="#04" tag="Sử thi cung đình" title="Sử thi hào hùng" description="Trang phục hoàng triều lộng lẫy, bối cảnh đại diện uy nghiêm với củ máy đại cảnh." lens="Toàn cảnh Anamorphic" image={genreSuThi} /></li>
-          <li><GenreCard code="#05" tag="Dân gian rùng rợn" title="Kinh dị tâm linh" description="Huyền bí dân gian, bóng tối u ám bủa vây, nhịp thở ngắt quãng và âm vang rợn người." lens="Low-Key Chiaroscuro" image={genreKinhDi} /></li>
-          <li><GenreCard code="#06" tag="Kiếm vũ đêm mưa" title="Hành động nhiệt huyết" description="Chuyển động dồn dập, tia lửa và chạm tóe sáng, củ máy lia góc nghiêng nghẹt thở." lens="Shaky-Cam Dynamic" image={genreHanhDong} /></li>
-          <li><GenreCard code="#07" tag="Neo-noir mystery" title="Trinh thám ly kỳ" description="Manh mối mập mờ, ánh đèn ven rèm chớp tắt, những cú twist bẻ lái không thể đoán trước." lens="Noir Shadow & Slits" image={genreTrinhTham} /></li>
-          <li><GenreCard code="#08" tag="Huyền huyễn vũ trụ" title="Tiên hiệp kỳ ảo" description="Pháp bảo huyền diệu, tiên cảnh bồng lai rực rỡ và những đại chiến rung chuyển đất trời." lens="VFX Celestial Light" image={genreTienHiep} /></li>
+          <li><GenreCard code="#01" tag={t.home.genres.items[0].tag} title={t.home.genres.items[0].title} description={t.home.genres.items[0].description} lens={t.home.genres.items[0].lens} image={genreHaiHuoc} /></li>
+          <li><GenreCard code="#02" tag={t.home.genres.items[1].tag} title={t.home.genres.items[1].title} description={t.home.genres.items[1].description} lens={t.home.genres.items[1].lens} image={genreThanhXuan} /></li>
+          <li><GenreCard code="#03" tag={t.home.genres.items[2].tag} title={t.home.genres.items[2].title} description={t.home.genres.items[2].description} lens={t.home.genres.items[2].lens} image={genreGiaDinh} /></li>
+          <li><GenreCard code="#04" tag={t.home.genres.items[3].tag} title={t.home.genres.items[3].title} description={t.home.genres.items[3].description} lens={t.home.genres.items[3].lens} image={genreSuThi} /></li>
+          <li><GenreCard code="#05" tag={t.home.genres.items[4].tag} title={t.home.genres.items[4].title} description={t.home.genres.items[4].description} lens="Low-Key Chiaroscuro" image={genreKinhDi} /></li>
+          <li><GenreCard code="#06" tag={t.home.genres.items[5].tag} title={t.home.genres.items[5].title} description={t.home.genres.items[5].description} lens="Shaky-Cam Dynamic" image={genreHanhDong} /></li>
+          <li><GenreCard code="#07" tag="Neo-noir mystery" title={t.home.genres.items[6].title} description={t.home.genres.items[6].description} lens="Noir Shadow & Slits" image={genreTrinhTham} /></li>
+          <li><GenreCard code="#08" tag={t.home.genres.items[7].tag} title={t.home.genres.items[7].title} description={t.home.genres.items[7].description} lens="VFX Celestial Light" image={genreTienHiep} /></li>
         </ul>
       </Container>
     </section>

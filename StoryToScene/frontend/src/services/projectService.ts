@@ -1,3 +1,4 @@
+import { getT } from "@/i18n";
 import { api } from "@/lib/api";
 import { getToken } from "@/lib/auth-token";
 import type {
@@ -20,7 +21,7 @@ import type {
 
 function requireAccessToken(): void {
     if (!getToken()) {
-        throw new Error("Vui lòng đăng nhập để quản lý dự án.");
+        throw new Error(getT().dashboard.page.loginRequired);
     }
 }
 
@@ -31,7 +32,7 @@ export const projectService = {
         const styles = data.visual_styles ?? data.visual_style;
 
         if (!styles) {
-            throw new Error('Máy chủ không trả về danh sách phong cách hình ảnh.');
+            throw new Error(getT().dashboard.page.visualStylesMissing);
         }
 
         return styles;
@@ -42,7 +43,7 @@ export const projectService = {
         const { data } = await api.get<StorytellingStyleResponse>('/storytelling-styles');
 
         if (!Array.isArray(data.storytelling_styles)) {
-            throw new Error('Máy chủ không trả về danh sách phong cách kể chuyện.');
+            throw new Error(getT().dashboard.page.storytellingStylesMissing);
         }
 
         return data.storytelling_styles;

@@ -85,6 +85,8 @@ export const script = {
     deleteManyBody: (count: number) => `${count} kịch bản đã chọn sẽ bị xóa khỏi dự án. Không thể hoàn tác.`,
     deleteManyTitle: 'Xóa các kịch bản đã chọn?',
     deleteOneTitle: 'Xóa kịch bản?',
+    createFailed: 'Không thể tạo tập kịch bản.',
+    bulkAddFailed: 'Không thể thêm hàng loạt kịch bản.',
   },
   exportFile: {
     noContent: '  (Chưa có nội dung)',

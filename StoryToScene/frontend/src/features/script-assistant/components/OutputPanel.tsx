@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronUp, FileText, PackageOpen, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { Project } from '@/features/Dashboard/types/project'
+import { useT } from '@/i18n'
 import type {
   AdaptationStrategy,
   AssistantEpisodeScript,
@@ -33,6 +34,8 @@ export function OutputPanel({
   onSaveEpisodeScript,
   onDeleteEpisode,
 }: OutputPanelProps) {
+  const t = useT()
+  const o = t.scriptAssistant.output
   const [activeTab, setActiveTab] = useState<OutputTab>('outline')
   const [editingOutline, setEditingOutline] = useState(false)
   const [editingStrategy, setEditingStrategy] = useState(false)
@@ -107,17 +110,17 @@ export function OutputPanel({
     (activeTab === 'scripts' && hasScripts && !editingEpisode)
 
   return (
-    <section aria-label="Kết quả" className="flex min-h-0 flex-1 flex-col">
+    <section aria-label={t.scriptAssistant.output.label} className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-end justify-between gap-4 border-b border-[#eceef1]">
-        <div aria-label="Nội dung kết quả" className="-mb-px flex gap-10 overflow-x-auto max-[1100px]:gap-6" role="tablist">
+        <div aria-label={t.scriptAssistant.output.tabsLabel} className="-mb-px flex gap-10 overflow-x-auto max-[1100px]:gap-6" role="tablist">
           <TabButton active={activeTab === 'outline'} onClick={() => setActiveTab('outline')}>
-            Khung truyện
+            {t.scriptAssistant.output.tabs.outline}
           </TabButton>
           <TabButton active={activeTab === 'strategy'} onClick={() => setActiveTab('strategy')}>
-            Chiến lược chuyển thể
+            {t.scriptAssistant.output.tabs.strategy}
           </TabButton>
           <TabButton active={activeTab === 'scripts'} onClick={() => setActiveTab('scripts')}>
-            Kịch bản
+            {t.scriptAssistant.output.tabs.script}
           </TabButton>
         </div>
 
@@ -132,7 +135,7 @@ export function OutputPanel({
           type="button"
         >
           <FileText aria-hidden="true" className="size-4" />
-          Chỉnh sửa
+          {t.scriptAssistant.output.edit}
         </button>
       </div>
 
@@ -141,7 +144,7 @@ export function OutputPanel({
           editingOutline ? (
             <div className="space-y-4">
               <label className="block">
-                <span className="text-xs font-bold text-[#374151]">Câu chuyện trong một câu</span>
+                <span className="text-xs font-bold text-[#374151]">{o.logline}</span>
                 <textarea
                   className="mt-1.5 w-full rounded-lg border border-[#d1d5db] px-3 py-2 text-sm text-[#111827] outline-none focus:border-[#39b536]"
                   onChange={(e) => setDraftLogline(e.target.value)}
@@ -159,7 +162,7 @@ export function OutputPanel({
                         next[idx] = { ...ep, title: e.target.value }
                         setDraftEpisodes(next)
                       }}
-                      placeholder={`Tên tập ${ep.episode_number}`}
+                      placeholder={o.episodeTitlePlaceholder(ep.episode_number)}
                       value={ep.title}
                     />
                     <input
@@ -169,7 +172,7 @@ export function OutputPanel({
                         next[idx] = { ...ep, plot_twist: e.target.value }
                         setDraftEpisodes(next)
                       }}
-                      placeholder="Cú lật lớn"
+                      placeholder={o.twist}
                       value={ep.plot_twist ?? ''}
                     />
                     <input
@@ -179,7 +182,7 @@ export function OutputPanel({
                         next[idx] = { ...ep, cliffhanger: e.target.value }
                         setDraftEpisodes(next)
                       }}
-                      placeholder="Móc cuối tập"
+                      placeholder={o.cliffhanger}
                       value={ep.cliffhanger ?? ''}
                     />
                   </div>
@@ -199,7 +202,7 @@ export function OutputPanel({
                   }
                   type="button"
                 >
-                  <Plus className="size-3.5" /> Thêm tập
+                  <Plus className="size-3.5" /> {o.addEpisode}
                 </button>
               </div>
               <div className="flex justify-end gap-2">
@@ -208,7 +211,7 @@ export function OutputPanel({
                   onClick={() => setEditingOutline(false)}
                   type="button"
                 >
-                  Hủy
+                  {t.common.cancel}
                 </button>
                 <button
                   className="h-9 rounded-lg bg-[#39b536] px-5 text-sm font-semibold text-white hover:bg-[#32a92f] disabled:opacity-50"
@@ -222,7 +225,7 @@ export function OutputPanel({
                   }}
                   type="button"
                 >
-                  {saving ? 'Đang lưu…' : 'Lưu khung truyện'}
+                  {saving ? t.common.saving : o.saveOutline}
                 </button>
               </div>
             </div>
@@ -232,7 +235,7 @@ export function OutputPanel({
             <div className="space-y-4">
               {outline.logline && (
                 <p className="m-0 text-[15px] leading-6 text-[#111827]">
-                  <strong className="font-bold">Câu chuyện trong một câu:</strong> {outline.logline}
+                  <strong className="font-bold">{o.logline}:</strong> {outline.logline}
                 </p>
               )}
 
@@ -241,9 +244,9 @@ export function OutputPanel({
                   <table className="w-full border-collapse text-left text-sm leading-5">
                     <thead>
                       <tr className="border-b border-[#e5e7eb] bg-[#f9fafb] text-[#111827]">
-                        <th className="w-[28%] border-r border-[#e5e7eb] px-4 py-3 font-bold">Tập</th>
-                        <th className="w-[36%] border-r border-[#e5e7eb] px-4 py-3 font-bold">Cú lật lớn</th>
-                        <th className="px-4 py-3 font-bold">Móc cuối tập</th>
+                        <th className="w-[28%] border-r border-[#e5e7eb] px-4 py-3 font-bold">{o.episodeColumn}</th>
+                        <th className="w-[36%] border-r border-[#e5e7eb] px-4 py-3 font-bold">{o.twist}</th>
+                        <th className="px-4 py-3 font-bold">{o.cliffhanger}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -253,7 +256,7 @@ export function OutputPanel({
                           key={ep.id ?? ep.episode_number}
                         >
                           <td className="border-r border-[#e5e7eb] px-4 py-3 align-top font-medium text-[#111827]">
-                            Tập {ep.episode_number}: {ep.title}
+                            {o.episodeHeading(ep.episode_number, ep.title)}
                           </td>
                           <td className="border-r border-[#e5e7eb] px-4 py-3 align-top text-[#374151]">
                             {ep.plot_twist || '—'}
@@ -276,7 +279,7 @@ export function OutputPanel({
             <div className="space-y-3">
               <div className="grid grid-cols-3 gap-3 max-[640px]:grid-cols-1">
                 <label className="text-xs font-bold text-[#374151]">
-                  Số tập dự kiến
+                  {o.targetEpisodes}
                   <input
                     className="mt-1 w-full rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-normal"
                     min={1}
@@ -286,7 +289,7 @@ export function OutputPanel({
                   />
                 </label>
                 <label className="text-xs font-bold text-[#374151]">
-                  Thời lượng tối thiểu (giây)
+                  {o.minSeconds}
                   <input
                     className="mt-1 w-full rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-normal"
                     min={10}
@@ -296,7 +299,7 @@ export function OutputPanel({
                   />
                 </label>
                 <label className="text-xs font-bold text-[#374151]">
-                  Thời lượng tối đa (giây)
+                  {o.maxSeconds}
                   <input
                     className="mt-1 w-full rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-normal"
                     min={10}
@@ -307,7 +310,7 @@ export function OutputPanel({
                 </label>
               </div>
               <label className="block text-xs font-bold text-[#374151]">
-                Nhịp
+                {o.pacing}
                 <textarea
                   className="mt-1 w-full rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-normal"
                   onChange={(e) => setDraftStrategy({ ...draftStrategy, pacing: e.target.value })}
@@ -316,7 +319,7 @@ export function OutputPanel({
                 />
               </label>
               <label className="block text-xs font-bold text-[#374151]">
-                Giọng kể
+                {o.narrativeVoice}
                 <textarea
                   className="mt-1 w-full rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-normal"
                   onChange={(e) => setDraftStrategy({ ...draftStrategy, narrative_voice: e.target.value })}
@@ -325,7 +328,7 @@ export function OutputPanel({
                 />
               </label>
               <label className="block text-xs font-bold text-[#374151]">
-                Giữ lại
+                {o.retained}
                 <textarea
                   className="mt-1 w-full rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-normal"
                   onChange={(e) => setDraftStrategy({ ...draftStrategy, retained_elements: e.target.value })}
@@ -339,7 +342,7 @@ export function OutputPanel({
                   onClick={() => setEditingStrategy(false)}
                   type="button"
                 >
-                  Hủy
+                  {t.common.cancel}
                 </button>
                 <button
                   className="h-9 rounded-lg bg-[#39b536] px-5 text-sm font-semibold text-white hover:bg-[#32a92f] disabled:opacity-50"
@@ -350,7 +353,7 @@ export function OutputPanel({
                   }}
                   type="button"
                 >
-                  {saving ? 'Đang lưu…' : 'Lưu chiến lược'}
+                  {saving ? t.common.saving : o.saveStrategy}
                 </button>
               </div>
             </div>
@@ -359,24 +362,27 @@ export function OutputPanel({
           ) : (
             <ul className="m-0 list-disc space-y-3 pl-5 text-[15px] leading-6 text-[#1f2937]">
               <li>
-                <strong className="font-bold text-[#111827]">Khung hình:</strong>{' '}
-                {project.aspectRatio === '9:16' ? 'phim dọc 9:16' : 'phim ngang 16:9'}, mỗi tập{' '}
-                {strategy.episode_min_seconds ?? 60}–{strategy.episode_max_seconds ?? 75} giây,{' '}
-                {strategy.target_episode_count ?? outline.episodes.length} tập.
+                <strong className="font-bold text-[#111827]">{o.frameLabel}</strong>{' '}
+                {o.frameSummary(
+                  project.aspectRatio === '9:16',
+                  strategy.episode_min_seconds ?? 60,
+                  strategy.episode_max_seconds ?? 75,
+                  strategy.target_episode_count ?? outline.episodes.length,
+                )}
               </li>
               {strategy.pacing && (
                 <li>
-                  <strong className="font-bold text-[#111827]">Nhịp:</strong> {strategy.pacing}
+                  <strong className="font-bold text-[#111827]">{o.pacing}:</strong> {strategy.pacing}
                 </li>
               )}
               {strategy.narrative_voice && (
                 <li>
-                  <strong className="font-bold text-[#111827]">Giọng kể:</strong> {strategy.narrative_voice}
+                  <strong className="font-bold text-[#111827]">{o.narrativeVoice}:</strong> {strategy.narrative_voice}
                 </li>
               )}
               {strategy.retained_elements && (
                 <li>
-                  <strong className="font-bold text-[#111827]">Giữ lại:</strong> {strategy.retained_elements}
+                  <strong className="font-bold text-[#111827]">{o.retained}:</strong> {strategy.retained_elements}
                 </li>
               )}
             </ul>
@@ -389,7 +395,7 @@ export function OutputPanel({
           ) : editingEpisode ? (
             <div className="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-4">
               <label className="block text-xs font-bold text-[#374151]">
-                Tên tập
+                {o.episodeName}
                 <input
                   className="mt-1 w-full rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-normal"
                   onChange={(e) => setEditingEpisode({ ...editingEpisode, title: e.target.value })}
@@ -397,7 +403,7 @@ export function OutputPanel({
                 />
               </label>
               <label className="block text-xs font-bold text-[#374151]">
-                Nội dung kịch bản (Cảnh X. ..., △ hành động, Nhân vật: thoại)
+                {o.scriptContent}
                 <textarea
                   className="mt-1 h-[340px] w-full rounded-lg border border-[#d1d5db] px-3 py-2 font-mono text-[13px] leading-6 font-normal"
                   onChange={(e) => setEditingEpisode({ ...editingEpisode, content: e.target.value })}
@@ -410,7 +416,7 @@ export function OutputPanel({
                   onClick={() => setEditingEpisode(null)}
                   type="button"
                 >
-                  Hủy
+                  {t.common.cancel}
                 </button>
                 <button
                   className="h-9 rounded-lg bg-[#39b536] px-5 text-sm font-semibold text-white hover:bg-[#32a92f] disabled:opacity-50"
@@ -424,7 +430,7 @@ export function OutputPanel({
                   }}
                   type="button"
                 >
-                  {saving ? 'Đang lưu…' : 'Lưu kịch bản'}
+                  {saving ? t.common.saving : o.saveScript}
                 </button>
               </div>
             </div>
@@ -436,11 +442,11 @@ export function OutputPanel({
                   <article className="overflow-hidden rounded-xl border border-[#e5e7eb] bg-white shadow-xs" key={ep.id}>
                     <header className="flex items-center justify-between gap-2 border-b border-[#f1f5f9] bg-[#f8fafc] px-4 py-2.5">
                       <h3 className="m-0 min-w-0 truncate text-sm font-bold text-[#111827]">
-                        #{ep.episode} Tập {ep.episode}: {ep.title}
+                        #{ep.episode} {o.episodeHeading(ep.episode, ep.title)}
                       </h3>
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
-                          aria-label={collapsed ? 'Mở rộng' : 'Thu gọn'}
+                          aria-label={collapsed ? o.expand : o.collapse}
                           className="grid size-7 place-items-center rounded-md border border-[#e5e7eb] bg-white text-[#4b5563] hover:bg-[#f3f4f6]"
                           onClick={() => toggleCollapse(ep.id)}
                           type="button"
@@ -448,7 +454,7 @@ export function OutputPanel({
                           {collapsed ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
                         </button>
                         <button
-                          aria-label={`Chỉnh sửa Tập ${ep.episode}`}
+                          aria-label={o.editEpisode(ep.episode)}
                           className="grid size-7 place-items-center rounded-md bg-[#ea580c] text-white hover:bg-[#dc4e07]"
                           onClick={() => setEditingEpisode({ id: ep.id, title: ep.title, content: ep.content })}
                           type="button"
@@ -456,7 +462,7 @@ export function OutputPanel({
                           <Pencil className="size-3.5" />
                         </button>
                         <button
-                          aria-label={`Xóa Tập ${ep.episode}`}
+                          aria-label={o.deleteEpisode(ep.episode)}
                           className="grid size-7 place-items-center rounded-md border border-[#fca5a5] bg-white text-[#dc2626] hover:bg-red-50"
                           onClick={() => void onDeleteEpisode(ep.id)}
                           type="button"
@@ -472,7 +478,7 @@ export function OutputPanel({
                           ep.scenes.map((scene) => (
                             <div className="space-y-1.5" key={scene.id}>
                               <p className="m-0 font-semibold text-[#111827]">
-                                Cảnh {scene.scene_order}. {scene.title}
+                                {o.sceneHeading(scene.scene_order, scene.title)}
                               </p>
                               {scene.lines.map((line) => (
                                 <p className="m-0" key={line.id}>
@@ -484,7 +490,7 @@ export function OutputPanel({
                                     </>
                                   ) : line.line_type === 'narration' ? (
                                     <>
-                                      <strong className="font-semibold text-[#198c22]">Lời dẫn:</strong> {line.content}
+                                      <strong className="font-semibold text-[#198c22]">{o.narration}</strong> {line.content}
                                     </>
                                   ) : (
                                     <>△ {line.content}</>
@@ -526,11 +532,12 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
 }
 
 function EmptyOutput() {
+  const t = useT()
   return (
     <div className="grid min-h-[260px] place-items-center py-10">
       <div className="flex flex-col items-center text-center">
         <PackageOpen aria-hidden="true" className="size-11 text-[#9ca3af]" strokeWidth={1.3} />
-        <p className="m-0 mt-3 text-[13px] leading-5 text-[#9ca3af]">Nội dung được tạo sẽ hiển thị tại đây.</p>
+        <p className="m-0 mt-3 text-[13px] leading-5 text-[#9ca3af]">{t.scriptAssistant.output.emptyHint}</p>
       </div>
     </div>
   )

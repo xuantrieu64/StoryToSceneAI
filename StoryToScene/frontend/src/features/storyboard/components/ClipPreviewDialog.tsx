@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw, X } from 'lucide-rea
 import { cameraTransform, lensFor } from '../lib/clips'
 import { formatClock, type Shot } from '../lib/storyboard-storage'
 import { ShotFrame } from './ShotFrame'
+import { useT } from '@/i18n'
 
 type ClipPreviewDialogProps = {
   open: boolean
@@ -21,6 +22,7 @@ type ClipPreviewDialogProps = {
  * phát / tạm dừng / xem lại theo đúng thời lượng cú máy. Không phát video AI thật.
  */
 export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, onPrev, onNext }: ClipPreviewDialogProps) {
+  const tr = useT()
   const [elapsed, setElapsed] = useState(0)
   const [playing, setPlaying] = useState(true)
   const elapsedRef = useRef(0)
@@ -43,7 +45,7 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
   }, [open, playing, duration])
 
   if (!shot) return null
-  const t = elapsed / duration
+  const progress01 = elapsed / duration
   const lens = lensFor(shot.size)
   const caption = shot.dialogue ? `${shot.character ?? ''}: “${shot.dialogue}”` : shot.narration ? shot.narration : null
 
@@ -61,11 +63,11 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
           <header className="flex shrink-0 items-start justify-between gap-4 border-b border-[#f1f5f9] px-5 py-4">
             <div className="min-w-0">
               <Dialog.Title className="m-0 text-lg font-bold text-[#111827]">
-                Cú máy {shot.number} · {shot.size}
+                {tr.storyboard.clipPreview.title(shot.number, shot.size)}
               </Dialog.Title>
               <Dialog.Description className="m-0 mt-0.5 truncate text-xs text-[#6b7280]">{sceneTitle}</Dialog.Description>
             </div>
-            <Dialog.Close aria-label="Đóng" className="grid size-8 shrink-0 place-items-center rounded-lg text-[#9ca3af] hover:bg-gray-50 hover:text-[#4b5563]">
+            <Dialog.Close aria-label={tr.storyboard.close} className="grid size-8 shrink-0 place-items-center rounded-lg text-[#9ca3af] hover:bg-gray-50 hover:text-[#4b5563]">
               <X aria-hidden="true" className="size-5" />
             </Dialog.Close>
           </header>
@@ -83,7 +85,7 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
                 />
               ) : (
                 <>
-                  <div className="origin-center will-change-transform" style={{ transform: cameraTransform(shot.movement, t, shot.number) }}>
+                  <div className="origin-center will-change-transform" style={{ transform: cameraTransform(shot.movement, progress01, shot.number) }}>
                     <ShotFrame className="rounded-none [&>span]:hidden" heading={heading} shot={shot} />
                   </div>
                   {caption && (
@@ -92,14 +94,14 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
                 </>
               )}
               <span className="absolute left-3 top-3 rounded bg-black/55 px-1.5 py-0.5 text-[11px] font-medium text-white">
-                {shot.clip?.videoUrl ? 'Video AI' : `Xem thử · ${shot.clip?.resolution ?? '1080p'}`}
+                {shot.clip?.videoUrl ? tr.storyboard.clipPreview.aiVideo : tr.storyboard.clipPreview.preview(shot.clip?.resolution ?? '1080p')}
               </span>
             </div>
 
             {/* Điều khiển */}
             <div className="mt-3 flex items-center gap-3">
               <button
-                aria-label={playing ? 'Tạm dừng' : elapsed >= duration ? 'Xem lại' : 'Phát'}
+                aria-label={playing ? tr.storyboard.clipPreview.pause : elapsed >= duration ? tr.storyboard.clipPreview.replay : tr.storyboard.clipPreview.play}
                 className="grid size-9 shrink-0 place-items-center rounded-full bg-[#39b536] text-white hover:bg-[#32a92f]"
                 onClick={() => (elapsed >= duration ? restart() : setPlaying((value) => !value))}
                 type="button"
@@ -113,14 +115,14 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
                 )}
               </button>
               <div
-                aria-label="Tiến độ"
+                aria-label={tr.storyboard.clipPreview.progress}
                 aria-valuemax={duration}
                 aria-valuemin={0}
                 aria-valuenow={Math.round(elapsed)}
                 className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#e5e7eb]"
                 role="progressbar"
               >
-                <div className="h-full rounded-full bg-[#39b536]" style={{ width: `${t * 100}%` }} />
+                <div className="h-full rounded-full bg-[#39b536]" style={{ width: `${progress01 * 100}%` }} />
               </div>
               <span className="shrink-0 text-xs tabular-nums text-[#6b7280]">
                 {formatClock(Math.floor(elapsed))} / {formatClock(duration)}
@@ -130,21 +132,21 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
             {/* Thông tin */}
             <p className="mb-0 mt-4 text-sm leading-6 text-[#1f2937]">{shot.description}</p>
             <dl className="mb-0 mt-3 grid grid-cols-[110px_1fr] gap-x-3 gap-y-1 text-[13px] leading-5 max-[480px]:grid-cols-1">
-              <dt className="text-[#6b7280]">Máy quay</dt>
+              <dt className="text-[#6b7280]">{tr.storyboard.clipPreview.camera}</dt>
               <dd className="m-0 text-[#111827]">
                 {shot.size} · {shot.movement} · {lens.lens} · {lens.aperture}
               </dd>
-              <dt className="text-[#6b7280]">Thời lượng</dt>
-              <dd className="m-0 text-[#111827]">{shot.duration} giây</dd>
+              <dt className="text-[#6b7280]">{tr.storyboard.table.columns.duration}</dt>
+              <dd className="m-0 text-[#111827]">{tr.storyboard.clipPreview.seconds(shot.duration)}</dd>
               {shot.characters.length > 0 && (
                 <>
-                  <dt className="text-[#6b7280]">Nhân vật</dt>
+                  <dt className="text-[#6b7280]">{tr.storyboard.character}</dt>
                   <dd className="m-0 text-[#111827]">{shot.characters.join(', ')}</dd>
                 </>
               )}
               {shot.sound && (
                 <>
-                  <dt className="text-[#6b7280]">Âm thanh</dt>
+                  <dt className="text-[#6b7280]">{tr.storyboard.sound}</dt>
                   <dd className="m-0 text-[#111827]">{shot.sound}</dd>
                 </>
               )}
@@ -153,14 +155,14 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
                   <dt className="text-[#6b7280]">Clip</dt>
                   <dd className="m-0 text-[#111827]">
                     {shot.clip.videoUrl
-                      ? `${shot.clip.durationSeconds ?? shot.duration} giây · ${shot.clip.creditsConsumed ?? 10} Điểm`
+                      ? tr.storyboard.clipPreview.clipMeta(shot.clip.durationSeconds ?? shot.duration, shot.clip.creditsConsumed ?? 10)
                       : `${shot.clip.resolution} · seed ${shot.clip.seed}`}
                   </dd>
                 </>
               )}
             </dl>
             {!shot.clip?.videoUrl && (
-              <p className="mb-0 mt-3 text-[11px] text-[#9ca3af]">Bản xem thử mô phỏng từ khung hình và chuyển động máy – chưa phải video AI.</p>
+              <p className="mb-0 mt-3 text-[11px] text-[#9ca3af]">{tr.storyboard.clipPreview.note}</p>
             )}
           </div>
 
@@ -172,7 +174,7 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
               type="button"
             >
               <ChevronLeft aria-hidden="true" className="size-4" />
-              Cú trước
+              {tr.storyboard.clipPreview.prev}
             </button>
             <button
               className="inline-flex h-9 items-center gap-1 rounded-lg px-3 text-[13px] text-[#374151] hover:bg-white disabled:opacity-40"
@@ -180,7 +182,7 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
               onClick={() => onNext?.()}
               type="button"
             >
-              Cú sau
+              {tr.storyboard.clipPreview.next}
               <ChevronRight aria-hidden="true" className="size-4" />
             </button>
           </footer>

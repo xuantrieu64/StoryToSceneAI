@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useAuth } from '@/auth/useAuth'
+import { getT, useT } from '@/i18n'
 import { CreativeCreditsBadge } from '@/components/CreativeCreditsBadge'
 import { siteLinks } from '@/config/site-links'
 import { apiErrorMessage } from '@/lib/api'
 import { projectService } from '@/services/projectService'
 import type { ProjectQuota } from '@/types/project'
+import { DashboardLanguageToggle } from '../features/Dashboard/LanguageToggle/DashboardLanguageToggle'
 import { FormCreateStory } from '../features/Dashboard/FormCreateStory/FormCreateStory'
 import { createProject, loadProjects, saveProjects, toProjectInput, updateProject } from '../features/Dashboard/lib/project-storage'
 import { toCreateProjectPayload, toDashboardProject, toDashboardSetting, toUpdateProjectPayload } from '../features/Dashboard/lib/project-api'
@@ -21,6 +23,7 @@ const upgradePath = siteLinks.upgrade ?? '/upgrade'
 function Dashboard() {
   const navigate = useNavigate()
   const { user } = useAuth()
+  const p = useT().dashboard.page
   const [createFormOpen, setCreateFormOpen] = useState(false)
   /** Dự án đang chỉnh sửa; null = form ở chế độ tạo mới. */
   const [editingProject, setEditingProject] = useState<Project | null>(null)
@@ -33,10 +36,8 @@ function Dashboard() {
   const projectLimit = resolvedQuota?.max_active_projects ?? null
   const usedProjectsCount = resolvedQuota?.used_active_projects ?? projects.length
   const limitReached = projectLimit !== null && usedProjectsCount >= projectLimit
-  const planName = resolvedQuota?.plan_name ?? user?.ai_quota?.plan_name ?? 'hiện tại'
-  const limitMessage = projectLimit !== null
-    ? `Gói ${planName} tạo tối đa ${projectLimit} dự án. Xóa bớt một dự án, hoặc nâng gói để tạo thêm.`
-    : ''
+  const planName = resolvedQuota?.plan_name ?? user?.ai_quota?.plan_name ?? p.currentPlan
+  const limitMessage = projectLimit !== null ? p.planLimitMessage(planName, projectLimit) : ''
 
   useEffect(() => {
     saveProjects(projects)
@@ -62,7 +63,7 @@ function Dashboard() {
       })
       .catch((error: unknown) => {
         if (!active) return
-        toast.error('Không thể tải danh sách dự án', {
+        toast.error(getT().dashboard.page.loadFailed, {
           description: apiErrorMessage(error),
         })
       })
@@ -73,9 +74,9 @@ function Dashboard() {
   }, [])
 
   function showLimitToast() {
-    toast.error('Đã đạt giới hạn dự án', {
+    toast.error(p.limitTitle, {
       description: limitMessage,
-      action: { label: 'Nâng gói', onClick: () => navigate(upgradePath) },
+      action: { label: p.upgrade, onClick: () => navigate(upgradePath) },
     })
   }
 
@@ -110,7 +111,7 @@ function Dashboard() {
   async function handleEdit(target: Project, input: CreateProjectInput): Promise<void> {
     const exists = projects.some((item) => item.id === target.id)
     if (!exists) {
-      toast.error('Dự án không còn tồn tại.')
+      toast.error(p.projectGone)
       closeForm()
       return
     }
@@ -122,9 +123,9 @@ function Dashboard() {
         item.id === target.id ? updatedProject : item
       )))
       closeForm()
-      toast.success(`Đã lưu thay đổi cho “${updatedProject.name}”`)
+      toast.success(p.saved(updatedProject.name))
     } catch (error) {
-      toast.error('Không thể cập nhật dự án', {
+      toast.error(p.updateFailed, {
         description: apiErrorMessage(error),
       })
     }
@@ -154,9 +155,9 @@ function Dashboard() {
         }
       })
       closeForm()
-      toast.success(`Đã tạo dự án “${project.name}”`)
+      toast.success(p.created(project.name))
     } catch (error) {
-      toast.error('Không thể tạo dự án', {
+      toast.error(p.createFailed, {
         description: apiErrorMessage(error),
       })
     }
@@ -183,10 +184,10 @@ function Dashboard() {
         })
       }
       removeStory(project.id)
-      toast.success(`Đã xóa dự án “${project.name}”`)
+      toast.success(p.deleted(project.name))
       return true
     } catch (error) {
-      toast.error('Không thể xóa dự án', {
+      toast.error(p.deleteFailed, {
         description: apiErrorMessage(error),
       })
       return false
@@ -201,17 +202,18 @@ function Dashboard() {
         <header className="flex items-start justify-between gap-6 px-10 pb-6 pt-8 max-[1000px]:px-7 max-[760px]:flex-col max-[760px]:gap-4 max-[760px]:px-5 max-[760px]:pb-[18px] max-[760px]:pt-6">
           <div>
             <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.6px] text-[#111827] max-[760px]:text-[22px]">
-              Dự án của tôi
+              {p.title}
             </h1>
             <p className="mb-0 mt-1 text-[13px] leading-5 text-[#6b7280] max-[760px]:max-w-[330px]">
-              Mở một dự án để viết tiếp, hoặc tạo dự án mới từ truyện của bạn.
+              {p.description}
             </p>
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-3 pt-1 max-[760px]:w-full max-[760px]:justify-between">
+            <DashboardLanguageToggle />
             <CreativeCreditsBadge />
             <span className="whitespace-nowrap text-xs leading-4 text-[#4b5563]">
-              {projectLimit !== null ? `${usedProjectsCount}/${projectLimit} dự án` : `${usedProjectsCount} dự án`}
+              {projectLimit !== null ? p.count(usedProjectsCount, projectLimit) : p.countUnlimited(usedProjectsCount)}
             </span>
             <button
               aria-disabled={limitReached}
@@ -219,13 +221,13 @@ function Dashboard() {
               onClick={openCreateForm}
               type="button"
             >
-              + Dự án mới
+              {p.newProject}
             </button>
           </div>
         </header>
 
         <section
-          aria-label="Danh sách dự án"
+          aria-label={p.listLabel}
           className="flex min-h-0 flex-1 flex-col px-10 pb-10 max-[1000px]:px-7 max-[760px]:px-5 max-[760px]:pb-5"
         >
           {projects.length === 0 ? (
@@ -235,18 +237,18 @@ function Dashboard() {
                   <CalendarIcon />
                 </span>
                 <h2 className="mb-2 mt-0 text-base font-bold leading-6 text-[#111827]">
-                  Chưa có dự án nào
+                  {p.emptyTitle}
                 </h2>
                 <p className="mb-4 mt-0 text-xs leading-[19.5px] text-[#6b7280]">
-                  Tạo dự án đầu tiên: đặt tên, dán tóm tắt truyện, chọn phong cách, rồi nhập chương
-                  <br className="max-[760px]:hidden" /> để AI viết kịch bản.
+                  {p.emptyLine1}
+                  <br className="max-[760px]:hidden" /> {p.emptyLine2}
                 </p>
                 <button
                   className="min-h-[38px] rounded-lg bg-[#39b536] px-4 py-2 text-xs leading-4 text-white shadow-sm transition-colors hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22]"
                   onClick={openCreateForm}
                   type="button"
                 >
-                  + Tạo dự án đầu tiên
+                  {p.createFirst}
                 </button>
               </div>
             </div>
@@ -259,7 +261,7 @@ function Dashboard() {
                 >
                   {limitMessage}{' '}
                   <Link className="ml-1 font-bold text-[#39b536] hover:underline" to={upgradePath}>
-                    Nâng gói
+                    {p.upgrade}
                   </Link>
                 </p>
               )}

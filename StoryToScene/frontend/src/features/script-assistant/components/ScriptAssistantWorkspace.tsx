@@ -17,6 +17,7 @@ import { ChatComposer } from './ChatComposer'
 import { MemoryMenu, type MemoryAction } from './MemoryMenu'
 import { OutputPanel } from './OutputPanel'
 import { UserMessage } from './UserMessage'
+import { getT, useT } from '@/i18n'
 
 type ScriptAssistantWorkspaceProps = {
   project: Project
@@ -46,6 +47,7 @@ function syncProjectScriptsCache(projectId: string, state: ScriptAssistantState,
 }
 
 export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAssistantWorkspaceProps) {
+  const t = useT()
   const [state, setState] = useState<ScriptAssistantState | null>(null)
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
@@ -68,7 +70,7 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
       })
       .catch((error) => {
         if (cancelled) return
-        toast.error(isApiError(error) ? error.message : 'Không tải được Trợ lý kịch bản.')
+        toast.error(isApiError(error) ? error.message : getT().scriptAssistant.workspace.loadFailed)
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -92,7 +94,7 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
       setState(next)
       syncProjectScriptsCache(project.id, next, onProjectChange)
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không gửi được tin nhắn tới Gemini.')
+      toast.error(isApiError(error) ? error.message : t.scriptAssistant.workspace.sendFailed)
     } finally {
       setSending(false)
     }
@@ -110,15 +112,15 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
       }
       toast.success(
         action === 'reconnect'
-          ? 'Đã kết nối lại Trợ lý kịch bản'
+          ? t.scriptAssistant.workspace.reconnected
           : action === 'clearMessages'
-            ? 'Đã xóa lịch sử tin nhắn'
+            ? t.scriptAssistant.workspace.messagesCleared
             : action === 'clearSummary'
-              ? 'Đã xóa khung tóm tắt và chiến lược'
-              : 'Đã đặt lại toàn bộ bộ nhớ trợ lý',
+              ? t.scriptAssistant.workspace.summaryCleared
+              : t.scriptAssistant.workspace.allCleared,
       )
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không thực hiện được thao tác bộ nhớ.')
+      toast.error(isApiError(error) ? error.message : t.scriptAssistant.workspace.memoryFailed)
     } finally {
       setConnecting(false)
     }
@@ -129,9 +131,9 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
     try {
       const next = await scriptAssistantService.updateOutline(project.id, outline)
       setState(next)
-      toast.success('Đã lưu khung truyện')
+      toast.success(t.scriptAssistant.workspace.outlineSaved)
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không lưu được khung truyện.')
+      toast.error(isApiError(error) ? error.message : t.scriptAssistant.workspace.outlineSaveFailed)
     } finally {
       setSavingOutput(false)
     }
@@ -142,9 +144,9 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
     try {
       const next = await scriptAssistantService.updateStrategy(project.id, strategy)
       setState(next)
-      toast.success('Đã lưu chiến lược chuyển thể')
+      toast.success(t.scriptAssistant.workspace.strategySaved)
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không lưu được chiến lược.')
+      toast.error(isApiError(error) ? error.message : t.scriptAssistant.workspace.strategySaveFailed)
     } finally {
       setSavingOutput(false)
     }
@@ -156,9 +158,9 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
       const next = await scriptAssistantService.updateEpisodeScript(project.id, episodeId, payload)
       setState(next)
       syncProjectScriptsCache(project.id, next, onProjectChange)
-      toast.success('Đã lưu kịch bản tập')
+      toast.success(t.scriptAssistant.workspace.scriptSaved)
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không lưu được kịch bản.')
+      toast.error(isApiError(error) ? error.message : t.scriptAssistant.workspace.scriptSaveFailed)
     } finally {
       setSavingOutput(false)
     }
@@ -170,9 +172,9 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
       const next = await scriptAssistantService.deleteEpisode(project.id, episodeId)
       setState(next)
       syncProjectScriptsCache(project.id, next, onProjectChange)
-      toast.success('Đã xóa tập kịch bản')
+      toast.success(t.scriptAssistant.workspace.episodeDeleted)
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không xóa được tập kịch bản.')
+      toast.error(isApiError(error) ? error.message : t.scriptAssistant.workspace.episodeDeleteFailed)
     } finally {
       setSavingOutput(false)
     }
@@ -181,19 +183,19 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
   return (
     <div className="flex h-[calc(100vh-152px)] min-h-[560px] rounded-xl border border-[#eceef1] bg-white max-[900px]:h-auto max-[900px]:flex-col">
       <section
-        aria-label="Trò chuyện với trợ lý"
+        aria-label={t.scriptAssistant.chatLabel}
         className="flex w-[40%] min-w-[380px] flex-col p-6 pr-8 max-[1100px]:min-w-0 max-[900px]:min-h-[520px] max-[900px]:w-full max-[760px]:p-4"
       >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6b7280]">
           <span className="inline-flex items-center gap-1.5 font-medium text-[#111827]">
             <Sparkles aria-hidden="true" className="size-3.5 text-[#39b536]" />
-            Gemini Trợ lý kịch bản
+            {t.scriptAssistant.workspace.title}
           </span>
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1" ref={scrollRef}>
           {loading ? (
-            <p className="py-8 text-center text-sm text-[#9ca3af]">Đang tải hội thoại…</p>
+            <p className="py-8 text-center text-sm text-[#9ca3af]">{t.scriptAssistant.workspace.loading}</p>
           ) : (
             <>
               <AssistantMessage
@@ -202,11 +204,11 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
                   (state?.messages.length ?? 0) === 0
                     ? () =>
                         void handleSend(
-                          'Hãy đọc truyện và các sự kiện của dự án, sau đó đề xuất Khung truyện, Chiến lược chuyển thể và viết Kịch bản Tập 1 thật cuốn hút.',
+                          t.scriptAssistant.workspace.startPrompt,
                         )
                     : undefined
                 }
-                text="Xin chào! Tôi là Trợ lý kịch bản Gemini. Hãy bấm Bắt đầu hoặc nhập yêu cầu để tôi xây dựng Khung truyện, Chiến lược chuyển thể và Kịch bản chi tiết cho dự án của bạn."
+                text={t.scriptAssistant.workspace.greeting}
               />
 
               {state?.messages.map((msg) =>
@@ -218,7 +220,7 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
               )}
 
               {sending && (
-                <AssistantMessage connecting text="Đang phân tích truyện và soạn kịch bản với Gemini…" />
+                <AssistantMessage connecting text={t.scriptAssistant.workspace.thinking} />
               )}
             </>
           )}
@@ -228,12 +230,12 @@ export function ScriptAssistantWorkspace({ project, onProjectChange }: ScriptAss
           <ChatComposer
             disabled={loading || sending}
             onSend={(text) => void handleSend(text)}
-            placeholder="Ví dụ: Chia làm 3 tập, mỗi tập 60-75 giây, viết kịch bản tập 1…"
+            placeholder={t.scriptAssistant.workspace.placeholder}
             tools={<MemoryMenu connecting={connecting} onAction={(action) => void handleMemoryAction(action)} />}
           />
           {state && !state.gemini_configured && (
             <p className="mb-0 mt-2 text-[11px] text-amber-600">
-              Lưu ý: Backend chưa cấu hình <code>GEMINI_API_KEY</code> trong file <code>.env</code>.
+              {t.scriptAssistant.workspace.missingKeyLead} <code>GEMINI_API_KEY</code> {t.scriptAssistant.workspace.missingKeyMid} <code>.env</code>.
             </p>
           )}
         </div>

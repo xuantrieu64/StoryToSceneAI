@@ -1,6 +1,13 @@
 import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import type { ApiError, ApiFieldErrors } from '@/types/auth'
+import { getLocale, getT } from '@/i18n'
 import { clearToken, getToken } from './auth-token'
+
+/** Báo ngôn ngữ giao diện cho backend (middleware SetLocaleFromRequest) để thông báo lỗi / email trả về đúng ngôn ngữ. */
+function withLocale(config: InternalAxiosRequestConfig) {
+  config.headers.set('Accept-Language', getLocale())
+  return config
+}
 
 const configuredBaseUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '')
 const apiRootUrl = configuredBaseUrl
@@ -39,6 +46,7 @@ export const rootApi = axios.create({
 })
 
 rootApi.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  withLocale(config)
   if (!config.headers.has('Authorization')) {
     const token = getAuthToken()
     if (token) {
@@ -88,8 +96,8 @@ function normalizeApiError(error: unknown): ApiError {
         : typeof record.message === 'string'
           ? record.message
           : error.response
-            ? 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.'
-            : 'Không thể kết nối máy chủ. Vui lòng thử lại.',
+            ? getT().common.genericError
+            : getT().common.networkError,
       status: error.response?.status ?? 0,
       fieldErrors,
     }
@@ -97,7 +105,7 @@ function normalizeApiError(error: unknown): ApiError {
 
   return {
     code: 'network_error',
-    message: 'Không thể kết nối máy chủ. Vui lòng thử lại.',
+    message: getT().common.networkError,
     status: 0,
   }
 }
@@ -127,7 +135,7 @@ export function apiFieldErrors(error: unknown): Record<string, string> {
 
 export function apiErrorMessage(
   error: unknown,
-  fallback = 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.',
+  fallback = getT().common.genericError,
 ): string {
   if (isApiError(error)) {
     const fieldMsg = Object.values(error.fieldErrors ?? {}).flat().find((m) => m.trim().length > 0)
@@ -144,6 +152,7 @@ export function apiErrorMessage(
 
 // src/lib/api.ts — ĐOẠN MỚI
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  withLocale(config)
   // Chỉ set nếu chưa có Authorization được set thủ công từ call site
   if (!config.headers.has('Authorization')) {
     const token = getToken()

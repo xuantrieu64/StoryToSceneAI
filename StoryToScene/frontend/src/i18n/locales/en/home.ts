@@ -122,6 +122,7 @@ export const home: Messages['home'] = {
     description: 'For independent novelists, YouTube/TikTok creators and professional short-film production teams.',
     featuredBadge: 'Most popular • Save 40%',
     notIncluded: 'Not included: ',
+    buyNow: 'Buy now',
     checkoutUnavailable: 'Online checkout coming soon',
     paymentNote: 'Pay by VietQR and your account is activated within 30 seconds. E-invoices (VAT) available for businesses.',
     refund: '7-day money-back guarantee',

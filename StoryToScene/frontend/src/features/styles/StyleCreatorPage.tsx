@@ -3,6 +3,7 @@ import { ImagePlus, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, apiErrorMessage } from '@/lib/api'
+import { useT } from '@/i18n'
 
 export type StyleCreatorConfig = {
   styleName: string
@@ -34,6 +35,7 @@ const INITIAL_FORM: StyleForm = {
 
 export function StyleCreatorPage({ config }: { config: StyleCreatorConfig }) {
   const navigate = useNavigate()
+  const sc = useT().dashboard.styleCreator
   const [form, setForm] = useState<StyleForm>(INITIAL_FORM)
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -56,13 +58,13 @@ export function StyleCreatorPage({ config }: { config: StyleCreatorConfig }) {
     if (!file) return
 
     if (!file.type.startsWith('image/')) {
-      toast.error('Vui lòng chọn file hình ảnh')
+      toast.error(sc.imageRequired)
       event.target.value = ''
       return
     }
 
     if (file.size > 5 * 1024 * 1024) {
-      toast.error('Dung lượng ảnh không được vượt quá 5MB')
+      toast.error(sc.imageTooLarge)
       event.target.value = ''
       return
     }
@@ -84,11 +86,11 @@ export function StyleCreatorPage({ config }: { config: StyleCreatorConfig }) {
     event.preventDefault()
 
     if (!form.name.trim()) {
-      toast.error(`Vui lòng nhập tên ${config.styleName}`)
+      toast.error(sc.nameRequired(config.styleName))
       return
     }
     if (!form.prompt.trim()) {
-      toast.error(`Vui lòng nhập ${config.promptLabel}`)
+      toast.error(sc.promptRequired(config.promptLabel))
       return
     }
 
@@ -103,10 +105,10 @@ export function StyleCreatorPage({ config }: { config: StyleCreatorConfig }) {
       if (imageFile) formData.append('image', imageFile)
 
       await api.post(config.endpoint, formData)
-      toast.success(`Thêm ${config.styleName} thành công`)
+      toast.success(sc.added(config.styleName))
       resetForm()
     } catch (error) {
-      toast.error(apiErrorMessage(error, `Không thể thêm ${config.styleName}`))
+      toast.error(apiErrorMessage(error, sc.addFailed(config.styleName)))
     } finally {
       setIsSubmitting(false)
     }
@@ -114,12 +116,12 @@ export function StyleCreatorPage({ config }: { config: StyleCreatorConfig }) {
 
   return (
     <div className="mx-auto max-w-2xl p-6">
-      <h1 className="mb-2 text-2xl font-bold">Thêm {config.styleName}</h1>
+      <h1 className="mb-2 text-2xl font-bold first-letter:uppercase">{sc.title(config.styleName)}</h1>
       <p className="mb-6 text-sm text-gray-500">{config.subtitle}</p>
 
       <form className="space-y-4" onSubmit={handleSubmit}>
         <div>
-          <label className="mb-1 block text-sm font-medium">Tên phong cách *</label>
+          <label className="mb-1 block text-sm font-medium">{sc.nameLabel} *</label>
           <input
             className="w-full rounded border p-2"
             maxLength={100}
@@ -132,14 +134,14 @@ export function StyleCreatorPage({ config }: { config: StyleCreatorConfig }) {
         </div>
 
         <div>
-          <label className="mb-2 block text-sm font-medium">Hình ảnh minh họa</label>
+          <label className="mb-2 block text-sm font-medium">{sc.imageLabel}</label>
           <div className="rounded border border-dashed p-4">
             {previewUrl ? (
               <div className="space-y-3">
                 <div className="relative w-fit">
-                  <img alt={`Preview ${config.styleName}`} className="h-48 max-w-full rounded object-cover" src={previewUrl} />
+                  <img alt={sc.previewAlt(config.styleName)} className="h-48 max-w-full rounded object-cover" src={previewUrl} />
                   <button
-                    aria-label="Xóa ảnh đã chọn"
+                    aria-label={sc.removeImage}
                     className="absolute -right-2 -top-2 rounded-full bg-red-600 p-1 text-white"
                     onClick={clearImage}
                     type="button"
@@ -152,8 +154,8 @@ export function StyleCreatorPage({ config }: { config: StyleCreatorConfig }) {
             ) : (
               <label className="flex cursor-pointer flex-col items-center gap-2 py-6" htmlFor={config.inputId}>
                 <ImagePlus className="text-gray-400" size={32} />
-                <span className="text-sm font-medium">Chọn hình ảnh để tải lên</span>
-                <span className="text-xs text-gray-500">PNG, JPG, WEBP (tối đa 5MB)</span>
+                <span className="text-sm font-medium">{sc.chooseImage}</span>
+                <span className="text-xs text-gray-500">{sc.imageHint}</span>
               </label>
             )}
             <input
@@ -168,7 +170,7 @@ export function StyleCreatorPage({ config }: { config: StyleCreatorConfig }) {
         </div>
 
         <div>
-          <label className="mb-1 block text-sm font-medium">Mô tả</label>
+          <label className="mb-1 block text-sm font-medium">{sc.description}</label>
           <textarea
             className="w-full rounded border p-2"
             onChange={(e) => handleChange('description', e.target.value)}
@@ -179,7 +181,7 @@ export function StyleCreatorPage({ config }: { config: StyleCreatorConfig }) {
         </div>
 
         <div>
-          <label className="mb-1 block text-sm font-medium">{config.promptLabel} *</label>
+          <label className="mb-1 block text-sm font-medium first-letter:uppercase">{config.promptLabel} *</label>
           <textarea
             className="w-full rounded border p-2"
             onChange={(e) => handleChange('prompt', e.target.value)}
@@ -191,7 +193,7 @@ export function StyleCreatorPage({ config }: { config: StyleCreatorConfig }) {
         </div>
 
         <div>
-          <label className="mb-1 block text-sm font-medium">Thứ tự hiển thị</label>
+          <label className="mb-1 block text-sm font-medium">{sc.sortOrder}</label>
           <input
             className="w-full rounded border p-2"
             min={0}
@@ -209,7 +211,7 @@ export function StyleCreatorPage({ config }: { config: StyleCreatorConfig }) {
             type="checkbox"
           />
           <label className="text-sm" htmlFor={`${config.inputId}-active`}>
-            Kích hoạt {config.styleName}
+            {sc.activate(config.styleName)}
           </label>
         </div>
 
@@ -219,10 +221,10 @@ export function StyleCreatorPage({ config }: { config: StyleCreatorConfig }) {
             disabled={isSubmitting}
             type="submit"
           >
-            {isSubmitting ? 'Đang tải lên...' : `Thêm ${config.styleName}`}
+            {isSubmitting ? sc.uploading : sc.title(config.styleName)}
           </button>
           <button className="rounded border px-5 py-2" onClick={() => navigate(-1)} type="button">
-            Quay lại
+            {sc.back}
           </button>
         </div>
       </form>

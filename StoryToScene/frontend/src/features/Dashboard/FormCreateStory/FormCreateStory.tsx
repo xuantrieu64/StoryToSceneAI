@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Loader2, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
+import { getT, useT } from '@/i18n'
 import { isApiError } from '@/lib/api'
 import { publishAiChatQuota } from '@/lib/ai-quota-store'
 import { projectService } from '@/services/projectService'
@@ -107,7 +108,7 @@ function toCatalogOptions(styles: (VisualStyle | StorytellingStyle)[]): CatalogO
 
 function catalogErrorMessage(error: unknown): string {
   if (isApiError(error)) return error.message
-  return error instanceof Error ? error.message : 'Không thể tải danh sách phong cách.'
+  return error instanceof Error ? error.message : getT().dashboard.form.stylesLoadFailed
 }
 
 function CreateStoryDialog({
@@ -119,6 +120,8 @@ function CreateStoryDialog({
   projectId,
 }: Omit<FormCreateStoryProps, 'isOpen' | 'mode'> & { mode: ProjectFormMode }) {
   const isEdit = mode === 'edit'
+  const t = useT()
+  const f = t.dashboard.form
   const [projectName, setProjectName] = useState(initialValues?.name ?? '')
   const [genre, setGenre] = useState(initialValues?.genre ?? '')
   const [projectType, setProjectType] = useState<ProjectType>(initialValues?.type ?? 'novel')
@@ -182,13 +185,13 @@ function CreateStoryDialog({
     if (!name) return
 
     if (!cleanText(genre)) {
-      setFormError('Vui lòng nhập thể loại tiểu thuyết.')
+      setFormError(f.genreRequired)
       return
     }
 
     if (visualStyleId === null || storytellingStyleId === null) {
       setActiveTab(visualStyleId === null ? 'style' : 'storytelling')
-      setFormError('Vui lòng chọn phong cách hình ảnh và phong cách kể chuyện.')
+      setFormError(f.stylesRequired)
       return
     }
 
@@ -241,14 +244,14 @@ function CreateStoryDialog({
                 className="m-0 text-[22px] font-bold leading-[33px] tracking-[-0.55px] text-[#0f172a] max-[760px]:text-xl"
                 id="create-story-title"
               >
-                {isEdit ? 'Chỉnh sửa dự án' : 'Dự án mới'}
+                {isEdit ? f.editTitle : f.createTitle}
               </h2>
               <p className="mb-0 mt-1 text-xs leading-4 text-[#64748b] max-[760px]:max-w-[520px] max-[760px]:leading-[18px]">
-                Điền thông tin truyện, chọn các phong cách và nhập bối cảnh để AI bám theo.
+                {f.descriptionStyles}
               </p>
             </div>
             <button
-              aria-label="Đóng"
+              aria-label={t.common.close}
               className="grid size-8 shrink-0 place-items-center rounded-lg p-1.5 text-[#94a3b8] hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] disabled:cursor-not-allowed disabled:opacity-50"
               disabled={isSubmitting}
               onClick={onClose}
@@ -260,53 +263,53 @@ function CreateStoryDialog({
 
           <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,1fr)_minmax(0,2fr)] max-[760px]:flex max-[760px]:flex-col max-[760px]:overflow-y-auto">
             <section
-              aria-label="Thông tin dự án"
+              aria-label={f.infoSection}
               className="flex min-h-0 flex-col gap-5 overflow-y-auto p-6 max-[1000px]:px-[18px] max-[760px]:shrink-0 max-[760px]:overflow-visible max-[760px]:p-[18px]"
             >
               <div className="flex flex-col gap-2">
-                <FieldLabel>Loại dự án</FieldLabel>
+                <FieldLabel>{f.projectType}</FieldLabel>
                 <SegmentedControl
                   onChange={setProjectType}
                   options={[
-                    { label: 'Từ tiểu thuyết', value: 'novel' },
-                    { label: 'Từ kịch bản', value: 'script' },
+                    { label: f.fromNovel, value: 'novel' },
+                    { label: f.fromScript, value: 'script' },
                   ]}
                   selected={projectType}
                 />
               </div>
 
               <TextField
-                label="Tên dự án"
+                label={f.name}
                 maxLength={PROJECT_NAME_MAX_LENGTH}
                 onChange={setProjectName}
-                placeholder="Tên hiện trong danh sách dự án"
+                placeholder={f.namePlaceholder}
                 required
                 value={projectName}
               />
               <TextField
-                label="Thể loại tiểu thuyết"
+                label={f.novelGenre}
                 maxLength={255}
                 onChange={(value) => {
                   setGenre(value)
                   setFormError(null)
                 }}
-                placeholder="Ví dụ: Huyền huyễn, Khoa học viễn tưởng..."
+                placeholder={f.genreNotePlaceholder}
                 required
                 value={genre}
               />
 
               <div className="flex flex-col gap-2">
-                <FieldLabel>Tỷ lệ video</FieldLabel>
+                <FieldLabel>{f.aspectRatio}</FieldLabel>
                 <div className="grid grid-cols-2 gap-2.5">
                   <RatioOption
                     active={aspectRatio === '16:9'}
-                    label="16:9 ngang"
+                    label={f.landscape}
                     orientation="landscape"
                     onClick={() => setAspectRatio('16:9')}
                   />
                   <RatioOption
                     active={aspectRatio === '9:16'}
-                    label="9:16 dọc"
+                    label={f.portrait}
                     orientation="portrait"
                     onClick={() => setAspectRatio('9:16')}
                   />
@@ -314,25 +317,25 @@ function CreateStoryDialog({
               </div>
 
               <div className="flex flex-col gap-[7px]">
-                <FieldLabel>Ngôn ngữ AI viết</FieldLabel>
+                <FieldLabel>{f.aiLanguage}</FieldLabel>
                 <SegmentedControl
                   onChange={setAiLanguage}
                   options={[
-                    { label: 'Tiếng Việt', value: 'vi' },
-                    { label: 'Tiếng Anh', value: 'en' },
+                    { label: f.vietnamese, value: 'vi' },
+                    { label: f.english, value: 'en' },
                   ]}
                   selected={aiLanguage}
                 />
                 <p className="mb-0 mt-0.5 text-[11px] leading-[17.88px] text-[#94a3b8]">
-                  Đổi ngôn ngữ không dịch lại phần đã viết; lượt AI đang chạy giữ ngôn ngữ cũ.
+                  {f.aiLanguageHint}
                 </p>
               </div>
 
               <div className="flex flex-col gap-2">
-                <FieldLabel>Tóm tắt câu chuyện</FieldLabel>
+                <FieldLabel>{f.storySummary}</FieldLabel>
                 <textarea
                   className="min-h-[100px] min-w-0 flex-1 rounded-md border px-2 py-1.5 text-xs leading-4 border-[#e2e8f0] p-px hover:border-[#cbd5e1] cursor-pointer resize-none"
-                  placeholder="Nhập tóm tắt câu chuyện..."
+                  placeholder={f.storySummaryPlaceholder}
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
                 />
@@ -340,18 +343,18 @@ function CreateStoryDialog({
             </section>
 
             <section
-              aria-label="Phong cách, thể loại và bối cảnh"
+              aria-label={f.optionsSection}
               className="flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-[#f1f5f9] px-6 py-6 max-[1000px]:px-[18px] max-[760px]:min-h-[550px] max-[760px]:shrink-0 max-[760px]:overflow-visible max-[760px]:border-l-0 max-[760px]:border-t max-[760px]:p-[18px]"
             >
-              <div aria-label="Tùy chọn dự án" className="flex min-h-[31px] shrink-0 items-stretch" role="tablist">
+              <div aria-label={f.optionsTabs} className="flex min-h-[31px] shrink-0 items-stretch" role="tablist">
                 <TabButton active={activeTab === 'style'} id="style" onClick={() => setActiveTab('style')}>
-                  Phong cách hình ảnh
+                  {f.tabs.style}
                 </TabButton>
                 <TabButton active={activeTab === 'storytelling'} id="storytelling" onClick={() => setActiveTab('storytelling')}>
-                  Phong cách kể chuyện
+                  {f.tabStorytelling}
                 </TabButton>
                 <TabButton active={activeTab === 'context'} id="context" onClick={() => setActiveTab('context')}>
-                  Bối cảnh
+                  {f.tabs.context}
                 </TabButton>
               </div>
 
@@ -362,7 +365,7 @@ function CreateStoryDialog({
               )}
               {catalogUnavailable && (
                 <p className="mb-0 mt-3 text-xs leading-5 text-[#64748b]" role="alert">
-                  Chưa có phong cách đang hoạt động. Vui lòng thử lại sau.
+                  {f.noActiveStyles}
                 </p>
               )}
 
@@ -383,16 +386,16 @@ function CreateStoryDialog({
                         }
                         setSetting(toSettingValues(toDashboardSetting(res.data)))
                         onContextSuggested?.(projectId, res.data)
-                        toast.success(res.message ?? 'AI đã đề xuất bối cảnh từ truyện.')
+                        toast.success(res.message ?? f.contextSuggested)
                       })
                       .catch((error: unknown) => {
                         const message = isApiError(error)
                           ? error.message
                           : error instanceof Error
                             ? error.message
-                            : 'Không thể đề xuất bối cảnh từ truyện.'
+                            : f.contextSuggestFailed
                         setSuggestContextError(message)
-                        toast.error('Không thể đề xuất bối cảnh', { description: message })
+                        toast.error(f.contextSuggestFailedTitle, { description: message })
                       })
                       .finally(() => {
                         setIsSuggestingContext(false)
@@ -403,7 +406,7 @@ function CreateStoryDialog({
                 />
               ) : isCatalogLoading ? (
                 <p className="m-0 flex-1 py-6 text-center text-xs text-[#64748b]" role="status">
-                  Đang tải danh sách phong cách…
+                  {f.stylesLoading}
                 </p>
               ) : catalogError || catalogUnavailable ? null : activeTab === 'style' ? (
                 <OptionPanel
@@ -436,9 +439,9 @@ function CreateStoryDialog({
 
           <footer className="flex min-h-[58px] shrink-0 items-center justify-between gap-5 border-t border-[#f1f5f9] bg-white px-7 py-3 max-[1000px]:gap-3 max-[760px]:items-end max-[760px]:px-4 max-[760px]:py-2.5 max-[520px]:items-center max-[520px]:gap-2">
             <div aria-live="polite" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs leading-4 max-[1000px]:gap-x-2.5 max-[1000px]:text-[11px] max-[760px]:max-w-[55%] max-[760px]:flex-col max-[760px]:items-start max-[760px]:gap-y-0">
-              <SummaryItem label="Hình ảnh" value={styleName ?? 'Chưa chọn'} />
-              <SummaryItem label="Kể chuyện" value={storytellingStyleName ?? 'Chưa chọn'} />
-              <SummaryItem label="Bối cảnh" value={settingConfigured ? 'Đã tùy chỉnh' : 'AI theo truyện'} />
+              <SummaryItem label={f.summaryImage} value={styleName ?? f.notSelected} />
+              <SummaryItem label={f.summaryStorytelling} value={storytellingStyleName ?? f.notSelected} />
+              <SummaryItem label={f.summaryContext} value={settingConfigured ? f.customized : f.aiFollowsStory} />
             </div>
             <div className="flex shrink-0 items-center gap-3 max-[520px]:gap-1.5">
               <button
@@ -447,14 +450,14 @@ function CreateStoryDialog({
                 onClick={onClose}
                 type="button"
               >
-                Hủy
+                {t.common.cancel}
               </button>
               <button
                 className="min-h-[34px] rounded-lg bg-[#39b536] px-6 py-2 text-xs font-bold leading-4 text-white shadow-sm hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] disabled:cursor-not-allowed disabled:opacity-60 max-[520px]:px-2.5"
                 disabled={isSubmitting || isCatalogLoading || Boolean(catalogError) || catalogUnavailable}
                 type="submit"
               >
-                {isSubmitting ? 'Đang lưu…' : isEdit ? 'Lưu thay đổi' : 'Tạo dự án'}
+                {isSubmitting ? t.common.saving : isEdit ? t.common.saveChanges : f.submitCreate}
               </button>
             </div>
           </footer>
@@ -592,6 +595,7 @@ function OptionPanel<Id extends string | number>({
   selectedId,
   tab,
 }: OptionPanelProps<Id>) {
+  const f = useT().dashboard.form
   return (
     <div
       aria-labelledby={`create-story-tab-${tab}`}
@@ -600,7 +604,7 @@ function OptionPanel<Id extends string | number>({
       role="tabpanel"
     >
       <p className="mb-0 shrink-0 pb-[14px] pt-[2px] text-[11px] leading-[16.5px] text-[#64748b]">
-        Chọn một phong cách để liên kết với dự án. Bấm lại để bỏ chọn; cần có lựa chọn khi lưu.
+        {f.styleOptionHint}
       </p>
       <div className="min-h-0 flex-1 overflow-y-auto pr-1 max-[760px]:flex-none">
         <div className="grid auto-rows-fr grid-cols-3 gap-[14px] max-[1000px]:gap-2.5 max-[760px]:grid-cols-2">
@@ -667,6 +671,8 @@ function ContextPanel({
   suggestError,
   values,
 }: ContextPanelProps) {
+  const t = useT().dashboard
+  const f = t.form
   return (
     <div
       aria-labelledby="create-story-tab-context"
@@ -677,13 +683,12 @@ function ContextPanel({
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3 border-b border-[#e2e8f0] pb-3">
         <div className="min-w-[220px] flex-1">
           <p className="mb-0 text-xs leading-[19.5px] text-[#4b5563]">
-            Truyện diễn ra ở đâu, thời nào, người và cảnh ra sao. Điền 8 ô ngắn (hoặc để AI đề xuất rồi sửa): kịch bản,
-            phân cảnh và mọi hình ảnh sẽ bám theo đúng bối cảnh này. Để trống = AI tự theo truyện, không gắn nước nào.
+            {f.contextIntro}
           </p>
           <p className="mb-0 mt-1 text-xs leading-[19.5px] text-[#6b7280]">
             {canSuggest
-              ? 'Nhấn "Đề xuất từ truyện" để AI đọc truyện và sự kiện đã nhập rồi tự điền 8 ô bối cảnh (trừ 1 lượt chữ).'
-              : 'Tạo dự án và nhập truyện xong, vào Sửa dự án để AI đề xuất bối cảnh từ truyện (trừ 1 lượt chữ).'}
+              ? f.contextHintCanSuggest
+              : f.contextHint}
           </p>
         </div>
 
@@ -693,8 +698,8 @@ function ContextPanel({
           onClick={onSuggest}
           title={
             canSuggest
-              ? 'Dùng AI đọc truyện để điền nhanh 8 trường bối cảnh (trừ 1 lượt chữ)'
-              : 'Chỉ khả dụng sau khi tạo dự án và nhập truyện'
+              ? f.suggestTitle
+              : f.suggestUnavailable
           }
           type="button"
         >
@@ -703,7 +708,7 @@ function ContextPanel({
           ) : (
             <Sparkles aria-hidden="true" className="size-3.5" />
           )}
-          <span>{isSuggesting ? 'Đang phân tích truyện...' : 'Đề xuất từ truyện'}</span>
+          <span>{isSuggesting ? f.suggesting : f.suggestFromStory}</span>
         </button>
       </div>
 
@@ -717,9 +722,9 @@ function ContextPanel({
         {settingFields.map((field) => (
           <TextField
             key={field.key}
-            label={field.label}
+            label={t.settingFields[field.key].label}
             onChange={(value) => onChange(field.key, value)}
-            placeholder={field.placeholder}
+            placeholder={t.settingFields[field.key].placeholder}
             value={values[field.key]}
           />
         ))}

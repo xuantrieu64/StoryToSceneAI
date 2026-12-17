@@ -7,6 +7,7 @@ import type { Character } from '@/features/characters/lib/character-storage'
 import { ProjectLayout } from '@/features/project/components/ProjectLayout'
 import { loadScripts } from '@/features/script/lib/script-storage'
 import { isApiError } from '@/lib/api'
+import { getT, useT } from '@/i18n'
 import {
   characterService,
   type ApiProjectAsset,
@@ -15,6 +16,7 @@ import {
 
 /** Màn hình quản lý một nhân vật (/projects/:projectId/characters/:characterId). */
 function CharacterDetailPage() {
+  const t = useT()
   const { projectId, characterId } = useParams()
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<{
@@ -42,7 +44,7 @@ function CharacterDetailPage() {
       .catch((error) => {
         if (cancelled) return
         setData(null)
-        toast.error(isApiError(error) ? error.message : 'Không tải được thông tin nhân vật.')
+        toast.error(isApiError(error) ? error.message : getT().characters.detail.loadFailed)
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -53,12 +55,12 @@ function CharacterDetailPage() {
   }, [projectId, characterId])
 
   return (
-    <ProjectLayout active="characters" projectId={projectId} title="Nhân vật">
+    <ProjectLayout active="characters" projectId={projectId} title={t.characters.kinds.character}>
       {(project, { reloadProject }) => {
         if (loading) {
           return (
             <div className="rounded-xl border border-[#e5e7eb] bg-white px-5 py-12 text-center text-sm text-[#6b7280]" role="status">
-              Đang tải thông tin nhân vật…
+              {t.characters.detail.loading}
             </div>
           )
         }
@@ -77,13 +79,13 @@ function CharacterDetailPage() {
         ) : (
           <div className="grid min-h-[360px] place-items-center rounded-xl border border-dashed border-[#d1d5db] bg-white/40 p-8 text-center">
             <div>
-              <h2 className="m-0 text-base font-bold leading-6 text-[#111827]">Không tìm thấy nhân vật</h2>
-              <p className="mb-4 mt-1.5 text-xs leading-5 text-[#6b7280]">Nhân vật có thể đã bị xóa hoặc thuộc dự án khác.</p>
+              <h2 className="m-0 text-base font-bold leading-6 text-[#111827]">{t.project.characterNotFound.title}</h2>
+              <p className="mb-4 mt-1.5 text-xs leading-5 text-[#6b7280]">{t.project.characterNotFound.body}</p>
               <Link
                 className="inline-flex min-h-[38px] items-center rounded-lg bg-[#39b536] px-4 text-xs text-white shadow-sm hover:bg-[#32a92f]"
                 to={projectPaths.characters(project.id)}
               >
-                Về danh sách nhân vật
+                {t.project.characterNotFound.back}
               </Link>
             </div>
           </div>

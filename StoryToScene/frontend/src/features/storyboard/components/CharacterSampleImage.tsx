@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 type CharacterSampleImageProps = {
   /** URL ảnh đã duyệt từ database (`project_asset_images.image_url`). null = chưa có ảnh → chữ cái đầu tên. */
@@ -24,6 +25,7 @@ export function CharacterSampleImage({
   className,
   showLabel = false,
 }: CharacterSampleImageProps) {
+  const t = useT()
   const src = imageUrl ?? sample?.image ?? null
   const resolvedTier = tier ?? sample?.tier ?? null
 
@@ -36,15 +38,15 @@ export function CharacterSampleImage({
   }
 
   if (!showLabel) {
-    return <img alt={`Ảnh mẫu ${name}`} className={cn('object-cover', className)} src={src} />
+    return <img alt={t.storyboard.frame.sampleAlt(name)} className={cn('object-cover', className)} src={src} />
   }
 
   return (
     <span className={cn('relative block overflow-hidden', className)}>
-      <img alt={`Ảnh mẫu ${name}`} className="block size-full object-cover" src={src} />
+      <img alt={t.storyboard.frame.sampleAlt(name)} className="block size-full object-cover" src={src} />
       {resolvedTier && (
         <span className="absolute bottom-1.5 left-1.5 rounded bg-black/55 px-1.5 py-0.5 text-2xs font-medium text-white backdrop-blur-xs">
-          Ảnh mẫu · {resolvedTier === 'premium' ? 'Cao cấp' : 'Thường'}
+          {t.storyboard.frame.sampleLabel(resolvedTier === 'premium' ? t.storyboard.premium : t.storyboard.standard)}
         </span>
       )}
     </span>

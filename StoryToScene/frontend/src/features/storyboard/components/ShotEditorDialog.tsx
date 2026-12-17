@@ -148,11 +148,11 @@ export function ShotEditorDialog({ open, shot, sceneTitle, heading, onClose, onS
         <Field error={draft.description.trim() ? undefined : ed.descriptionError} label={ed.description}>
           <textarea className={textareaClass} onChange={(event) => set('description', event.target.value)} value={draft.description} />
         </Field>
-        <Field label="Mô tả chuyển động Video (tiếng Anh · dùng cho Bước 8 I2V)">
+        <Field label={ed.motionPrompt}>
           <textarea
             className={textareaClass}
             onChange={(event) => set('motionPrompt', event.target.value)}
-            placeholder="vd. The woman slowly turns her head toward the rain-streaked window. Camera: Slow cinematic dolly in."
+            placeholder={ed.motionPromptPlaceholder}
             value={draft.motionPrompt}
           />
         </Field>

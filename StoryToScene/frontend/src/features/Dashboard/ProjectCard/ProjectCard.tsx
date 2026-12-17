@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import { Menu } from '@base-ui/react/menu'
 import { Link } from 'react-router-dom'
-import { formatProjectDate, projectCover, projectPaths, projectTypeLabel } from '../lib/project-display'
-import { BrandIcon } from '../Sidebar/Sidebar'
+import { LogoMark } from '@/features/home/components/shared/Logo'
+import { useT } from '@/i18n'
+import { formatProjectDate, projectCover, projectPaths } from '../lib/project-display'
 import type { Project } from '../types/project'
 
 type ProjectCardProps = {
@@ -13,6 +14,8 @@ type ProjectCardProps = {
 }
 
 export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
+  const t = useT()
+  const c = t.dashboard.card
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const cover = projectCover(project)
@@ -30,13 +33,13 @@ export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
           <img alt="" className="absolute inset-0 size-full object-cover" decoding="async" loading="lazy" src={cover} />
         ) : (
           <span aria-hidden="true" className="absolute inset-0 grid place-items-center bg-[linear-gradient(135deg,#f3faf2_0%,#eaf7e9_100%)]">
-            <BrandIcon />
+            <LogoMark className="h-1/2 max-h-20" />
           </span>
         )}
 
         <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
           <span className="rounded-md bg-[#39b536] px-2 py-0.5 text-[11px] font-medium leading-4 text-white">
-            {projectTypeLabel[project.type]}
+            {t.dashboard.projectType[project.type]}
           </span>
           <span className="rounded-md bg-black/45 px-2 py-0.5 text-[11px] font-medium leading-4 text-white backdrop-blur-sm">
             {project.aspectRatio}
@@ -45,7 +48,7 @@ export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
 
         <Menu.Root>
           <Menu.Trigger
-            aria-label={`Thao tác với dự án ${project.name}`}
+            aria-label={c.actions(project.name)}
             className="absolute right-2.5 top-2.5 z-10 grid size-6 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
           >
             <DotsIcon />
@@ -58,14 +61,14 @@ export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
                   onClick={() => onEdit(project)}
                 >
                   <PencilIcon />
-                  Chỉnh sửa dự án
+                  {c.edit}
                 </Menu.Item>
                 <Menu.Item
                   className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-[#dc2626] outline-none data-[highlighted]:bg-red-50"
                   onClick={() => setConfirmOpen(true)}
                 >
                   <TrashIcon />
-                  Xóa dự án
+                  {c.delete}
                 </Menu.Item>
               </Menu.Popup>
             </Menu.Positioner>
@@ -86,9 +89,9 @@ export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
 
         <div className="flex items-center justify-between gap-2 border-t border-[#f3f4f6] pt-3 text-[11.5px] leading-4 text-[#9ca3af]">
           <span className="truncate">
-            {project.chapterCount} chương · {project.scriptCount} kịch bản
+            {c.counts(project.chapterCount, project.scriptCount)}
           </span>
-          <span className="shrink-0">Tạo {formatProjectDate(project.createdAt)}</span>
+          <span className="shrink-0">{c.createdOn(formatProjectDate(project.createdAt))}</span>
         </div>
       </div>
 
@@ -96,16 +99,16 @@ export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
         <AlertDialog.Portal>
           <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-slate-900/30" />
           <AlertDialog.Popup className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,400px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 font-sans shadow-2xl outline-none">
-            <AlertDialog.Title className="m-0 text-base font-bold leading-6 text-[#111827]">Xóa dự án?</AlertDialog.Title>
+            <AlertDialog.Title className="m-0 text-base font-bold leading-6 text-[#111827]">{c.confirmTitle}</AlertDialog.Title>
             <AlertDialog.Description className="mb-0 mt-1.5 text-[13px] leading-5 text-[#6b7280]">
-              Dự án “{project.name}” sẽ bị xóa khỏi danh sách. Không thể hoàn tác.
+              {c.confirmBody(project.name)}
             </AlertDialog.Description>
             <div className="mt-5 flex justify-end gap-2.5">
               <AlertDialog.Close
                 className="min-h-9 rounded-lg border border-[#e2e8f0] bg-white px-4 text-xs text-[#334155] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={deleting}
               >
-                Hủy
+                {t.common.cancel}
               </AlertDialog.Close>
               <button
                 className="min-h-9 rounded-lg bg-[#dc2626] px-4 text-xs font-bold text-white hover:bg-[#b91c1c] disabled:cursor-not-allowed disabled:opacity-60"
@@ -120,7 +123,7 @@ export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
                 }}
                 type="button"
               >
-                {deleting ? 'Đang xóa…' : 'Xóa dự án'}
+                {deleting ? c.deleting : c.delete}
               </button>
             </div>
           </AlertDialog.Popup>

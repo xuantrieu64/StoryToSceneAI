@@ -87,6 +87,8 @@ export const script: Messages['script'] = {
     deleteOneBody: (heading: string) => `${heading} will be removed from the project. This can't be undone.`,
     deleteManyBody: (count: number) => `${plural(count, 'selected script', 'selected scripts')} will be removed from the project. This can't be undone.`,
     deleteManyTitle: 'Delete the selected scripts?',
+    createFailed: 'Could not create the script episode.',
+    bulkAddFailed: 'Could not add scripts in bulk.',
     deleteOneTitle: 'Delete script?',
   },
   exportFile: {

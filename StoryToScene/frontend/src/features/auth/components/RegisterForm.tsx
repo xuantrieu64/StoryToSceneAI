@@ -11,6 +11,7 @@ import { authRoutes } from '../auth-config'
 import { FormNotice, OrDivider, PrimaryButton, TextField } from './FormControls'
 import { GoogleLoginButton } from './GoogleLoginButton'
 import { useAuth } from '@/auth/useAuth'
+import { getT, useT } from '@/i18n'
 import { isApiError } from '@/lib/api'
 import { OtpInput } from './OtpInput'
 import { PasswordStrength } from './PasswordStrength'
@@ -22,22 +23,23 @@ const OTP_PATTERN = /^\d{6}$/
 
 const registerSchema = z
   .object({
-    fullName: z.string().trim().min(2, 'Vui lòng nhập họ và tên.'),
-    email: z.email('Vui lòng nhập email hợp lệ.'),
+    // Thông báo lỗi là hàm → đọc theo ngôn ngữ hiện tại lúc kiểm tra.
+    fullName: z.string().trim().min(2, { error: () => getT().auth.validation.fullName }),
+    email: z.email({ error: () => getT().auth.validation.email }),
     password: z
       .string()
-      .min(MIN_PASSWORD, `Mật khẩu cần tối thiểu ${MIN_PASSWORD} ký tự.`)
-      .regex(/[a-z]/, 'Mật khẩu cần có chữ thường.')
-      .regex(/[A-Z]/, 'Mật khẩu cần có chữ hoa.')
-      .regex(/\d/, 'Mật khẩu cần có chữ số.')
-      .regex(/[^A-Za-z0-9]/, 'Mật khẩu cần có ký tự đặc biệt.'),
-    confirmPassword: z.string().min(1, 'Vui lòng nhập lại mật khẩu.'),
+      .min(MIN_PASSWORD, { error: () => getT().auth.validation.passwordMin(MIN_PASSWORD) })
+      .regex(/[a-z]/, { error: () => getT().auth.validation.passwordLower })
+      .regex(/[A-Z]/, { error: () => getT().auth.validation.passwordUpper })
+      .regex(/\d/, { error: () => getT().auth.validation.passwordDigit })
+      .regex(/[^A-Za-z0-9]/, { error: () => getT().auth.validation.passwordSpecial }),
+    confirmPassword: z.string().min(1, { error: () => getT().auth.validation.confirmRequired }),
     code: z.string(),
-    agree: z.boolean().refine((v) => v, 'Bạn cần đồng ý Điều khoản sử dụng và Chính sách bảo mật.'),
+    agree: z.boolean().refine((v) => v, { error: () => getT().auth.validation.agree }),
   })
   .refine((v) => v.password === v.confirmPassword, {
     path: ['confirmPassword'],
-    message: 'Mật khẩu xác nhận không khớp.',
+    error: () => getT().auth.validation.confirmMismatch,
   })
 
 type RegisterValues = z.infer<typeof registerSchema>
@@ -49,7 +51,7 @@ function VisibilityToggle({ shown, onToggle }: { shown: boolean; onToggle: () =>
     <button
       type="button"
       onClick={onToggle}
-      aria-label={shown ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+      aria-label={shown ? getT().auth.form.hidePassword : getT().auth.form.showPassword}
       aria-pressed={shown}
       className="flex size-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-jade-500/40 focus-visible:outline-none"
     >
@@ -61,6 +63,8 @@ function VisibilityToggle({ shown, onToggle }: { shown: boolean; onToggle: () =>
 export function RegisterForm() {
   const navigate = useNavigate()
   const id = useId()
+  const t = useT()
+  const f = t.auth.form
 
   // ⚠️ Đổi tên register → registerAccount NGAY TỪ ĐẦU để không bị shadow bởi useForm
   const { register: registerAccount, loginWithGoogle, verifyEmail, resendOtp } = useAuth()
@@ -115,7 +119,7 @@ export function RegisterForm() {
     setNotice(null)
 
     if (stage === 'verify' && !OTP_PATTERN.test(values.code)) {
-      setError('code', { type: 'manual', message: 'Mã xác minh phải gồm 6 chữ số.' })
+      setError('code', { type: 'manual', message: t.auth.validation.otpLength })
       return
     }
 
@@ -130,7 +134,7 @@ export function RegisterForm() {
         })
         setPendingEmail(response.email)
         setStage('verify')
-        setNotice(response.message || 'Mã xác minh đã được gửi đến email của bạn.')
+        setNotice(response.message || f.codeSent)
         setNoticeTone('info')
       } else {
         await verifyEmail(pendingEmail, values.code)
@@ -138,7 +142,7 @@ export function RegisterForm() {
         { replace: true },)
       }
     } catch (error) {
-      showApiFailure(error, 'Không thể kết nối máy chủ.')
+      showApiFailure(error, f.serverUnreachable)
     } finally {
       setSubmitting(false)
     }
@@ -154,7 +158,7 @@ export function RegisterForm() {
       setNotice(response.message)
       setNoticeTone('info')
     } catch (error) {
-      showApiFailure(error, 'Không thể gửi lại mã xác minh.')
+      showApiFailure(error, f.resendFailed)
     } finally {
       setResending(false)
     }
@@ -162,7 +166,7 @@ export function RegisterForm() {
 
   async function handleGoogleCredential(credential: string) {
     if (!agreed) {
-      setError('agree', { message: 'Bạn cần đồng ý Điều khoản sử dụng và Chính sách bảo mật trước khi đăng ký bằng Google.' })
+      setError('agree', { message: t.auth.validation.agreeGoogle })
       setFocus('agree')
       return
     }
@@ -175,7 +179,7 @@ export function RegisterForm() {
       }
       navigate(authRoutes.dashboard, { replace: true })
     } catch (error) {
-      showApiFailure(error, 'Google từ chối đăng ký.')
+      showApiFailure(error, f.googleRejectedRegister)
     }
   }
 
@@ -203,38 +207,38 @@ export function RegisterForm() {
         <div className="flex flex-col gap-4">
           <TextField
             id={`${id}-name`}
-            label="Họ và tên"
+            label={f.fullName}
             requiredMark
             aria-required
             leadingIcon={UserRound}
             type="text"
             autoComplete="name"
-            placeholder="Nguyễn Văn A"
+            placeholder={f.fullNamePlaceholder}
             error={errors.fullName?.message}
             {...register('fullName')}
           />
           <TextField
             id={`${id}-email`}
-            label="Email"
+            label={f.email}
             requiredMark
             aria-required
             leadingIcon={Mail}
             type="email"
             autoComplete="email"
-            placeholder="ten@example.com"
+            placeholder={f.emailPlaceholder}
             error={errors.email?.message}
             {...register('email')}
           />
           <div>
             <TextField
               id={`${id}-password`}
-              label="Mật khẩu"
+              label={f.password}
               requiredMark
               aria-required
               leadingIcon={Lock}
               type={showPassword ? 'text' : 'password'}
               autoComplete="new-password"
-              placeholder={`Tối thiểu ${MIN_PASSWORD} ký tự`}
+              placeholder={f.passwordMinPlaceholder(MIN_PASSWORD)}
               error={errors.password?.message}
               endAdornment={<VisibilityToggle shown={showPassword} onToggle={() => setShowPassword((v) => !v)} />}
               {...register('password')}
@@ -243,13 +247,13 @@ export function RegisterForm() {
           </div>
           <TextField
             id={`${id}-confirm`}
-            label="Xác nhận mật khẩu"
+            label={f.confirmPassword}
             requiredMark
             aria-required
             leadingIcon={Lock}
             type={showConfirm ? 'text' : 'password'}
             autoComplete="new-password"
-            placeholder="Nhập lại mật khẩu"
+            placeholder={f.confirmPlaceholder}
             error={errors.confirmPassword?.message}
             endAdornment={<VisibilityToggle shown={showConfirm} onToggle={() => setShowConfirm((v) => !v)} />}
             {...register('confirmPassword')}
@@ -260,14 +264,14 @@ export function RegisterForm() {
       {/* ─── Stage 2: nhập OTP ─── */}
       {stage === 'verify' && (
         <fieldset className="rounded-2xl border border-jade-100 bg-jade-50/40 p-4 sm:p-5">
-          <legend className="sr-only">Xác minh email</legend>
+          <legend className="sr-only">{f.verifyEmail}</legend>
 
           <div className="flex items-start gap-3">
             <MailCheck aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-jade-600" strokeWidth={1.75} />
             <div>
-              <p className="text-sm leading-5 font-semibold text-slate-800">Xác minh email</p>
+              <p className="text-sm leading-5 font-semibold text-slate-800">{f.verifyEmail}</p>
               <p className="mt-0.5 text-xs leading-5 text-slate-500">
-                Nhập mã gồm {OTP_LENGTH} chữ số đã gửi đến{' '}
+                {f.enterCodeSentTo(OTP_LENGTH)}{' '}
                 <strong className="text-slate-800">{pendingEmail}</strong>.
               </p>
             </div>
@@ -304,7 +308,7 @@ export function RegisterForm() {
               className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-jade-200 bg-white px-3 text-sm font-semibold text-jade-700 transition-colors hover:bg-jade-50 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Send aria-hidden="true" className="size-4" />
-              {resending ? 'Đang gửi...' : 'Gửi lại mã'}
+              {resending ? f.sending : f.resendCode}
             </button>
             <button
               type="button"
@@ -312,7 +316,7 @@ export function RegisterForm() {
               disabled={submitting}
               className="text-sm font-medium text-slate-600 hover:text-slate-800 hover:underline disabled:opacity-60"
             >
-              Đổi email
+              {f.changeEmail}
             </button>
           </div>
         </fieldset>
@@ -331,15 +335,15 @@ export function RegisterForm() {
               {...register('agree')}
             />
             <span>
-              Tôi đồng ý với{' '}
+              {f.agreeLead}{' '}
               <ActionLink href={siteLinks.terms} className="font-semibold text-jade-700 hover:underline">
-                Điều khoản sử dụng
+                {f.terms}
               </ActionLink>{' '}
-              và{' '}
+              {f.and}{' '}
               <ActionLink href={siteLinks.privacy} className="font-semibold text-jade-700 hover:underline">
-                Chính sách bảo mật
+                {f.privacy}
               </ActionLink>{' '}
-              của StoryToScene.
+              {f.agreeTail}
             </span>
           </label>
           {errors.agree && (
@@ -358,11 +362,11 @@ export function RegisterForm() {
       >
         {submitting
           ? stage === 'verify'
-            ? 'Đang xác minh...'
-            : 'Đang đăng ký...'
+            ? f.verifying
+            : f.registering
           : stage === 'verify'
-            ? 'Xác minh email và tiếp tục'
-            : 'Đăng ký tài khoản'}
+            ? f.verifyAndContinue
+            : f.registerAccount}
         <ArrowRight aria-hidden="true" className="size-5" />
       </PrimaryButton>
 
@@ -370,7 +374,7 @@ export function RegisterForm() {
 
       {stage === 'details' && (
         <>
-          <OrDivider label="Hoặc" />
+          <OrDivider label={f.orLower} />
           <GoogleLoginButton
             className="h-[52px] gap-3 rounded-xl text-base font-semibold [&_svg]:size-5"
             onCredential={handleGoogleCredential}
@@ -381,9 +385,9 @@ export function RegisterForm() {
 
       {stage === 'details' && (
         <p className="mt-6 text-center text-[15px] leading-6 text-slate-700">
-          Đã có tài khoản?{' '}
+          {f.hasAccount}{' '}
           <Link to={authRoutes.login} className="font-semibold text-jade-600 hover:text-jade-700 hover:underline">
-            Đăng nhập ngay
+            {f.loginNow}
           </Link>
         </p>
       )}

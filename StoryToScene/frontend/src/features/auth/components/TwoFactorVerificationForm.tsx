@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, RotateCw } from 'lucide-react'
 import { useAuth } from '@/auth/useAuth'
+import { useT } from '@/i18n'
 import { isApiError } from '@/lib/api'
 import { FormNotice, PrimaryButton, TextField } from './FormControls'
 import { OtpInput } from './OtpInput'
@@ -12,6 +13,8 @@ type Props = {
 
 export function TwoFactorVerificationForm({ onComplete, onCancel }: Props) {
   const { verifyTwoFactor, resendTwoFactorOtp, cancelTwoFactor } = useAuth()
+  const t = useT()
+  const tf = t.auth.twoFactor
   const [mode, setMode] = useState<'otp' | 'recovery'>('otp')
   const [otp, setOtp] = useState('')
   const [recoveryCode, setRecoveryCode] = useState('')
@@ -25,12 +28,12 @@ export function TwoFactorVerificationForm({ onComplete, onCancel }: Props) {
     setNotice(null)
 
     if (mode === 'otp' && !/^\d{6}$/.test(otp)) {
-      setNotice('Mã xác minh phải gồm 6 chữ số.')
+      setNotice(t.auth.validation.otpLength)
       return
     }
 
     if (mode === 'recovery' && !/^[a-z0-9]{4}-[a-z0-9]{4}$/.test(recoveryCode.trim().toLowerCase())) {
-      setNotice('Mã khôi phục không đúng định dạng.')
+      setNotice(t.auth.validation.recoveryFormat)
       return
     }
 
@@ -43,7 +46,7 @@ export function TwoFactorVerificationForm({ onComplete, onCancel }: Props) {
       )
       onComplete()
     } catch (error) {
-      setNotice(isApiError(error) ? error.message : 'Không thể xác minh. Vui lòng thử lại.')
+      setNotice(isApiError(error) ? error.message : tf.verifyFailed)
     } finally {
       setSubmitting(false)
     }
@@ -57,7 +60,7 @@ export function TwoFactorVerificationForm({ onComplete, onCancel }: Props) {
       setNotice(response.message)
       setNoticeTone('info')
     } catch (error) {
-      setNotice(isApiError(error) ? error.message : 'Không thể gửi lại mã xác minh.')
+      setNotice(isApiError(error) ? error.message : tf.resendFailed)
       setNoticeTone('error')
     } finally {
       setResending(false)
@@ -69,7 +72,7 @@ export function TwoFactorVerificationForm({ onComplete, onCancel }: Props) {
       await cancelTwoFactor()
       onCancel()
     } catch (error) {
-      setNotice(isApiError(error) ? error.message : 'Không thể hủy xác minh. Vui lòng thử lại.')
+      setNotice(isApiError(error) ? error.message : tf.cancelFailed)
       setNoticeTone('error')
     }
   }
@@ -77,13 +80,13 @@ export function TwoFactorVerificationForm({ onComplete, onCancel }: Props) {
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-4">
       <p className="text-sm leading-6 text-slate-600">
-        Tài khoản bật xác thực hai lớp. Nhập mã gửi đến email hoặc sử dụng mã khôi phục.
+        {tf.intro}
       </p>
 
       {mode === 'otp' ? (
         <div>
           <p id="two-factor-otp-label" className="mb-2 text-sm font-semibold text-slate-800">
-            Mã xác minh
+            {tf.code}
           </p>
           <OtpInput
             id="two-factor-otp"
@@ -96,7 +99,7 @@ export function TwoFactorVerificationForm({ onComplete, onCancel }: Props) {
       ) : (
         <TextField
           id="two-factor-recovery-code"
-          label="Mã khôi phục"
+          label={tf.recoveryCode}
           autoComplete="one-time-code"
           autoCapitalize="none"
           placeholder="abcd-1234"
@@ -108,7 +111,7 @@ export function TwoFactorVerificationForm({ onComplete, onCancel }: Props) {
       {notice && <FormNotice tone={noticeTone}>{notice}</FormNotice>}
 
       <PrimaryButton type="submit" disabled={submitting}>
-        {submitting ? 'Đang xác minh...' : 'Xác minh và đăng nhập'}
+        {submitting ? tf.verifying : tf.verifyAndLogin}
         <ArrowRight aria-hidden="true" className="size-4" />
       </PrimaryButton>
 
@@ -120,7 +123,7 @@ export function TwoFactorVerificationForm({ onComplete, onCancel }: Props) {
           className="inline-flex items-center justify-center gap-2 text-sm font-semibold text-jade-700 hover:underline disabled:opacity-60"
         >
           <RotateCw aria-hidden="true" className="size-4" />
-          {resending ? 'Đang gửi...' : 'Gửi lại mã'}
+          {resending ? tf.sending : tf.resend}
         </button>
       ) : null}
 
@@ -132,7 +135,7 @@ export function TwoFactorVerificationForm({ onComplete, onCancel }: Props) {
         }}
         className="text-sm font-semibold text-jade-700 hover:underline"
       >
-        {mode === 'otp' ? 'Dùng mã khôi phục' : 'Dùng mã email'}
+        {mode === 'otp' ? tf.useRecovery : tf.useEmail}
       </button>
 
       <button
@@ -141,7 +144,7 @@ export function TwoFactorVerificationForm({ onComplete, onCancel }: Props) {
         className="inline-flex items-center justify-center gap-1.5 text-sm text-slate-600 hover:text-slate-900"
       >
         <ArrowLeft aria-hidden="true" className="size-4" />
-        Quay lại
+        {tf.back}
       </button>
     </form>
   )

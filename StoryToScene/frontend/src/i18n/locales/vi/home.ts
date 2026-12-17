@@ -123,6 +123,7 @@ export const home = {
     featuredBadge: 'Phổ biến nhất • Tiết kiệm 40%',
     notIncluded: 'Không bao gồm: ',
     checkoutUnavailable: 'Thanh toán trực tuyến sắp ra mắt',
+    buyNow: 'Mua ngay',
     paymentNote: 'Thanh toán quét mã VietQR tự động kích hoạt tài khoản trong 30 giây. Hỗ trợ doanh nghiệp xuất hóa đơn VAT điện tử.',
     refund: 'Cam kết hoàn tiền trong 7 ngày',
     dataSecurity: 'Bảo mật dữ liệu 100%',
