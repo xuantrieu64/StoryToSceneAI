@@ -19,14 +19,12 @@ class GenerateShotVideosJob implements ShouldQueue
 
     public int $timeout = 900;
 
-    public function __construct(public readonly string $aiJobId)
-    {
-    }
+    public function __construct(public readonly string $aiJobId) {}
 
     public function handle(VideoService $videoService): void
     {
         $aiJob = AiJob::with('model')->find($this->aiJobId);
-        if (!$aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {
+        if (! $aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {
             return;
         }
 
@@ -53,7 +51,7 @@ class GenerateShotVideosJob implements ShouldQueue
         }
 
         $aiJob = AiJob::find($this->aiJobId);
-        if (!$aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {
+        if (! $aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {
             return;
         }
 

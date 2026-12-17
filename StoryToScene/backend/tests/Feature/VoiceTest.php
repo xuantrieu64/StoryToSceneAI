@@ -236,7 +236,7 @@ class VoiceTest extends TestCase
             ->assertJsonPath('data.storyboard.shots.0.active_audio.ai_job_id', $jobId);
 
         $expectedChars = mb_strlen('Xin chào, hôm nay trời mưa to quá.', 'UTF-8');
-        $this->assertSame('shot_audios', (new ShotAudio())->getTable());
+        $this->assertSame('shot_audios', (new ShotAudio)->getTable());
         $this->assertDatabaseHas('shot_audios', [
             'shot_id' => $data['shot']->id,
             'tts_voice_id' => $syncedVoiceId,

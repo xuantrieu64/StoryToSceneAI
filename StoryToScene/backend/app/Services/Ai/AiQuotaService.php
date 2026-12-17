@@ -8,6 +8,7 @@ use App\Models\UsageLog;
 use App\Models\User;
 use App\Models\UserQuota;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class AiQuotaService
 {
@@ -107,7 +108,7 @@ class AiQuotaService
                 'project_id' => $projectId,
                 'resource_type' => 'ai_chat',
                 'amount' => 1,
-                'unique_key' => (string) \Illuminate\Support\Str::uuid(),
+                'unique_key' => (string) Str::uuid(),
                 'meta_json' => $meta,
                 'created_at' => now(),
             ]);
@@ -182,7 +183,7 @@ class AiQuotaService
         ?string $aiJobId = null
     ): array {
         return DB::transaction(function () use ($user, $tier, $projectId, $uniqueKey, $aiJobId) {
-            $resolvedKey = $uniqueKey ?: (string) \Illuminate\Support\Str::uuid();
+            $resolvedKey = $uniqueKey ?: (string) Str::uuid();
 
             // Chống trừ trùng nếu job chạy lại với cùng unique_key
             if (UsageLog::where('unique_key', $resolvedKey)->exists()) {
@@ -260,7 +261,7 @@ class AiQuotaService
 
         if ($remaining < $requiredChars) {
             throw new QuotaExceededException(
-                "Bạn chỉ còn " . number_format($remaining, 0, ',', '.') . "/" . number_format($limit, 0, ',', '.') . " ký tự lồng tiếng trong chu kỳ này của gói {$plan?->name}. Vui lòng nâng cấp gói hoặc chờ chu kỳ mới."
+                'Bạn chỉ còn '.number_format($remaining, 0, ',', '.').'/'.number_format($limit, 0, ',', '.')." ký tự lồng tiếng trong chu kỳ này của gói {$plan?->name}. Vui lòng nâng cấp gói hoặc chờ chu kỳ mới."
             );
         }
 
@@ -285,7 +286,7 @@ class AiQuotaService
         }
 
         return DB::transaction(function () use ($user, $chars, $projectId, $uniqueKey, $aiJobId) {
-            $resolvedKey = $uniqueKey ?: (string) \Illuminate\Support\Str::uuid();
+            $resolvedKey = $uniqueKey ?: (string) Str::uuid();
 
             // Chống trừ trùng nếu job chạy lại với cùng unique_key
             if (UsageLog::where('unique_key', $resolvedKey)->exists()) {

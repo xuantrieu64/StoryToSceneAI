@@ -20,7 +20,7 @@ class GoogleIdentityService
         }
 
         $clientId = config('services.google.client_id');
-        if (!is_string($clientId) || $clientId === '') {
+        if (! is_string($clientId) || $clientId === '') {
             throw new RuntimeException('Google OAuth is not configured.');
         }
 
@@ -36,7 +36,7 @@ class GoogleIdentityService
             );
         }
 
-        if (!$response->successful()) {
+        if (! $response->successful()) {
             throw new AuthException(
                 AuthErrorCode::INVALID_CREDENTIALS,
                 'The Google credential is invalid or has expired.',
@@ -53,7 +53,7 @@ class GoogleIdentityService
         $issuedAt = (int) ($payload['iat'] ?? 0);
         $emailVerified = ($payload['email_verified'] ?? false);
 
-        if (!in_array($issuer, ['accounts.google.com', 'https://accounts.google.com'], true)
+        if (! in_array($issuer, ['accounts.google.com', 'https://accounts.google.com'], true)
             || $audience !== $clientId
             || $subject === ''
             || $email === ''

@@ -116,7 +116,7 @@ class StoryService
 
         if ($totalWords > self::MAX_IMPORT_WORDS) {
             throw ValidationException::withMessages([
-                'chapters' => ['Tổng số chữ vượt quá giới hạn ' . number_format(self::MAX_IMPORT_WORDS) . ' chữ.'],
+                'chapters' => ['Tổng số chữ vượt quá giới hạn '.number_format(self::MAX_IMPORT_WORDS).' chữ.'],
             ]);
         }
 
@@ -209,7 +209,7 @@ class StoryService
                 $updates['word_count'] = $this->countWords($content);
             }
 
-            if (!empty($updates)) {
+            if (! empty($updates)) {
                 $chapter->update($updates);
                 $project->update([
                     'word_count' => (int) $project->chapters()->sum('word_count'),

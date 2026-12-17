@@ -20,8 +20,7 @@ class AiJobController extends Controller
     public function __construct(
         private AiQuotaService $aiQuotaService,
         private CreditWalletService $creditWalletService,
-    ) {
-    }
+    ) {}
 
     public function show(Request $request, Project $project, AiJob $aiJob): JsonResponse
     {

@@ -3,8 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AdaptationStrategy extends Model
 {
@@ -38,5 +38,4 @@ class AdaptationStrategy extends Model
     {
         return $this->belongsTo(Project::class, 'project_id');
     }
-
 }

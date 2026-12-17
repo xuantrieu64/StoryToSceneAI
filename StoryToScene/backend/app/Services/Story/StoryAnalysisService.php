@@ -22,9 +22,7 @@ class StoryAnalysisService
         'The', 'And', 'But', 'Then', 'When', 'After', 'Before', 'While', 'She', 'He', 'They',
     ];
 
-    public function __construct(private StoryService $storyService)
-    {
-    }
+    public function __construct(private StoryService $storyService) {}
 
     /**
      * Phân tích sự kiện cho các chương được chọn (hoặc toàn bộ chương của dự án).
@@ -34,7 +32,7 @@ class StoryAnalysisService
         $this->storyService->authorizeProject($user, $project);
 
         $query = $project->chapters()->orderBy('chapter_number');
-        if (!empty($chapterIds)) {
+        if (! empty($chapterIds)) {
             $query->whereIn('id', $chapterIds);
         }
 
@@ -182,9 +180,9 @@ class StoryAnalysisService
             }
         }
 
-        if (!empty($buffer)) {
-            if (!empty($beats) && $bufferWords < 35) {
-                $beats[count($beats) - 1] .= "\n" . implode("\n", $buffer);
+        if (! empty($buffer)) {
+            if (! empty($beats) && $bufferWords < 35) {
+                $beats[count($beats) - 1] .= "\n".implode("\n", $buffer);
             } else {
                 $beats[] = implode("\n", $buffer);
             }
@@ -204,7 +202,7 @@ class StoryAnalysisService
         $result = '';
 
         foreach ($sentences as $sentence) {
-            $candidate = $result === '' ? $sentence : $result . ' ' . $sentence;
+            $candidate = $result === '' ? $sentence : $result.' '.$sentence;
             if (mb_strlen($candidate) > 240 && $result !== '') {
                 break;
             }
@@ -212,7 +210,7 @@ class StoryAnalysisService
         }
 
         if (mb_strlen($result) > 260) {
-            return rtrim(mb_substr($result, 0, 237)) . '...';
+            return rtrim(mb_substr($result, 0, 237)).'...';
         }
 
         return $result;
@@ -229,7 +227,7 @@ class StoryAnalysisService
         if (preg_match_all('/(?:^|\n)\s*([\p{Lu}][\p{L}\s]{1,25}?)\s*:/mu', $segment, $speakerMatches)) {
             foreach ($speakerMatches[1] as $name) {
                 $name = trim($name);
-                if (!in_array($name, self::STOP_WORDS, true)) {
+                if (! in_array($name, self::STOP_WORDS, true)) {
                     $found[$name] = true;
                 }
             }
@@ -239,7 +237,7 @@ class StoryAnalysisService
         if (preg_match_all('/\b(\p{Lu}\p{Ll}+(?:\s+\p{Lu}\p{Ll}+){1,2})\b/u', $segment, $nameMatches)) {
             foreach ($nameMatches[1] as $name) {
                 $firstWord = explode(' ', $name)[0];
-                if (!in_array($firstWord, self::STOP_WORDS, true)) {
+                if (! in_array($firstWord, self::STOP_WORDS, true)) {
                     $found[$name] = true;
                 }
             }
@@ -296,7 +294,7 @@ class StoryAnalysisService
             return 'fast';
         }
 
-        if (!$hasDialogue && $wordCount >= 140) {
+        if (! $hasDialogue && $wordCount >= 140) {
             return 'slow';
         }
 
@@ -347,7 +345,7 @@ class StoryAnalysisService
             return mb_substr($first, 0, 320);
         }
 
-        $combined = mb_substr($first, 0, 150) . ' ... ' . mb_substr($highlight, 0, 150);
+        $combined = mb_substr($first, 0, 150).' ... '.mb_substr($highlight, 0, 150);
 
         return mb_substr($combined, 0, 320);
     }

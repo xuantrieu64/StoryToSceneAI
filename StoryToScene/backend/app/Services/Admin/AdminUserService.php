@@ -15,6 +15,7 @@ use App\Services\UserPresenceService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -26,8 +27,7 @@ class AdminUserService
         private readonly TokenService $tokens,
         private readonly UserPresenceService $presence,
         private readonly CreditWalletService $creditWalletService,
-    ) {
-    }
+    ) {}
 
     /**
      * Thống kê tổng quan 4 thẻ KPI + danh sách gói cước + số người đang online.
@@ -566,7 +566,7 @@ class AdminUserService
     /**
      * Tạo chuỗi xu hướng tích luỹ 14 ngày dựa trên biến động thực tế theo ngày.
      *
-     * @param  \Illuminate\Support\Collection<string, int|string>  $eventsByDay
+     * @param  Collection<string, int|string>  $eventsByDay
      * @return list<int>
      */
     private function buildCumulativeSeries(int $currentCount, $eventsByDay, int $days): array

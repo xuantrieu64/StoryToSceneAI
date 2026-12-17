@@ -49,7 +49,7 @@ class VideoPromptSanitizer
 
         if ($raw === '' || $this->containsVietnameseDiacritics($raw)) {
             $desc = trim((string) $shot->description);
-            if ($raw === '' && $desc !== '' && !$this->containsVietnameseDiacritics($desc)) {
+            if ($raw === '' && $desc !== '' && ! $this->containsVietnameseDiacritics($desc)) {
                 $raw = $desc;
             } else {
                 $raw = $this->buildDefaultEnglishMotion($shot);
@@ -59,17 +59,17 @@ class VideoPromptSanitizer
         $sanitized = $this->downgradeRiskyMotionTerms($raw);
 
         $cameraInstruction = $this->mapCameraMovement($shot->camera_movement);
-        if (!str_contains(strtolower($sanitized), strtolower($cameraInstruction)) && !str_contains(strtolower($sanitized), 'camera:')) {
-            $sanitized = rtrim($sanitized, ". \t\n\r\0\x0B") . ". Camera: {$cameraInstruction}.";
+        if (! str_contains(strtolower($sanitized), strtolower($cameraInstruction)) && ! str_contains(strtolower($sanitized), 'camera:')) {
+            $sanitized = rtrim($sanitized, ". \t\n\r\0\x0B").". Camera: {$cameraInstruction}.";
         }
 
         $negative = trim((string) ($project->context?->negative_prompt ?? ''));
         $avoidClause = $negative !== ''
-            ? "{$negative}, " . self::DEFAULT_NEGATIVE_GUARD
+            ? "{$negative}, ".self::DEFAULT_NEGATIVE_GUARD
             : self::DEFAULT_NEGATIVE_GUARD;
 
-        if (!str_contains(strtolower($sanitized), 'avoid:')) {
-            $candidate = rtrim($sanitized, ' ') . " Avoid: {$avoidClause}.";
+        if (! str_contains(strtolower($sanitized), 'avoid:')) {
+            $candidate = rtrim($sanitized, ' ')." Avoid: {$avoidClause}.";
         } else {
             $candidate = $sanitized;
         }
@@ -78,7 +78,7 @@ class VideoPromptSanitizer
             return $candidate;
         }
 
-        return rtrim(mb_substr($candidate, 0, self::MAX_MOTION_PROMPT_CHARS - 3, 'UTF-8')) . '...';
+        return rtrim(mb_substr($candidate, 0, self::MAX_MOTION_PROMPT_CHARS - 3, 'UTF-8')).'...';
     }
 
     public function computeClipKey(
@@ -125,6 +125,7 @@ class VideoPromptSanitizer
             /** @var Shot $shot */
             if ($shot->active_image_variant_id === null || $shot->activeImageVariant === null) {
                 $skippedMissingFrame[] = (int) $shot->shot_number;
+
                 continue;
             }
 
@@ -142,11 +143,12 @@ class VideoPromptSanitizer
             );
 
             if (
-                !$isExplicitShotSelection
+                ! $isExplicitShotSelection
                 && $shot->activeVideoVariant !== null
                 && $shot->activeVideoVariant->clip_key === $clipKey
             ) {
                 $skippedUpToDate[] = (int) $shot->shot_number;
+
                 continue;
             }
 

@@ -3,17 +3,14 @@
 namespace App\Services\Project;
 
 use App\Exceptions\QuotaExceededException;
-use App\Models\Plan;
 use App\Models\Project;
 use App\Models\ProjectContext;
 use App\Models\User;
-use App\Models\UserQuota;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\GeminiService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 class ProjectService
@@ -21,9 +18,7 @@ class ProjectService
     public function __construct(
         private GeminiService $gemini,
         private AiQuotaService $aiQuotaService,
-    ) {
-    }
-
+    ) {}
 
     public function getProjectQuota(User $user): array
     {
@@ -72,7 +67,7 @@ class ProjectService
                 'status' => 'draft',
             ]);
 
-            if (!empty($data['context'])) {
+            if (! empty($data['context'])) {
                 $project->projectContext()->create([
                     'era' => $data['context']['era'] ?? null,
                     'people' => $data['context']['people'] ?? null,
@@ -131,14 +126,14 @@ class ProjectService
             ])
             ->orderByDesc('created_at');
 
-        if (!empty($filters['status'])) {
+        if (! empty($filters['status'])) {
             $query->where('status', $filters['status']);
         } else {
             $query->whereNotIn('status', ['archived']);
         }
 
-        if (!empty($filters['search'])) {
-            $query->where('title', 'like', '%' . $filters['search'] . '%');
+        if (! empty($filters['search'])) {
+            $query->where('title', 'like', '%'.$filters['search'].'%');
         }
 
         $perPage = (int) ($filters['per_page'] ?? 15);
@@ -159,23 +154,23 @@ class ProjectService
                 'target_language', 'aspect_ratio', 'summary',
             ]));
 
-            if (!empty($projectFields)) {
+            if (! empty($projectFields)) {
                 $project->update($projectFields);
             }
 
             if (array_key_exists('context', $data) && is_array($data['context'])) {
                 $contextFields = array_filter([
-                    'era'             => $data['context']['era'] ?? null,
-                    'people'          => $data['context']['people'] ?? null,
-                    'place'           => $data['context']['place'] ?? null,
-                    'costume'         => $data['context']['costume'] ?? null,
-                    'architecture'    => $data['context']['architecture'] ?? null,
-                    'signage_text'    => $data['context']['signage_text'] ?? null,
-                    'life_details'    => $data['context']['life_details'] ?? null,
+                    'era' => $data['context']['era'] ?? null,
+                    'people' => $data['context']['people'] ?? null,
+                    'place' => $data['context']['place'] ?? null,
+                    'costume' => $data['context']['costume'] ?? null,
+                    'architecture' => $data['context']['architecture'] ?? null,
+                    'signage_text' => $data['context']['signage_text'] ?? null,
+                    'life_details' => $data['context']['life_details'] ?? null,
                     'negative_prompt' => $data['context']['negative_prompt'] ?? null,
-                ], fn ($v) => !is_null($v));
+                ], fn ($v) => ! is_null($v));
 
-                if (!empty($contextFields)) {
+                if (! empty($contextFields)) {
                     $project->context()->updateOrCreate(
                         ['project_id' => $project->id],
                         $contextFields
@@ -184,13 +179,13 @@ class ProjectService
             }
 
             DB::table('activity_logs')->insert([
-                'user_id'     => $user->id,
-                'project_id'  => $project->id,
-                'action'      => 'UPDATE_PROJECT',
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'action' => 'UPDATE_PROJECT',
                 'entity_name' => 'projects',
-                'entity_id'   => (string) $project->id,
-                'meta_json'   => json_encode(['changed_fields' => array_keys($data)]),
-                'created_at'  => now(),
+                'entity_id' => (string) $project->id,
+                'meta_json' => json_encode(['changed_fields' => array_keys($data)]),
+                'created_at' => now(),
             ]);
 
             $fresh = $project->fresh(['visualStyle', 'storytellingStyle', 'context']);
@@ -211,12 +206,12 @@ class ProjectService
             $project->delete(); // SoftDeletes → set deleted_at
 
             DB::table('activity_logs')->insert([
-                'user_id'     => $user->id,
-                'project_id'  => $project->id,
-                'action'      => 'DELETE_PROJECT',
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'action' => 'DELETE_PROJECT',
                 'entity_name' => 'projects',
-                'entity_id'   => (string) $project->id,
-                'created_at'  => now(),
+                'entity_id' => (string) $project->id,
+                'created_at' => now(),
             ]);
         });
     }
@@ -272,18 +267,18 @@ class ProjectService
             ]);
 
             DB::table('activity_logs')->insert([
-                'user_id'     => $user->id,
-                'project_id'  => $project->id,
-                'action'      => 'SUGGEST_PROJECT_CONTEXT',
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'action' => 'SUGGEST_PROJECT_CONTEXT',
                 'entity_name' => 'project_contexts',
-                'entity_id'   => (string) $context->id,
-                'meta_json'   => json_encode(['source' => 'ai']),
-                'created_at'  => now(),
+                'entity_id' => (string) $context->id,
+                'meta_json' => json_encode(['source' => 'ai']),
+                'created_at' => now(),
             ]);
 
             return [
                 'context' => $context->fresh(),
-                'quota'   => $quota,
+                'quota' => $quota,
             ];
         });
     }
@@ -299,31 +294,31 @@ class ProjectService
                 $block = ["### {$chapterTitle}"];
 
                 if (filled($chapter->summary)) {
-                    $block[] = 'Tóm tắt: ' . trim((string) $chapter->summary);
+                    $block[] = 'Tóm tắt: '.trim((string) $chapter->summary);
                 }
 
                 if ($chapter->events->isNotEmpty()) {
                     $eventLines = [];
                     foreach ($chapter->events->take(20) as $event) {
                         $loc = filled($event->location_setting) ? "[{$event->location_setting}] " : '';
-                        $chars = is_array($event->characters_json) && !empty($event->characters_json)
-                            ? ' (Nhân vật: ' . implode(', ', array_slice($event->characters_json, 0, 6)) . ')'
+                        $chars = is_array($event->characters_json) && ! empty($event->characters_json)
+                            ? ' (Nhân vật: '.implode(', ', array_slice($event->characters_json, 0, 6)).')'
                             : '';
-                        $eventLines[] = '- ' . $loc . trim((string) $event->description) . $chars;
+                        $eventLines[] = '- '.$loc.trim((string) $event->description).$chars;
                     }
-                    $block[] = "Các sự kiện đã bóc tách:\n" . implode("\n", $eventLines);
+                    $block[] = "Các sự kiện đã bóc tách:\n".implode("\n", $eventLines);
                 }
 
                 $rawChapter = trim((string) ($chapter->content ?? ''));
                 if ($rawChapter !== '') {
                     $maxLen = $chapter->events->isNotEmpty() ? 1000 : 2200;
-                    $block[] = 'Trích đoạn truyện: ' . $this->excerptText($rawChapter, $maxLen);
+                    $block[] = 'Trích đoạn truyện: '.$this->excerptText($rawChapter, $maxLen);
                 }
 
                 $parts[] = implode("\n", $block);
             }
         } elseif (filled($project->storySource?->raw_content)) {
-            $parts[] = "Nội dung truyện gốc:\n" . $this->excerptText((string) $project->storySource->raw_content, 6000);
+            $parts[] = "Nội dung truyện gốc:\n".$this->excerptText((string) $project->storySource->raw_content, 6000);
         }
 
         return trim(implode("\n\n", $parts));
@@ -392,7 +387,7 @@ PROMPT;
             $metaLines[] = "Tóm tắt dự án: {$project->summary}";
         }
 
-        $userPrompt = implode("\n", $metaLines) . "\n\n=== DỮ LIỆU TRUYỆN ===\n{$storyDigest}";
+        $userPrompt = implode("\n", $metaLines)."\n\n=== DỮ LIỆU TRUYỆN ===\n{$storyDigest}";
 
         return [$systemPrompt, $userPrompt];
     }
@@ -404,13 +399,13 @@ PROMPT;
     private function normalizeSuggestedContext(array $raw): array
     {
         $limits = [
-            'era'             => 255,
-            'people'          => 500,
-            'place'           => 500,
-            'costume'         => 500,
-            'architecture'    => 500,
-            'signage_text'    => 255,
-            'life_details'    => 500,
+            'era' => 255,
+            'people' => 500,
+            'place' => 500,
+            'costume' => 500,
+            'architecture' => 500,
+            'signage_text' => 255,
+            'life_details' => 500,
             'negative_prompt' => 2000,
         ];
 
@@ -420,8 +415,9 @@ PROMPT;
             if (is_array($val)) {
                 $val = implode(', ', array_filter(array_map('strval', $val)));
             }
-            if (!is_string($val)) {
+            if (! is_string($val)) {
                 $normalized[$key] = null;
+
                 continue;
             }
             $trimmed = trim($val);

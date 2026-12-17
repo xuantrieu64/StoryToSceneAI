@@ -16,9 +16,7 @@ use RuntimeException;
 
 class ScriptAssistantController extends Controller
 {
-    public function __construct(private ScriptAssistantService $service)
-    {
-    }
+    public function __construct(private ScriptAssistantService $service) {}
 
     public function show(Request $request, Project $project): JsonResponse
     {

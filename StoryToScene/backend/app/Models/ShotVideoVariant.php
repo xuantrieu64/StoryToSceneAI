@@ -3,8 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ShotVideoVariant extends Model
 {
@@ -46,5 +46,4 @@ class ShotVideoVariant extends Model
     {
         return $this->belongsTo(ShotImageVariant::class, 'source_image_variant_id');
     }
-
 }

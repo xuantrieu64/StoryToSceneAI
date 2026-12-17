@@ -27,7 +27,7 @@ class AuthController extends Controller
 
         $credentials['email'] = strtolower(trim($credentials['email']));
 
-        if (!Auth::attempt($credentials, $request->boolean('remember'))) {
+        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
             throw ValidationException::withMessages([
                 'email' => __('Email hoặc mật khẩu không chính xác.'),
             ]);
@@ -76,7 +76,7 @@ class AuthController extends Controller
 
         $user = User::where('google_id', $identity['google_id'])->first();
 
-        if (!$user) {
+        if (! $user) {
             $existingEmailUser = User::where('email', $identity['email'])->first();
             if ($existingEmailUser) {
                 throw ValidationException::withMessages([
@@ -85,7 +85,7 @@ class AuthController extends Controller
             }
         }
 
-        if (!$user) {
+        if (! $user) {
             $user = new User([
                 'full_name' => $identity['name'] ?? null,
                 'email' => $identity['email'],

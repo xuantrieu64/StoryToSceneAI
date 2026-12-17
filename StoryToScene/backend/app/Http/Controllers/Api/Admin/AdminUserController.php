@@ -19,9 +19,7 @@ use Illuminate\Validation\Rule;
 /** Quản trị người dùng & theo dõi trạng thái online (yêu cầu auth:sanctum + admin). */
 class AdminUserController extends Controller
 {
-    public function __construct(private readonly AdminUserService $users)
-    {
-    }
+    public function __construct(private readonly AdminUserService $users) {}
 
     public function stats(): JsonResponse
     {

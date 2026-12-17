@@ -7,7 +7,9 @@ use App\Models\User;
 class TokenService
 {
     public const REMEMBER_TTL_DAYS = 30;
+
     public const SESSION_TTL_HOURS = 2;
+
     public const CHALLENGE_TTL_MINUTES = 10;
 
     /**
