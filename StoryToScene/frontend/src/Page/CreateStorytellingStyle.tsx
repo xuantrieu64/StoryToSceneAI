@@ -1,16 +1,13 @@
 import { StyleCreatorPage } from '@/features/styles/StyleCreatorPage'
+import { useT } from '@/i18n'
 
 export default function CreateStorytellingStylePage() {
+  const copy = useT().dashboard.styleCreator.storytelling
   return (
     <StyleCreatorPage
       config={{
-        styleName: 'Storytelling Style',
-        subtitle: 'Thêm phong cách kể chuyện cho StoryToSceneAI.',
-        namePlaceholder: 'Ví dụ: Điện ảnh nhịp chậm',
-        descriptionPlaceholder: 'Mô tả phong cách kể chuyện...',
+        ...copy,
         promptField: 'narration_prompt',
-        promptLabel: 'Narration Prompt',
-        promptPlaceholder: 'Detailed narration style prompt...',
         endpoint: '/storytelling-styles',
         inputId: 'storytelling-style-image',
       }}

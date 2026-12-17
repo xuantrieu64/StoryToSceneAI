@@ -1,3 +1,4 @@
+import { getT } from '@/i18n'
 import type { CreateProjectInput, Project as DashboardProject, ProjectSetting } from '../types/project'
 import type {
   CreateProjectPayload,
@@ -8,7 +9,7 @@ import type {
 
 function requiredStyleId(id: number | null, label: string): number {
   if (id === null || !Number.isInteger(id) || id <= 0) {
-    throw new Error(`Vui lòng chọn ${label}.`)
+    throw new Error(getT().dashboard.form.styleRequired(label))
   }
 
   return id
@@ -35,8 +36,8 @@ export function toCreateProjectPayload(input: CreateProjectInput): CreateProject
     title: input.name.trim(),
     genre: input.genre.trim(),
     summary: input.summary.trim() || null,
-    visual_style_id: requiredStyleId(input.visualStyleId, 'phong cách hình ảnh'),
-    storytelling_style_id: requiredStyleId(input.storytellingStyleId, 'phong cách kể chuyện'),
+    visual_style_id: requiredStyleId(input.visualStyleId, getT().dashboard.form.visualStyleLabel),
+    storytelling_style_id: requiredStyleId(input.storytellingStyleId, getT().dashboard.form.storytellingStyleLabel),
     target_language: input.aiLanguage,
     aspect_ratio: input.aspectRatio,
     context: contextPayload(input.setting, false),

@@ -10,6 +10,7 @@
  *  TODO(api): thay bằng API nhân vật + tạo ảnh khi backend sẵn sàng.
  * ============================================================================
  */
+import { getT } from '@/i18n'
 import type { GenerationTierId } from '../types/generation-tier'
 
 export type EntityKind = 'character' | 'location' | 'prop'
@@ -232,4 +233,9 @@ export const isApproved = (character: Character, now = Date.now()) => {
   return active !== undefined && character.lockAppearance && versionStatus(active, now) === 'ready'
 }
 
-export const KIND_LABELS: Record<EntityKind, string> = { character: 'Nhân vật', location: 'Địa điểm', prop: 'Đạo cụ' }
+/** Nhãn loại thực thể theo ngôn ngữ giao diện hiện tại (đọc tại thời điểm truy cập). */
+export const KIND_LABELS: Record<EntityKind, string> = {
+  get character() { return getT().characters.kinds.character },
+  get location() { return getT().characters.kinds.location },
+  get prop() { return getT().characters.kinds.prop },
+}

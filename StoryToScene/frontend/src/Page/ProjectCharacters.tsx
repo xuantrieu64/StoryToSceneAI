@@ -19,12 +19,14 @@ import { ProjectLayout } from '@/features/project/components/ProjectLayout'
 import { loadScripts } from '@/features/script/lib/script-storage'
 import { isApiError } from '@/lib/api'
 import { characterService, type ImageQuotaSummary } from '@/services/characterService'
+import { getT, useT } from '@/i18n'
 
 /**
  * Màn hình Nhân vật (/projects/:projectId/characters).
  * Danh sách từ project_assets (asset_type = 'character'), lọc theo tập đang chọn.
  */
 function ProjectCharacters() {
+  const t = useT()
   const { projectId } = useParams()
   const navigate = useNavigate()
   const [episodeId, setEpisodeId] = useState<string | null>(null)
@@ -48,7 +50,7 @@ function ProjectCharacters() {
       })
       .catch((error) => {
         if (cancelled) return
-        toast.error(isApiError(error) ? error.message : 'Không tải được danh sách nhân vật.')
+        toast.error(isApiError(error) ? error.message : getT().characters.page.loadFailed)
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -93,11 +95,11 @@ function ProjectCharacters() {
       saveCharacters(projectId, next)
       reloadProject()
       setForm((state) => ({ ...state, open: false }))
-      toast.success(`Đã thêm nhân vật “${res.character.name}”`)
+      toast.success(t.characters.page.added(res.character.name))
       navigate(projectPaths.characterDetail(projectId, res.character.id))
       return true
     } catch (error) {
-      toast.error(isApiError(error) ? error.message : 'Không lưu được nhân vật.')
+      toast.error(isApiError(error) ? error.message : t.characters.page.saveFailed)
       return false
     }
   }
@@ -120,14 +122,14 @@ function ProjectCharacters() {
       )}
       active="characters"
       projectId={projectId}
-      subtitle={() => `${characters.length} nhân vật · ${approvedCount} đã duyệt`}
-      title="Nhân vật"
+      subtitle={() => t.characters.page.subtitle(characters.length, approvedCount)}
+      title={t.characters.kinds.character}
     >
       {(project, { reloadProject }) => (
         <>
           {loading ? (
             <div className="rounded-xl border border-[#e5e7eb] bg-white px-5 py-12 text-center text-sm text-[#6b7280]" role="status">
-              Đang tải danh sách nhân vật…
+              {t.characters.page.loading}
             </div>
           ) : (
             <CharacterWorkspace
@@ -148,7 +150,7 @@ function ProjectCharacters() {
             open={form.open}
             validateName={(kind, name) => {
               const taken = findByName(allCharacters, kind, name)
-              return taken ? `Đã có “${taken.name}” trong dự án. Tên dùng để nhận diện nên không được trùng.` : null
+              return taken ? t.characters.nameTaken(taken.name) : null
             }}
           />
         </>

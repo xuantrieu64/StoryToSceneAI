@@ -5,12 +5,15 @@ import { Sidebar } from '@/features/Dashboard/Sidebar/Sidebar'
 import { FormNotice, PrimaryButton, TextField } from '@/features/auth/components/FormControls'
 import { OtpInput } from '@/features/auth/components/OtpInput'
 import { useAuth } from '@/auth/useAuth'
+import { useT } from '@/i18n'
 import { isApiError } from '@/lib/api'
 import type { RecoveryCodesResponse } from '@/types/auth'
 
 type SecurityAction = 'enable' | 'disable' | 'regenerate'
 
 function AccountSecurity() {
+  const t = useT()
+  const sec = t.auth.security
   const {
     user,
     requestTwoFactorEnable,
@@ -106,7 +109,7 @@ function AccountSecurity() {
         setExpiresIn(166)
       }
     } catch (error) {
-      showError(error, 'Không thể gửi mã xác minh.')
+      showError(error, sec.sendFailed)
     } finally {
       setSubmitting(false)
     }
@@ -124,7 +127,7 @@ function AccountSecurity() {
     event.preventDefault()
     if (!action) return
     if (!/^\d{6}$/.test(otp)) {
-      setNotice('Mã xác minh phải gồm 6 chữ số.')
+      setNotice(t.auth.validation.otpLength)
       setNoticeTone('error')
       return
     }
@@ -168,7 +171,7 @@ function AccountSecurity() {
       }
       setPassword('')
     } catch (error) {
-      showError(error, 'Không thể xác minh mã.')
+      showError(error, sec.verifyFailed)
     } finally {
       setSubmitting(false)
     }
@@ -181,10 +184,10 @@ function AccountSecurity() {
         <div className="mx-auto max-w-3xl">
           <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-jade-700">Tài khoản</p>
-              <h1 className="mt-1 text-2xl font-bold">Bảo mật tài khoản</h1>
+              <p className="text-sm font-semibold text-jade-700">{sec.eyebrow}</p>
+              <h1 className="mt-1 text-2xl font-bold">{sec.title}</h1>
               <p className="mt-2 text-sm leading-6 text-slate-600">
-                Quản lý xác thực hai lớp và mã khôi phục cho {user?.email}.
+                {sec.description(user?.email ?? '')}
               </p>
             </div>
             <CreativeCreditsBadge />
@@ -198,11 +201,11 @@ function AccountSecurity() {
                   : <ShieldOff aria-hidden="true" className="size-6" />}
               </span>
               <div className="min-w-0 flex-1">
-                <h2 className="m-0 text-lg font-semibold">Xác thực hai lớp</h2>
+                <h2 className="m-0 text-lg font-semibold">{sec.twoFactorTitle}</h2>
                 <p className="mt-1 text-sm leading-6 text-slate-600">
                   {twoFactorEnabled
-                    ? `Đang bật · còn ${user?.two_factor_recovery_codes_remaining ?? 0} mã khôi phục.`
-                    : 'Đang tắt. Bật tính năng này để tăng bảo vệ cho tài khoản.'}
+                    ? sec.enabledStatus(user?.two_factor_recovery_codes_remaining ?? 0)
+                    : sec.disabledStatus}
                 </p>
               </div>
               {!action && (
@@ -211,7 +214,7 @@ function AccountSecurity() {
                   className="w-auto shrink-0 px-4"
                   onClick={() => begin(twoFactorEnabled ? 'disable' : 'enable')}
                 >
-                  {twoFactorEnabled ? 'Tắt 2FA' : 'Bật 2FA'}
+                  {twoFactorEnabled ? sec.disable2fa : sec.enable2fa}
                 </PrimaryButton>
               )}
             </div>
@@ -219,15 +222,15 @@ function AccountSecurity() {
             {otpRequested && action === 'regenerate' && (
               <form noValidate onSubmit={confirmAction} className="mt-6 border-t border-slate-100 pt-5">
                 <h3 className="text-base font-semibold">
-                  Tạo lại mã khôi phục
+                  {sec.regenerateTitle}
                 </h3>
                 <p className="mt-1 text-sm leading-6 text-slate-600">
-                  Nhập mật khẩu hiện tại nếu tài khoản có mật khẩu. Máy chủ sẽ gửi mã xác minh đến email của bạn.
+                  {sec.passwordHint}
                 </p>
                 <TextField
                   id="security-password"
                   className="mt-4"
-                  label="Mật khẩu hiện tại (không bắt buộc với đăng nhập Google)"
+                  label={sec.currentPassword}
                   type="password"
                   autoComplete="current-password"
                   value={password}
@@ -240,7 +243,7 @@ function AccountSecurity() {
                     disabled={submitting}
                     onClick={() => void requestCode(action ?? 'regenerate')}
                   >
-                    {submitting ? 'Đang gửi...' : action === 'regenerate' ? 'Gửi mã tạo lại' : 'Gửi mã xác minh'}
+                    {submitting ? sec.sending : action === 'regenerate' ? sec.sendRegenerateCode : sec.sendCode}
                     <ArrowRight aria-hidden="true" className="size-4" />
                   </PrimaryButton>
                   <button
@@ -248,14 +251,14 @@ function AccountSecurity() {
                     className="rounded-lg px-4 text-sm font-semibold text-slate-600 hover:bg-slate-100"
                     onClick={() => setAction(null)}
                   >
-                    Hủy
+                    {t.common.cancel}
                   </button>
                 </div>
 
                 {action && (
                   <div className="mt-5">
                     <p id="security-otp-label" className="mb-2 text-sm font-semibold text-slate-800">
-                      Mã xác minh
+                      {sec.code}
                     </p>
                     <OtpInput
                       id="security-otp"
@@ -265,7 +268,7 @@ function AccountSecurity() {
                       describedBy="security-otp-label"
                     />
                     <PrimaryButton type="submit" className="mt-4 w-auto px-4" disabled={submitting}>
-                      {submitting ? 'Đang xác minh...' : 'Xác nhận'}
+                      {submitting ? sec.verifying : sec.confirm}
                     </PrimaryButton>
                   </div>
                 )}
@@ -278,9 +281,9 @@ function AccountSecurity() {
                   <div className="flex items-start gap-3">
                     <KeyRound aria-hidden="true" className="mt-0.5 size-5 text-slate-500" />
                     <div>
-                      <h3 className="m-0 text-sm font-semibold">Mã khôi phục</h3>
+                      <h3 className="m-0 text-sm font-semibold">{sec.recoveryTitle}</h3>
                       <p className="mt-1 text-sm leading-5 text-slate-600">
-                        Mỗi mã chỉ dùng được một lần. Lưu mã mới ở nơi an toàn.
+                        {sec.recoveryHint}
                       </p>
                     </div>
                   </div>
@@ -289,7 +292,7 @@ function AccountSecurity() {
                     className="w-auto px-4"
                     onClick={() => begin('regenerate')}
                   >
-                    Tạo mã mới
+                    {sec.newCodes}
                   </PrimaryButton>
                 </div>
               </div>
@@ -300,9 +303,9 @@ function AccountSecurity() {
 
           {recoveryCodes.length > 0 && (
             <section className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:p-7">
-              <h2 className="text-lg font-semibold text-amber-950">Lưu mã khôi phục</h2>
+              <h2 className="text-lg font-semibold text-amber-950">{sec.saveCodesTitle}</h2>
               <p className="mt-1 text-sm leading-6 text-amber-900">
-                Các mã này chỉ hiển thị lần này. Mỗi mã chỉ dùng được một lần.
+                {sec.saveCodesHint}
               </p>
               <ul className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {recoveryCodes.map((code) => (
@@ -318,7 +321,7 @@ function AccountSecurity() {
 
       {verificationModalOpen && (
         <div
-          aria-label="Nền mờ xác minh"
+          aria-label={sec.modalBackdrop}
           className="fixed inset-0 z-[100] grid place-items-start justify-items-center bg-slate-950/25 px-4 pt-[12vh] backdrop-blur-[1px] sm:pt-[18vh]"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeVerificationModal()
@@ -334,10 +337,10 @@ function AccountSecurity() {
           >
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
               <h2 id="verification-modal-title" className="m-0 text-base font-bold text-slate-900">
-                Nhập mã xác minh
+                {t.auth.form.enterCode}
               </h2>
               <button
-                aria-label="Đóng"
+                aria-label={t.common.close}
                 className="grid size-8 place-items-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
                 onClick={closeVerificationModal}
                 type="button"
@@ -348,13 +351,13 @@ function AccountSecurity() {
 
             <div className="px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
               <p className="m-0 text-sm leading-6 text-slate-600">
-                Chúng tôi đã gửi mã xác minh tới <strong className="text-slate-900">{user?.email}</strong>
+                {sec.codeSentTo} <strong className="text-slate-900">{user?.email}</strong>
                 <br />
-                Bạn vui lòng kiểm tra email để lấy mã.
+                {sec.checkEmail}
               </p>
 
               <p className="mt-4 text-sm text-slate-600">
-                Mã hết hạn sau:{' '}
+                {sec.expiresIn}{' '}
                 <strong className="tabular-nums text-slate-900">
                   {Math.floor(expiresIn / 60).toString().padStart(2, '0')}:{(expiresIn % 60).toString().padStart(2, '0')}
                 </strong>
@@ -373,14 +376,14 @@ function AccountSecurity() {
               </div>
 
               <div className="mt-3 text-sm">
-                <span className="text-slate-500">Chưa nhận được mã? </span>
+                <span className="text-slate-500">{sec.notReceived} </span>
                 <button
                   className="font-semibold text-jade-700 hover:underline disabled:cursor-not-allowed disabled:text-slate-400"
                   disabled={submitting}
                   onClick={() => action && void requestCode(action)}
                   type="button"
                 >
-                  Gửi lại mã
+                  {t.auth.form.resendCode}
                 </button>
               </div>
 
@@ -396,10 +399,10 @@ function AccountSecurity() {
                   onClick={closeVerificationModal}
                   type="button"
                 >
-                  Hủy
+                  {t.common.cancel}
                 </button>
                 <PrimaryButton type="submit" className="h-10 w-full px-5 sm:w-auto" disabled={submitting}>
-                  {submitting ? 'Đang xác minh...' : 'Xác nhận'}
+                  {submitting ? sec.verifying : sec.confirm}
                 </PrimaryButton>
               </div>
             </div>
@@ -419,16 +422,16 @@ function AccountSecurity() {
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="m-0 text-sm font-bold text-slate-900">
-                {successNotice === 'enable' ? 'Đã bật xác minh 2 bước' : 'Đã tắt xác minh 2 bước'}
+                {successNotice === 'enable' ? sec.enabledTitle : sec.disabledTitle}
               </h2>
               <p className="mt-1 text-sm leading-5 text-slate-600">
                 {successNotice === 'enable'
-                  ? 'Tài khoản của bạn đã được bảo vệ bằng tính năng Xác minh 2 bước'
-                  : 'Xác minh 2 bước đã được tắt thành công. Tài khoản của bạn hiện chỉ được bảo vệ bằng mật khẩu'}
+                  ? sec.enabledBody
+                  : sec.disabledBody}
               </p>
             </div>
             <button
-              aria-label="Đóng thông báo"
+              aria-label={sec.closeNotice}
               className="grid size-7 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               onClick={() => setSuccessNotice(null)}
               type="button"

@@ -1,16 +1,13 @@
 import { StyleCreatorPage } from '@/features/styles/StyleCreatorPage'
+import { useT } from '@/i18n'
 
 export default function CreateVisualStylePage() {
+  const copy = useT().dashboard.styleCreator.visual
   return (
     <StyleCreatorPage
       config={{
-        styleName: 'Visual Style',
-        subtitle: 'Thêm phong cách hình ảnh cho StoryToSceneAI.',
-        namePlaceholder: 'Ví dụ: 2D Anime',
-        descriptionPlaceholder: 'Mô tả phong cách hình ảnh...',
+        ...copy,
         promptField: 'style_prompt',
-        promptLabel: 'Style Prompt',
-        promptPlaceholder: 'Detailed visual style prompt...',
         endpoint: '/visual-styles',
         inputId: 'visual-style-image',
       }}

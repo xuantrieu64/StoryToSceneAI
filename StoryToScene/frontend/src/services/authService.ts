@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { getT } from '@/i18n'
 import {
   clearChallenge, clearToken, getChallenge, getChallengeRemember,
   saveChallenge, saveToken,
@@ -64,7 +65,7 @@ export const authService = {
   async verifyTwoFactor(body: TwoFactorVerification): Promise<SessionResponse> {
     const challenge = getChallenge()
     if (!challenge) {
-      throw new Error('Phiên xác minh đã hết hạn. Vui lòng đăng nhập lại.')
+      throw new Error(getT().auth.twoFactor.sessionExpiredRelogin)
     }
 
     const remember = getChallengeRemember()
@@ -80,7 +81,7 @@ export const authService = {
 
   async resendTwoFactorOtp(): Promise<MessageResponse> {
     const challenge = getChallenge()
-    if (!challenge) throw new Error('Phiên xác minh đã hết hạn.')
+    if (!challenge) throw new Error(getT().auth.twoFactor.sessionExpired)
 
     const { data } = await api.post<MessageResponse>('/auth/2fa/resend', {}, {
       headers: { Authorization: `Bearer ${challenge}` },

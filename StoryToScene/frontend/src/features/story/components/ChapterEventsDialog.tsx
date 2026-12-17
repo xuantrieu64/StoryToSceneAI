@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { isApiError } from '@/lib/api'
 import { storyService, type StoryEvent } from '@/services/storyService'
 import type { StoryChapter } from '../lib/story-storage'
+import { getT, useT } from '@/i18n'
 
 type ChapterEventsDialogProps = {
   projectId: string
@@ -13,17 +14,18 @@ type ChapterEventsDialogProps = {
   onReanalyze: (chapter: StoryChapter) => Promise<void>
 }
 
-const HOOK_LABELS: Record<string, { label: string; className: string }> = {
-  high: { label: 'Cao trào', className: 'bg-red-50 text-red-700 border-red-200' },
-  medium: { label: 'Điểm nhấn', className: 'bg-amber-50 text-amber-700 border-amber-200' },
-  low: { label: 'Dẫn truyện', className: 'bg-slate-100 text-slate-600 border-slate-200' },
+type HookLevel = 'high' | 'medium' | 'low'
+type Pacing = 'fast' | 'medium' | 'slow'
+
+/** Nhãn lấy từ bản dịch `story.events.hook` / `story.events.pace`. */
+const HOOK_CLASSES: Record<HookLevel, string> = {
+  high: 'bg-red-50 text-red-700 border-red-200',
+  medium: 'bg-amber-50 text-amber-700 border-amber-200',
+  low: 'bg-slate-100 text-slate-600 border-slate-200',
 }
 
-const PACING_LABELS: Record<string, string> = {
-  fast: 'Nhanh',
-  medium: 'Vừa',
-  slow: 'Chậm',
-}
+const isHookLevel = (value: string | null | undefined): value is HookLevel => value === 'high' || value === 'medium' || value === 'low'
+const isPacing = (value: string | null | undefined): value is Pacing => value === 'fast' || value === 'medium' || value === 'slow'
 
 export function ChapterEventsDialog({ projectId, chapter, onClose, onReanalyze }: ChapterEventsDialogProps) {
   return (
@@ -57,6 +59,7 @@ function ChapterEventsBody({
   onClose: () => void
   onReanalyze: (chapter: StoryChapter) => Promise<void>
 }) {
+  const t = useT()
   const [events, setEvents] = useState<StoryEvent[]>([])
   const [summary, setSummary] = useState<string | null>(chapter.summary ?? null)
   const [loading, setLoading] = useState(true)
@@ -74,7 +77,7 @@ function ChapterEventsBody({
       })
       .catch((error) => {
         if (cancelled) return
-        toast.error(isApiError(error) ? error.message : 'Không tải được danh sách sự kiện.')
+        toast.error(isApiError(error) ? error.message : getT().story.events.loadFailed)
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -98,15 +101,15 @@ function ChapterEventsBody({
       <header className="flex shrink-0 items-start justify-between gap-4 border-b border-[#f1f5f9] px-7 py-5 max-[560px]:px-4">
         <div>
           <Dialog.Title className="m-0 text-xl font-bold leading-7 tracking-[-0.3px] text-[#111827]">
-            Sự kiện đã phân tích
+            {t.story.events.title}
           </Dialog.Title>
           <Dialog.Description className="mb-0 mt-0.5 text-xs leading-5 text-[#6b7280]">
             {chapter.label}
-            {chapter.title ? `: ${chapter.title}` : ''} · {events.length} sự kiện
+            {chapter.title ? `: ${chapter.title}` : ''} · {t.story.events.count(events.length)}
           </Dialog.Description>
         </div>
         <Dialog.Close
-          aria-label="Đóng"
+          aria-label={t.common.close}
           className="grid size-8 shrink-0 place-items-center rounded-lg text-[#9ca3af] hover:bg-gray-50 hover:text-[#4b5563] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
         >
           <X aria-hidden="true" className="size-5" />
@@ -118,21 +121,22 @@ function ChapterEventsBody({
           <div className="mb-4 rounded-xl border border-[#d7efd5] bg-[#f3faf2] p-4">
             <p className="m-0 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[#198c22]">
               <Sparkles aria-hidden="true" className="size-3.5" />
-              Tóm tắt chương
+              {t.story.events.summary}
             </p>
             <p className="mb-0 mt-1.5 text-sm leading-6 text-[#1f2937]">{summary}</p>
           </div>
         )}
 
         {loading ? (
-          <p className="py-10 text-center text-sm text-[#6b7280]">Đang tải sự kiện…</p>
+          <p className="py-10 text-center text-sm text-[#6b7280]">{t.story.events.loading}</p>
         ) : events.length === 0 ? (
-          <p className="py-10 text-center text-sm text-[#6b7280]">Chưa có sự kiện nào cho chương này.</p>
+          <p className="py-10 text-center text-sm text-[#6b7280]">{t.story.events.empty}</p>
         ) : (
           <ol className="m-0 flex list-none flex-col gap-3 p-0">
             {events.map((event) => {
-              const hook = HOOK_LABELS[event.hook_level ?? 'low'] ?? HOOK_LABELS.low
-              const pacingLabel = PACING_LABELS[event.pacing ?? 'medium'] ?? 'Vừa'
+              const hookLevel: HookLevel = isHookLevel(event.hook_level) ? event.hook_level : 'low'
+              const hook = { label: t.story.events.hook[hookLevel], className: HOOK_CLASSES[hookLevel] }
+              const pacingLabel = t.story.events.pace[isPacing(event.pacing) ? event.pacing : 'medium']
               return (
                 <li className="rounded-xl border border-[#e5e7eb] bg-white p-4" key={event.id}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -143,7 +147,7 @@ function ChapterEventsBody({
                       <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${hook.className}`}>
                         {hook.label}
                       </span>
-                      <span className="text-xs text-[#6b7280]">Nhịp: {pacingLabel}</span>
+                      <span className="text-xs text-[#6b7280]">{t.story.events.pacing(pacingLabel)}</span>
                     </div>
                     {event.estimated_seconds !== null && (
                       <span className="inline-flex items-center gap-1 text-xs text-[#6b7280]">
@@ -156,7 +160,7 @@ function ChapterEventsBody({
                   <p className="mb-0 mt-2.5 text-sm leading-6 text-[#1f2937]">{event.description}</p>
 
                   {event.hook_note && (
-                    <p className="mb-0 mt-1.5 text-xs text-[#6b7280]">Ghi chú: {event.hook_note}</p>
+                    <p className="mb-0 mt-1.5 text-xs text-[#6b7280]">{t.story.events.note(event.hook_note)}</p>
                   )}
 
                   <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#6b7280]">
@@ -198,14 +202,14 @@ function ChapterEventsBody({
           type="button"
         >
           <RefreshCw aria-hidden="true" className={`size-4 ${reanalyzing ? 'animate-spin' : ''}`} />
-          {reanalyzing ? 'Đang phân tích…' : 'Phân tích lại'}
+          {reanalyzing ? t.story.events.analyzing : t.story.events.reanalyze}
         </button>
         <button
           className="min-h-10 rounded-lg bg-[#39b536] px-6 text-sm font-semibold text-white shadow-sm hover:bg-[#32a92f]"
           onClick={onClose}
           type="button"
         >
-          Đóng
+          {t.common.close}
         </button>
       </footer>
     </>

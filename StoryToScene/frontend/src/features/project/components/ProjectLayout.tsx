@@ -7,6 +7,7 @@ import { Sidebar, type OpenProjectNav } from '@/features/Dashboard/Sidebar/Sideb
 import { TutorialPanel } from '@/features/Dashboard/TutorialPanel/TutorialPanel'
 import type { Project } from '@/features/Dashboard/types/project'
 import { useProject } from '@/hooks/useProject'
+import { useT } from '@/i18n'
 
 type StageId = 'story' | 'scriptAssistant' | 'script' | 'characters' | 'storyboard' | 'frames' | 'voice' | 'video'
 
@@ -29,6 +30,7 @@ const PROJECT_PAGE_SPACING = 'pl-4 pr-10 pb-10 pt-7 max-[1000px]:pr-7 max-[760px
 
 /** Khung chung cho các màn hình của một dự án: Sidebar (khối "Đang mở"), breadcrumb, tiêu đề. */
 export function ProjectLayout({ projectId, active, title, subtitle, actions, children }: ProjectLayoutProps) {
+  const t = useT()
   const [guideOpen, setGuideOpen] = useState(false)
   const { project, isLoading, isError, error, reloadProject } = useProject(projectId)
 
@@ -37,15 +39,15 @@ export function ProjectLayout({ projectId, active, title, subtitle, actions, chi
         name: project.name,
         cover: projectCover(project),
         items: [
-          { key: 'overview', label: 'Tổng quan', href: projectPaths.overview(project.id), active: active === 'overview' },
-          { key: 'story', number: 1, label: 'Truyện', status: project.chapterCount > 0 ? `${project.chapterCount} chương` : 'Chưa nhập', href: projectPaths.story(project.id), active: active === 'story' },
-          { key: 'scriptAssistant', number: 2, label: 'Trợ lý kịch bản', status: 'Chưa bắt đầu', href: projectPaths.scriptAssistant(project.id), active: active === 'scriptAssistant' },
-          { key: 'script', number: 3, label: 'Kịch bản', status: project.scriptCount > 0 ? `${project.scriptCount} kịch bản` : 'Chưa có', href: projectPaths.scripts(project.id), active: active === 'script' },
-          { key: 'characters', number: 4, label: 'Nhân vật', status: (project.characterCount ?? 0) > 0 ? `${project.characterCount} nhân vật` : 'Chưa có', href: projectPaths.characters(project.id), active: active === 'characters' },
-          { key: 'storyboard', number: 5, label: 'Phân cảnh', status: (project.storyboardCount ?? 0) > 0 ? `${project.storyboardCount} bảng` : 'Chưa có', href: projectPaths.storyboard(project.id), active: active === 'storyboard' },
-          { key: 'frames', number: 6, label: 'Khung hình', status: 'Chưa có', href: projectPaths.frames(project.id), active: active === 'frames' },
-          { key: 'voice', number: 7, label: 'Lồng tiếng', status: 'Chưa có', href: projectPaths.voice(project.id), active: active === 'voice' },
-          { key: 'video', number: 8, label: 'Video', status: 'Chưa có', href: projectPaths.video(project.id), active: active === 'video' },
+          { key: 'overview', label: t.project.overview, href: projectPaths.overview(project.id), active: active === 'overview' },
+          { key: 'story', number: 1, label: t.project.stages.story.title, status: project.chapterCount > 0 ? t.project.status.chapters(project.chapterCount) : t.project.status.notImported, href: projectPaths.story(project.id), active: active === 'story' },
+          { key: 'scriptAssistant', number: 2, label: t.project.stages.scriptAssistant.title, status: t.project.status.notStarted, href: projectPaths.scriptAssistant(project.id), active: active === 'scriptAssistant' },
+          { key: 'script', number: 3, label: t.project.stages.script.title, status: project.scriptCount > 0 ? t.project.status.scripts(project.scriptCount) : t.project.status.none, href: projectPaths.scripts(project.id), active: active === 'script' },
+          { key: 'characters', number: 4, label: t.project.stages.characters.title, status: (project.characterCount ?? 0) > 0 ? t.project.characterCount(project.characterCount ?? 0) : t.project.status.none, href: projectPaths.characters(project.id), active: active === 'characters' },
+          { key: 'storyboard', number: 5, label: t.project.stages.storyboard.title, status: (project.storyboardCount ?? 0) > 0 ? t.project.boardCount(project.storyboardCount ?? 0) : t.project.status.none, href: projectPaths.storyboard(project.id), active: active === 'storyboard' },
+          { key: 'frames', number: 6, label: t.project.stages.frames.title, status: t.project.status.none, href: projectPaths.frames(project.id), active: active === 'frames' },
+          { key: 'voice', number: 7, label: t.project.stages.voice.title, status: t.project.status.none, href: projectPaths.voice(project.id), active: active === 'voice' },
+          { key: 'video', number: 8, label: 'Video', status: t.project.status.none, href: projectPaths.video(project.id), active: active === 'video' },
         ],
       }
     : undefined
@@ -57,20 +59,20 @@ export function ProjectLayout({ projectId, active, title, subtitle, actions, chi
       <main className={`min-w-0 flex-1 ${PROJECT_PAGE_SPACING}`}>
         <div className="w-full min-w-0">
           {isLoading ? (
-            <p className="mt-10 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600" role="status">Đang tải dự án…</p>
+            <p className="mt-10 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600" role="status">{t.project.loading}</p>
           ) : isError ? (
             <div className="mt-10 rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-700" role="alert">
-              <p className="m-0">Không thể tải dự án: {error instanceof Error ? error.message : 'Lỗi không xác định.'}</p>
-              <button className="mt-3 rounded-md bg-white px-3 py-1.5 font-semibold text-red-700 ring-1 ring-red-200" onClick={() => void reloadProject()} type="button">Thử lại</button>
+              <p className="m-0">{t.project.loadFailed(error instanceof Error ? error.message : t.project.unknownError)}</p>
+              <button className="mt-3 rounded-md bg-white px-3 py-1.5 font-semibold text-red-700 ring-1 ring-red-200" onClick={() => void reloadProject()} type="button">{t.common.retry}</button>
             </div>
           ) : project ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <nav aria-label="Breadcrumb" className="min-w-0 text-xs leading-5 text-[#6b7280]">
+                <nav aria-label={t.project.breadcrumb} className="min-w-0 text-xs leading-5 text-[#6b7280]">
                   <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
                     <li>
                       <Link className="hover:text-[#39b536] hover:underline" to={dashboardPath}>
-                        Dự án của tôi
+                        {t.project.myProjects}
                       </Link>
                     </li>
                     <Chevron />
@@ -120,16 +122,17 @@ export function ProjectLayout({ projectId, active, title, subtitle, actions, chi
 }
 
 function ProjectNotFound() {
+  const t = useT()
   return (
     <div className="mt-10 grid min-h-[360px] place-items-center rounded-xl border border-dashed border-[#d1d5db] bg-white/40 p-8 text-center">
       <div>
-        <h1 className="m-0 text-base font-bold leading-6 text-[#111827]">Không tìm thấy dự án</h1>
-        <p className="mb-4 mt-1.5 text-xs leading-5 text-[#6b7280]">Dự án có thể đã bị xóa hoặc đường dẫn không đúng.</p>
+        <h1 className="m-0 text-base font-bold leading-6 text-[#111827]">{t.project.notFoundTitle}</h1>
+        <p className="mb-4 mt-1.5 text-xs leading-5 text-[#6b7280]">{t.project.notFoundBody}</p>
         <Link
           className="inline-flex min-h-[38px] items-center rounded-lg bg-[#39b536] px-4 text-xs text-white shadow-sm hover:bg-[#32a92f]"
           to={dashboardPath}
         >
-          Về Dự án của tôi
+          {t.project.backToProjects}
         </Link>
       </div>
     </div>

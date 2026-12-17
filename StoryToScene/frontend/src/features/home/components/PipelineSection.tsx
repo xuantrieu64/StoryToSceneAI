@@ -4,6 +4,7 @@ import { sectionIds } from '@/config/site-links'
 import { cn } from '@/lib/utils'
 import { Container } from './shared/Container'
 import { SectionHeading } from './shared/SectionHeading'
+import { useT } from '@/i18n'
 
 const stepLabel = 'text-[11px] leading-4 font-semibold tracking-[0.06em] uppercase'
 
@@ -49,32 +50,33 @@ function Connector() {
 }
 
 export function PipelineSection() {
+  const t = useT()
   return (
     <section id={sectionIds.pipeline} aria-labelledby="pipeline-title" className="border-y border-slate-100 bg-slate-50 py-16 lg:py-24">
       <Container>
         <SectionHeading
           id="pipeline-title"
-          eyebrow="Quy trình biến đổi thông minh"
-          title="Dán truyện vào, nhận lại kịch bản"
-          description="Hệ thống phân tách ngữ nghĩa sâu sắc: nhận diện xung đột kịch bản, chuyển hóa đoạn văn miêu tả rườm rà thành chỉ dẫn máy quay súc tích."
+          eyebrow={t.home.pipeline.eyebrow}
+          title={t.home.pipeline.title}
+          description={t.home.pipeline.description}
         />
 
         <div className="mt-10 flex flex-col lg:mt-14 lg:flex-row lg:items-stretch">
           {/* Bước 1 */}
           <div className="min-w-0 lg:flex-1">
             <StageCard
-              label="Bước 01 • Văn bản gốc"
-              tag={<span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] leading-4 text-slate-500">Truyện chữ</span>}
+              label={t.home.pipeline.step1}
+              tag={<span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] leading-4 text-slate-500">{t.home.pipeline.step1Tag}</span>}
               footer={
                 <>
-                  <span className="text-xs leading-4 text-slate-500">Độ dài: 248 từ</span>
-                  <span className="text-xs leading-4 font-semibold text-jade-600">100% đã nạp</span>
+                  <span className="text-xs leading-4 text-slate-500">{t.home.pipeline.sourceLength}</span>
+                  <span className="text-xs leading-4 font-semibold text-jade-600">{t.home.pipeline.sourceStatus}</span>
                 </>
               }
             >
               <blockquote className="space-y-3 rounded-xl border border-slate-200/70 bg-slate-50 p-4 text-[13px] leading-6 text-slate-600 italic">
-                <p>"Thành phố lúc nửa đêm chìm trong cơn giông âm ướt. Tiếng còi xe cảnh sát từ xa vọng lại qua các hẻm vắng. Nhật bước chân vội vã, chiếc áo măng tô sũng nước bám chặt lấy vai anh."</p>
-                <p>"Anh dừng lại dưới bóng cột đèn cao áp duy nhất còn nhấp nháy, bàn tay run rẩy rút chiếc phong bì niêm phong đỏ từ túi trong. Anh tự nhủ không được quay đầu lại, nhưng tiếng bước chân phía sau ngày một dồn dập..."</p>
+                <p>{t.home.pipeline.source[0]}</p>
+                <p>{t.home.pipeline.source[1]}</p>
               </blockquote>
             </StageCard>
           </div>
@@ -85,23 +87,23 @@ export function PipelineSection() {
           <div className="min-w-0 lg:flex-1">
             <StageCard
               highlighted
-              label="Bước 02 • Phân tích nhịp"
+              label={t.home.pipeline.step2}
               tag={<span className="rounded-md bg-jade-100 px-2 py-0.5 text-[11px] leading-4 font-semibold text-jade-700">Auteur AI</span>}
               footer={
                 <p className="w-full text-center text-xs leading-4 font-semibold tracking-[0.04em] text-jade-700 uppercase">
-                  Sẵn sàng render kịch bản
+                  {t.home.pipeline.step2Footer}
                 </p>
               }
             >
               <dl className="flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5"><dt className={cn(stepLabel, 'text-slate-500')}>Bối cảnh:</dt><dd className="text-right text-[11px] leading-5 font-semibold text-slate-900">NGOẠI - ĐÊM MƯA</dd></div>
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5"><dt className={cn(stepLabel, 'text-slate-500')}>Nhân vật:</dt><dd className="text-right text-[11px] leading-5 font-semibold text-jade-600">NHẬT (30s) + KẺ BÁM ĐUÔI</dd></div>
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5"><dt className={cn(stepLabel, 'text-slate-500')}>Cường độ:</dt><dd className="rounded bg-rose-100 px-1.5 text-right text-[11px] leading-5 font-semibold text-rose-600">CAO ĐỘ (BẬC 4)</dd></div>
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5"><dt className={cn(stepLabel, 'text-slate-500')}>Đạo cụ chính:</dt><dd className="text-right text-[11px] leading-5 font-semibold text-slate-900">PHONG BÌ ĐỎ</dd></div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5"><dt className={cn(stepLabel, 'text-slate-500')}>{t.home.pipeline.analysis[0].label}:</dt><dd className="text-right text-[11px] leading-5 font-semibold text-slate-900">{t.home.pipeline.analysis[0].value}</dd></div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5"><dt className={cn(stepLabel, 'text-slate-500')}>{t.home.pipeline.analysis[1].label}:</dt><dd className="text-right text-[11px] leading-5 font-semibold text-jade-600">{t.home.pipeline.analysis[1].value}</dd></div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5"><dt className={cn(stepLabel, 'text-slate-500')}>{t.home.pipeline.analysis[2].label}:</dt><dd className="rounded bg-rose-100 px-1.5 text-right text-[11px] leading-5 font-semibold text-rose-600">{t.home.pipeline.analysis[2].value}</dd></div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5"><dt className={cn(stepLabel, 'text-slate-500')}>{t.home.pipeline.analysis[3].label}:</dt><dd className="text-right text-[11px] leading-5 font-semibold text-slate-900">{t.home.pipeline.analysis[3].value}</dd></div>
                 <div className="rounded-lg border border-slate-200/70 bg-white px-3.5 py-2.5">
                   <div className="flex items-center justify-between gap-3">
-                    <dt className={cn(stepLabel, 'text-slate-500')}>Rà lọc thoại thừa:</dt>
-                    <dd className="text-[11px] leading-5 font-semibold text-jade-600">ĐẠT 94%</dd>
+                    <dt className={cn(stepLabel, 'text-slate-500')}>{t.home.pipeline.dialogueFilterLabel}</dt>
+                    <dd className="text-[11px] leading-5 font-semibold text-jade-600">{t.home.pipeline.dialogueFilterValue(94)}</dd>
                   </div>
                   <div aria-hidden="true" className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
                     <div className="h-full rounded-full bg-jade-500" style={{ width: '94%' }} />
@@ -116,11 +118,11 @@ export function PipelineSection() {
           {/* Bước 3 */}
           <div className="min-w-0 lg:flex-1">
             <StageCard
-              label="Bước 03 • Kịch bản phân cảnh"
+              label={t.home.pipeline.step3}
               tag={<span className="rounded-md bg-jade-500 px-2 py-0.5 text-[11px] leading-4 font-bold text-white uppercase">Format Hollywood</span>}
               footer={
                 <>
-                  <span className="text-xs leading-4 text-slate-500">Xuất định dạng:</span>
+                  <span className="text-xs leading-4 text-slate-500">{t.home.pipeline.exportLabel}</span>
                   <ul className="flex gap-1.5">
                     <li className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] leading-4 font-semibold text-slate-600">.FDX</li>
                     <li className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] leading-4 font-semibold text-slate-600">.PDF</li>
@@ -130,15 +132,15 @@ export function PipelineSection() {
               }
             >
               <div lang="vi" className="rounded-xl bg-slate-900 p-4 text-xs leading-5 text-slate-300">
-                <p className="font-semibold text-jade-500">CẢNH 1. NGOẠI. CON HẺM ƯỚT SŨNG - ĐÊM</p>
-                <p className="mt-2.5 text-[11px] text-slate-500">[GÓC MÁY CẬN CẢNH (CLOSE-UP) - THEO CHÂN]</p>
-                <p className="mt-2.5 text-slate-200">Đôi giày da của NHẬT nện mạnh lên vũng nước đọng, bắn bọt trắng xóa. Hơi thở phả ra thành luồng khói trắng dưới làn mưa xối xả.</p>
-                <p className="mt-2.5 text-[11px] text-slate-500">[GÓC MÁY TRUNG CẢNH - TỪ PHÍA SAU]</p>
-                <p className="mt-2.5 text-slate-200">Đèn đường chập tắt liên hồi [SFX: TIẾNG TẠCH ĐIỆN]. Nhật đột ngột khựng lại. Tay run rẩy ghì chặt chiếc phong bì đỏ trước lồng ngực.</p>
+                <p className="font-semibold text-jade-500">{t.home.pipeline.script.slugline}</p>
+                <p className="mt-2.5 text-[11px] text-slate-500">{t.home.pipeline.script.blocks[0]}</p>
+                <p className="mt-2.5 text-slate-200">{t.home.pipeline.script.blocks[1]}</p>
+                <p className="mt-2.5 text-[11px] text-slate-500">{t.home.pipeline.script.blocks[2]}</p>
+                <p className="mt-2.5 text-slate-200">{t.home.pipeline.script.blocks[3]}</p>
                 <div className="mt-3 text-center">
-                  <p className="font-bold tracking-[0.08em] text-jade-500">NHẬT</p>
-                  <p className="text-[11px] leading-4 text-slate-500 italic">(thở dốc, quay phắt lại vào bóng tối)</p>
-                  <p className="mt-1 font-medium text-white">"Ai đó?! Xuất đầu lộ diện đi!"</p>
+                  <p className="font-bold tracking-[0.08em] text-jade-500">{t.home.pipeline.script.character}</p>
+                  <p className="text-[11px] leading-4 text-slate-500 italic">{t.home.pipeline.script.parenthetical}</p>
+                  <p className="mt-1 font-medium text-white">{t.home.pipeline.script.dialogue}</p>
                 </div>
               </div>
             </StageCard>
