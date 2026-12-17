@@ -15,9 +15,7 @@ use RuntimeException;
 
 class StoryboardController extends Controller
 {
-    public function __construct(private StoryboardService $storyboardService)
-    {
-    }
+    public function __construct(private StoryboardService $storyboardService) {}
 
     public function workspace(Request $request, Project $project): JsonResponse
     {

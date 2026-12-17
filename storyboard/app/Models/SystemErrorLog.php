@@ -12,6 +12,7 @@ class SystemErrorLog extends Model
     protected $table = 'system_error_logs';
 
     public const CREATED_AT = 'logged_at';
+
     public const UPDATED_AT = null;
 
     protected $fillable = [
@@ -27,5 +28,4 @@ class SystemErrorLog extends Model
             'context_json' => 'array',
         ];
     }
-
 }

@@ -53,12 +53,12 @@ class GeminiService
         }
 
         $rawText = $response->json('candidates.0.content.parts.0.text');
-        if (!is_string($rawText) || trim($rawText) === '') {
+        if (! is_string($rawText) || trim($rawText) === '') {
             throw new RuntimeException('Gemini API không trả về nội dung hợp lệ.');
         }
 
         $decoded = $this->decodeJsonPayload($rawText);
-        if (!is_array($decoded)) {
+        if (! is_array($decoded)) {
             return ['reply' => trim($rawText)];
         }
 
@@ -111,7 +111,7 @@ class GeminiService
 
             $base64 = $response->json('predictions.0.bytesBase64Encoded');
             $mimeType = $response->json('predictions.0.mimeType') ?? 'image/png';
-            if (!is_string($base64) || $base64 === '') {
+            if (! is_string($base64) || $base64 === '') {
                 throw new RuntimeException('Gemini Imagen API không trả về dữ liệu ảnh.');
             }
 

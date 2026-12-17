@@ -21,8 +21,7 @@ class CharacterService
         private CloudflareImageService $cloudflareImageService,
         private AiQuotaService $aiQuotaService,
         private CloudinaryService $cloudinaryService,
-    ) {
-    }
+    ) {}
 
     public function listCharacters(User $user, Project $project): array
     {
@@ -152,7 +151,7 @@ class CharacterService
                 $updates['lock_metadata_json'] = $meta;
             }
 
-            if (!empty($updates)) {
+            if (! empty($updates)) {
                 $asset->update($updates);
             }
 
@@ -233,7 +232,7 @@ class CharacterService
         $this->authorizeAsset($user, $project, $asset);
 
         $image = $asset->images()->where('id', $imageId)->first();
-        if (!$image) {
+        if (! $image) {
             throw ValidationException::withMessages([
                 'image_id' => ['Ảnh được chọn không thuộc nhân vật này.'],
             ]);
@@ -269,7 +268,7 @@ class CharacterService
         });
 
         foreach ($images as $image) {
-            if ($image->cloudinary_public_id && !str_starts_with($image->cloudinary_public_id, 'local/')) {
+            if ($image->cloudinary_public_id && ! str_starts_with($image->cloudinary_public_id, 'local/')) {
                 try {
                     $this->cloudinaryService->deleteImage($image->cloudinary_public_id);
                 } catch (\Throwable) {
@@ -334,13 +333,13 @@ class CharacterService
             default => 'png',
         };
 
-        $relativePath = "character-images/project-{$project->id}/asset-{$asset->id}-" . Str::uuid() . ".{$ext}";
+        $relativePath = "character-images/project-{$project->id}/asset-{$asset->id}-".Str::uuid().".{$ext}";
         $binary = base64_decode($base64, true);
         Storage::disk('public')->put($relativePath, $binary !== false ? $binary : $base64);
 
         return [
             'url' => Storage::disk('public')->url($relativePath),
-            'public_id' => 'local/' . $relativePath,
+            'public_id' => 'local/'.$relativePath,
         ];
     }
 

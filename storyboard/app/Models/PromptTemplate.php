@@ -26,5 +26,4 @@ class PromptTemplate extends Model
             'is_active' => 'boolean',
         ];
     }
-
 }

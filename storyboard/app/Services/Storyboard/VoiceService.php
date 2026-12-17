@@ -44,8 +44,7 @@ class VoiceService
         private ResonaService $resonaService,
         private CloudinaryService $cloudinaryService,
         private AiQuotaService $aiQuotaService,
-    ) {
-    }
+    ) {}
 
     public function getWorkspaceData(User $user, Project $project): array
     {
@@ -74,7 +73,7 @@ class VoiceService
             ->get()
             ->map(function (ProjectAsset $asset) use ($activeVoiceIds) {
                 $voiceId = $asset->tts_voice_id !== null ? (int) $asset->tts_voice_id : null;
-                if ($voiceId !== null && !in_array($voiceId, $activeVoiceIds, true)) {
+                if ($voiceId !== null && ! in_array($voiceId, $activeVoiceIds, true)) {
                     $voiceId = null;
                 }
 
@@ -88,7 +87,7 @@ class VoiceService
             ->values();
 
         $narratorVoiceId = $project->narrator_tts_voice_id !== null ? (int) $project->narrator_tts_voice_id : null;
-        if ($narratorVoiceId !== null && !in_array($narratorVoiceId, $activeVoiceIds, true)) {
+        if ($narratorVoiceId !== null && ! in_array($narratorVoiceId, $activeVoiceIds, true)) {
             $narratorVoiceId = null;
         }
 
@@ -120,7 +119,7 @@ class VoiceService
             ]);
         } else {
             $asset = null;
-            if (!empty($data['asset_id'])) {
+            if (! empty($data['asset_id'])) {
                 $asset = $project->assets()
                     ->where('id', (int) $data['asset_id'])
                     ->where('asset_type', 'character')
@@ -128,7 +127,7 @@ class VoiceService
             }
 
             $speakerName = trim((string) ($data['speaker_name'] ?? ''));
-            if (!$asset && $speakerName !== '') {
+            if (! $asset && $speakerName !== '') {
                 $asset = $project->assets()
                     ->where('asset_type', 'character')
                     ->whereRaw('LOWER(name) = ?', [mb_strtolower($speakerName, 'UTF-8')])
@@ -175,7 +174,7 @@ class VoiceService
             ])
             ->first();
 
-        if (!$storyboard || $storyboard->shots->isEmpty()) {
+        if (! $storyboard || $storyboard->shots->isEmpty()) {
             throw new \RuntimeException('Tập này chưa có bảng phân cảnh trong hệ thống. Vui lòng lập bảng phân cảnh trước khi lồng tiếng.');
         }
 
@@ -200,7 +199,7 @@ class VoiceService
         }
 
         $defaultVoice = $this->resolveDefaultVoice($project->target_language ?: 'vi');
-        if (!$defaultVoice) {
+        if (! $defaultVoice) {
             throw new \RuntimeException('Hệ thống chưa có danh mục giọng đọc khả dụng.');
         }
 
@@ -272,7 +271,7 @@ class VoiceService
             ])
             ->first();
 
-        if (!$storyboard || $storyboard->shots->isEmpty()) {
+        if (! $storyboard || $storyboard->shots->isEmpty()) {
             $aiJob->update([
                 'status' => 'FAILED',
                 'progress' => 100,
@@ -311,7 +310,7 @@ class VoiceService
         }
 
         $defaultVoice = $this->resolveDefaultVoice($project->target_language ?: 'vi');
-        if (!$defaultVoice) {
+        if (! $defaultVoice) {
             $aiJob->update([
                 'status' => 'FAILED',
                 'progress' => 100,
@@ -347,6 +346,7 @@ class VoiceService
                 $aiJob->update([
                     'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
                 ]);
+
                 continue;
             }
 
@@ -369,6 +369,7 @@ class VoiceService
                     $aiJob->update([
                         'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
                     ]);
+
                     continue;
                 }
             }
@@ -379,6 +380,7 @@ class VoiceService
                 $aiJob->update([
                     'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
                 ]);
+
                 continue;
             }
 
@@ -457,7 +459,7 @@ class VoiceService
                 });
 
                 if ($previousAudio && $previousAudio->id !== $shotAudio->id) {
-                    if ($previousAudio->cloudinary_public_id && !str_starts_with($previousAudio->cloudinary_public_id, 'local:')) {
+                    if ($previousAudio->cloudinary_public_id && ! str_starts_with($previousAudio->cloudinary_public_id, 'local:')) {
                         try {
                             $this->cloudinaryService->deleteAudio($previousAudio->cloudinary_public_id);
                         } catch (\Throwable) {
@@ -504,12 +506,12 @@ class VoiceService
             ]);
         }
 
-        if (!empty($generatedAudioIds)) {
+        if (! empty($generatedAudioIds)) {
             $totalDuration = (float) $storyboard->shots()->sum('duration_seconds');
             $storyboard->update(['total_duration_seconds' => round($totalDuration, 2)]);
         }
 
-        $allFailed = empty($generatedAudioIds) && !empty($failedShots);
+        $allFailed = empty($generatedAudioIds) && ! empty($failedShots);
         $quotaExhaustedAll = empty($generatedAudioIds) && $skippedDueToQuota > 0 && $skippedUpToDate === 0;
         $isFailed = $allFailed || $quotaExhaustedAll;
 
@@ -518,7 +520,7 @@ class VoiceService
             $errorMessage = $failedShots[0]['error'] ?? 'Không thể tạo giọng đọc bằng Resona.';
         } elseif ($quotaExhaustedAll) {
             $errorMessage = 'Số ký tự còn lại trong chu kỳ không đủ để đọc các câu đã chọn.';
-        } elseif (!empty($failedShots)) {
+        } elseif (! empty($failedShots)) {
             $errorMessage = $failedShots[0]['error'] ?? null;
         }
 
@@ -589,7 +591,7 @@ class VoiceService
      */
     private function ensureResonaVoicesSynced(): void
     {
-        if (!$this->resonaService->isConfigured()) {
+        if (! $this->resonaService->isConfigured()) {
             return;
         }
 
@@ -695,7 +697,7 @@ class VoiceService
             $asset = $project->assets->firstWhere('id', $shot->speaker_asset_id);
         }
 
-        if (!$asset && $shot->speaker_name) {
+        if (! $asset && $shot->speaker_name) {
             $targetKey = mb_strtolower(trim($shot->speaker_name), 'UTF-8');
             $asset = $project->assets->first(
                 fn (ProjectAsset $item) => $item->asset_type === 'character'
@@ -733,7 +735,7 @@ class VoiceService
                 throw new \RuntimeException('Không thể tạo file tạm để tải âm thanh lên Cloudinary.');
             }
 
-            $audioPath = $tempPath . '.' . $extension;
+            $audioPath = $tempPath.'.'.$extension;
             @rename($tempPath, $audioPath);
 
             try {
@@ -755,7 +757,7 @@ class VoiceService
 
         return [
             'url' => url(Storage::url($filename)),
-            'public_id' => 'local:' . $filename,
+            'public_id' => 'local:'.$filename,
         ];
     }
 

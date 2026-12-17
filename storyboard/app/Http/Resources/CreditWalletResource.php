@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Services\Billing\CreditWalletService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -29,7 +30,7 @@ class CreditWalletResource extends JsonResource
             'held_credits' => $heldCredits,
             'available_credits' => $availableCredits,
             'total_balance' => $availableCredits + $totalHeldCredits,
-            'video_credits_per_shot' => \App\Services\Billing\CreditWalletService::VIDEO_CREDITS_PER_SHOT,
+            'video_credits_per_shot' => CreditWalletService::VIDEO_CREDITS_PER_SHOT,
             'updated_at' => $this->updated_at,
         ];
     }

@@ -94,7 +94,7 @@ class TtsVoiceSeeder extends Seeder
                 'sort_order' => 9,
                 'is_active' => true,
             ],
-            
+
             [
                 'provider_voice_id' => 'ueSxRO0nLF1bj93J2hVt', // Bắt buộc, không trùng (unique)
                 'label' => 'Nam Triều',      // Tên hiển thị trong dropdown frontend

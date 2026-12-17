@@ -2,11 +2,11 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Concerns\HasUuids;
-use Illuminate\Database\Eloquent\Model;
 
 class AiJob extends Model
 {
@@ -15,6 +15,7 @@ class AiJob extends Model
     protected $table = 'ai_jobs';
 
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     protected $fillable = [
@@ -70,5 +71,4 @@ class AiJob extends Model
     {
         return $this->hasMany(AiJobAttempt::class, 'job_id');
     }
-
 }

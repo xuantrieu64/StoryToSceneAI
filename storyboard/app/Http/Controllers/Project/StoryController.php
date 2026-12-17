@@ -22,8 +22,7 @@ class StoryController extends Controller
     public function __construct(
         private StoryService $storyService,
         private StoryAnalysisService $storyAnalysisService,
-    ) {
-    }
+    ) {}
 
     public function show(Request $request, Project $project): JsonResponse
     {
@@ -71,7 +70,7 @@ class StoryController extends Controller
         );
 
         return response()->json([
-            'message' => 'Đã nhập ' . $chapters->count() . ' chương vào dự án.',
+            'message' => 'Đã nhập '.$chapters->count().' chương vào dự án.',
             'data' => [
                 'imported_at' => now()->toIso8601String(),
                 'chapters' => ChapterResource::collection($chapters),

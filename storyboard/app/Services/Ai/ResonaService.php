@@ -36,20 +36,20 @@ class ResonaService
             }
 
             $response = Http::withHeaders([
-                'Authorization' => 'Bearer ' . $apiKey,
+                'Authorization' => 'Bearer '.$apiKey,
                 'Accept' => 'application/json',
             ])
                 ->timeout(30)
                 ->get("{$baseUrl}/api/v2/voices", $query);
 
-            if (!$response->successful()) {
+            if (! $response->successful()) {
                 throw new RuntimeException($this->formatErrorMessage($response->status(), $response->json(), $response->body()));
             }
 
             $json = $response->json();
             $voices = is_array($json['voices'] ?? null) ? $json['voices'] : [];
             foreach ($voices as $voice) {
-                if (is_array($voice) && !empty($voice['voice_id'])) {
+                if (is_array($voice) && ! empty($voice['voice_id'])) {
                     $collected[] = $voice;
                 }
             }
@@ -86,7 +86,7 @@ class ResonaService
         $submitResponse = null;
         for ($attempt = 1; $attempt <= 3; $attempt++) {
             $submitResponse = Http::withHeaders([
-                'Authorization' => 'Bearer ' . $apiKey,
+                'Authorization' => 'Bearer '.$apiKey,
                 'Content-Type' => 'application/json',
                 'Accept' => 'application/json',
             ])
@@ -96,13 +96,14 @@ class ResonaService
             if ($submitResponse->status() === 429 && $attempt < 3) {
                 $retryAfter = (int) ($submitResponse->header('Retry-After') ?: 2);
                 sleep(max(1, min(10, $retryAfter)));
+
                 continue;
             }
 
             break;
         }
 
-        if ($submitResponse === null || !$submitResponse->successful()) {
+        if ($submitResponse === null || ! $submitResponse->successful()) {
             $status = $submitResponse ? $submitResponse->status() : 500;
             $json = $submitResponse ? $submitResponse->json() : null;
             $body = $submitResponse ? $submitResponse->body() : '';
@@ -118,7 +119,7 @@ class ResonaService
         $audioUrl = $this->pollResult($baseUrl, $apiKey, $requestId);
 
         $audioResponse = Http::timeout(60)->get($audioUrl);
-        if (!$audioResponse->successful() || $audioResponse->body() === '') {
+        if (! $audioResponse->successful() || $audioResponse->body() === '') {
             throw new RuntimeException('Không thể tải file âm thanh từ Resona về hệ thống.');
         }
 
@@ -143,16 +144,17 @@ class ResonaService
 
         for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
             $response = Http::withHeaders([
-                'Authorization' => 'Bearer ' . $apiKey,
+                'Authorization' => 'Bearer '.$apiKey,
                 'Accept' => 'application/json',
             ])
                 ->timeout(30)
-                ->get("{$baseUrl}/api/v2/text-to-speech/" . urlencode($requestId));
+                ->get("{$baseUrl}/api/v2/text-to-speech/".urlencode($requestId));
 
-            if (!$response->successful()) {
+            if (! $response->successful()) {
                 if ($response->status() === 429 && $attempt < $maxAttempts) {
                     $retryAfter = (int) ($response->header('Retry-After') ?: 2);
                     sleep(max(1, min(10, $retryAfter)));
+
                     continue;
                 }
                 throw new RuntimeException($this->formatErrorMessage($response->status(), $response->json(), $response->body()));

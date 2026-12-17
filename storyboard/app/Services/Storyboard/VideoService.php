@@ -32,8 +32,7 @@ class VideoService
         private CreditWalletService $creditWalletService,
         private CloudinaryService $cloudinaryService,
         private VideoPromptSanitizer $promptSanitizer,
-    ) {
-    }
+    ) {}
 
     /**
      * Pha 1: Pre-Flight Gate, tính hạn mức batch, đặt cọc Điểm tạo video và đẩy GenerateShotVideosJob vào Queue.
@@ -67,12 +66,12 @@ class VideoService
             ])
             ->first();
 
-        if (!$storyboard || $storyboard->shots->isEmpty()) {
+        if (! $storyboard || $storyboard->shots->isEmpty()) {
             throw new \RuntimeException('Tập này chưa có bảng phân cảnh trong hệ thống. Vui lòng lập bảng phân cảnh trước khi tạo video.');
         }
 
         $normalizedShotNumbers = array_values(array_unique(array_map('intval', $shotNumbers)));
-        $isExplicitSelection = !empty($normalizedShotNumbers);
+        $isExplicitSelection = ! empty($normalizedShotNumbers);
 
         $targets = $isExplicitSelection
             ? $storyboard->shots->filter(fn (Shot $s) => in_array((int) $s->shot_number, $normalizedShotNumbers, true))->values()
@@ -119,7 +118,7 @@ class VideoService
         $eligible = $preFlight['eligible'];
 
         if ($eligible->isEmpty()) {
-            if (!empty($preFlight['skipped_up_to_date']) && empty($preFlight['skipped_missing_frame'])) {
+            if (! empty($preFlight['skipped_up_to_date']) && empty($preFlight['skipped_missing_frame'])) {
                 return [
                     'ai_job' => null,
                     'already_up_to_date' => true,
@@ -233,7 +232,7 @@ class VideoService
                 ])
                 ->first();
 
-            if (!$storyboard || $storyboard->shots->isEmpty()) {
+            if (! $storyboard || $storyboard->shots->isEmpty()) {
                 if ($reservation) {
                     $this->creditWalletService->releaseVideoReservation($reservation);
                 }
@@ -275,6 +274,7 @@ class VideoService
                     $aiJob->update([
                         'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
                     ]);
+
                     continue;
                 }
 
@@ -287,6 +287,7 @@ class VideoService
                     $aiJob->update([
                         'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
                     ]);
+
                     continue;
                 }
 
@@ -401,13 +402,13 @@ class VideoService
                 }
             }
 
-            $allFailed = empty($generatedVariantIds) && !empty($failedShots);
+            $allFailed = empty($generatedVariantIds) && ! empty($failedShots);
             $aiJob->update([
                 'status' => $allFailed ? 'FAILED' : 'COMPLETED',
                 'progress' => 100,
                 'error_message' => $allFailed
                     ? ($failedShots[0]['error'] ?? 'Không thể tạo video AI.')
-                    : (!empty($failedShots) ? ($failedShots[0]['error'] ?? null) : null),
+                    : (! empty($failedShots) ? ($failedShots[0]['error'] ?? null) : null),
                 'result_json' => [
                     'generated_count' => count($generatedVariantIds),
                     'variant_ids' => $generatedVariantIds,
@@ -458,7 +459,7 @@ class VideoService
                 throw new \RuntimeException('Không thể tạo file tạm để tải video lên Cloudinary.');
             }
 
-            $videoPath = $tempPath . '.' . $extension;
+            $videoPath = $tempPath.'.'.$extension;
             @rename($tempPath, $videoPath);
 
             try {
@@ -480,7 +481,7 @@ class VideoService
 
         return [
             'url' => url(Storage::url($relativePath)),
-            'public_id' => 'local:' . $relativePath,
+            'public_id' => 'local:'.$relativePath,
         ];
     }
 

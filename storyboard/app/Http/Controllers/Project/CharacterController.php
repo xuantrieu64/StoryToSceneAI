@@ -18,9 +18,7 @@ use RuntimeException;
 
 class CharacterController extends Controller
 {
-    public function __construct(private CharacterService $characterService)
-    {
-    }
+    public function __construct(private CharacterService $characterService) {}
 
     public function index(Request $request, Project $project): JsonResponse
     {

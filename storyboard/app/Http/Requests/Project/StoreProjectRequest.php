@@ -52,7 +52,8 @@ class StoreProjectRequest extends FormRequest
     /**
      * @return array<string, ValidationRule|array<mixed>|string>
      */
-    public function rules(): array {
+    public function rules(): array
+    {
         return [
             'project_type' => ['required', 'string', Rule::in(['Novel', 'Script'])],
             'title' => ['required', 'string', 'max:255'],
@@ -62,7 +63,7 @@ class StoreProjectRequest extends FormRequest
             'target_language' => ['required', 'string', Rule::in(['vi', 'en'])],
             'aspect_ratio' => ['required', 'string', Rule::in(['16:9', '9:16'])],
             'summary' => ['nullable', 'string'],
-            
+
             // Bối cảnh (Context) - Có thể null nếu để AI tự quyết
             'context' => ['nullable', 'array'],
             'context.era' => ['nullable', 'string', 'max:255'],
@@ -75,7 +76,6 @@ class StoreProjectRequest extends FormRequest
             'context.negative_prompt' => ['nullable', 'string'],
         ];
     }
-
 
     // public function messages(): array
     // {
