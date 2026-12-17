@@ -116,6 +116,10 @@ export const authService = {
     }
   },
 
+  async heartbeat(): Promise<void> {
+    await api.post('/auth/heartbeat')
+  },
+
   // ---- 2FA management (dùng access token) ----
   async requestTwoFactorEnable(payload: { password?: string }): Promise<MessageResponse> {
     const { data } = await api.post<MessageResponse>('/auth/2fa/enable/request', payload)

@@ -57,6 +57,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  // Duy trì trạng thái online cho người dùng khi tab đang hiển thị
+  useEffect(() => {
+    if (!user) return
+
+    const sendPing = () => {
+      if (document.visibilityState === 'visible' && getToken()) {
+        void authService.heartbeat().catch(() => undefined)
+      }
+    }
+
+    const timer = window.setInterval(sendPing, 90_000)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') sendPing()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [user])
+
   async function login(payload: LoginPayload): Promise<LoginResponse> {
     const result = await authService.login(payload)
     if ('requires_2fa' in result) return result

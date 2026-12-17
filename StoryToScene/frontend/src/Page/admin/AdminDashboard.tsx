@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, Coins, CreditCard, ExternalLink, FileText, FolderTree, PenSquare, Tags, Users, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { adminKeys, fetchAdminCategories, fetchAdminPosts } from '@/features/admin/api/admin-api'
+import { fetchAdminUserStats, userKeys } from '@/features/admin/api/users-api'
 import { AdminPage } from '@/features/admin/components/AdminPage'
 import { PostStatusBadge } from '@/features/admin/components/PostStatusBadge'
 import { Badge, Card, CardBody, CardHeader, EmptyState, ErrorState, Skeleton, adminButton } from '@/features/admin/components/ui'
@@ -32,10 +33,14 @@ function AdminDashboard() {
   })
   const categories = useQuery({ queryKey: adminKeys.categories, queryFn: fetchAdminCategories })
   const plans = usePlans()
+  const userStats = useQuery({ queryKey: userKeys.stats, queryFn: fetchAdminUserStats })
 
   const total = allPosts.data?.meta.total
   const publishedTotal = published.data?.meta.total
   const postsDetail = total !== undefined && publishedTotal !== undefined ? d.kpi.postsDetail(formatNumber(publishedTotal), formatNumber(total - publishedTotal)) : undefined
+  const usersDetail = userStats.data
+    ? d.kpi.usersDetail(formatNumber(userStats.data.active.count), formatNumber(userStats.data.online_count))
+    : undefined
 
   return (
     <AdminPage
@@ -49,7 +54,15 @@ function AdminDashboard() {
     >
       {/* Chỉ số chính */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile icon={Users} label={d.kpi.users} unavailable />
+        <StatTile
+          icon={Users}
+          label={d.kpi.users}
+          to="/admin/users"
+          loading={userStats.isPending}
+          error={userStats.isError ? () => userStats.refetch() : undefined}
+          value={userStats.data?.total.count}
+          detail={usersDetail}
+        />
         <StatTile
           icon={FileText}
           label={d.kpi.posts}
@@ -96,6 +109,7 @@ function AdminDashboard() {
           <CardHeader title={d.quick.title} />
           <CardBody className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1">
             <QuickAction to="/admin/blog/new" icon={PenSquare} label={d.quick.newPost} />
+            <QuickAction to="/admin/users" icon={Users} label={d.quick.users} />
             <QuickAction to="/admin/blog/categories" icon={FolderTree} label={d.quick.categories} />
             <QuickAction to="/admin/blog/tags" icon={Tags} label={d.quick.tags} />
             <QuickAction to="/admin/plans" icon={CreditCard} label={d.quick.plans} />

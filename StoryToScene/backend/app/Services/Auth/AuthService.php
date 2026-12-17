@@ -4,6 +4,7 @@ namespace App\Services\Auth;
 
 use App\Models\User;
 use App\Services\Billing\CreditWalletService;
+use App\Services\UserPresenceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -15,6 +16,7 @@ class AuthService
         private readonly OtpService $otpService,
         private readonly TokenService $tokens,
         private readonly CreditWalletService $creditWalletService,
+        private readonly UserPresenceService $presence,
     ) {
     }
 
@@ -138,6 +140,14 @@ class AuthService
             throw new AuthException(AuthErrorCode::EMAIL_UNVERIFIED, __('Vui lòng xác minh email trước khi đăng nhập.'), 403);
         }
 
+        if ($user->isBanned()) {
+            throw new AuthException(AuthErrorCode::ACCOUNT_BANNED, __('Tài khoản đã bị cấm vĩnh viễn.'), 403);
+        }
+
+        if ($user->isSuspended()) {
+            throw new AuthException(AuthErrorCode::ACCOUNT_SUSPENDED, __('Tài khoản đang bị tạm khóa. Vui lòng liên hệ hỗ trợ.'), 403);
+        }
+
         if ($user->hasTwoFactorEnabled()) {
             $this->otpService->send($user->email, OtpService::PURPOSE_LOGIN_2FA, (int) $user->getKey());
             return ['requires_2fa' => true] + $this->tokens->issueChallenge($user, $remember);
@@ -148,6 +158,7 @@ class AuthService
             'last_login_at' => now(),
             'last_login_ip' => $request->ip(),
         ])->save();
+        $this->presence->touch($user, true);
 
         return ['requires_2fa' => false, 'user' => $user] + $issued;
     }
