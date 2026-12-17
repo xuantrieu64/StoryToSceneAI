@@ -17,14 +17,12 @@ class GenerateShotFramesJob implements ShouldQueue
 
     public int $timeout = 600;
 
-    public function __construct(public readonly string $aiJobId)
-    {
-    }
+    public function __construct(public readonly string $aiJobId) {}
 
     public function handle(FrameService $frameService): void
     {
         $aiJob = AiJob::with('model')->find($this->aiJobId);
-        if (!$aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {
+        if (! $aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {
             return;
         }
 
@@ -39,7 +37,7 @@ class GenerateShotFramesJob implements ShouldQueue
         ]);
 
         $aiJob = AiJob::find($this->aiJobId);
-        if (!$aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {
+        if (! $aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {
             return;
         }
 

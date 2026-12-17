@@ -152,7 +152,7 @@ class User extends Authenticatable
 
     public function hasTwoFactorEnabled(): bool
     {
-        return !is_null($this->two_factor_enabled_at);
+        return ! is_null($this->two_factor_enabled_at);
     }
 
     public function currentPlan(): ?Plan

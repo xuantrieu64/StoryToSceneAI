@@ -21,8 +21,7 @@ class AdminVoiceService
     public function __construct(
         private readonly CloudinaryService $cloudinary,
         private readonly ResonaService $resona,
-    ) {
-    }
+    ) {}
 
     /**
      * Thống kê 3 thẻ KPI (Tổng số giọng, Đang kích hoạt, Ngôn ngữ hỗ trợ) + cấu hình Resona.
@@ -240,6 +239,7 @@ class AdminVoiceService
             } elseif ($action === 'delete') {
                 if ($this->countVoiceUsage($voice) > 0) {
                     $skipped++;
+
                     continue;
                 }
                 $this->deleteVoice($voice, $actor, $ip);

@@ -21,8 +21,7 @@ class ScriptAssistantService
     public function __construct(
         private GeminiService $geminiService,
         private AiQuotaService $aiQuotaService,
-    ) {
-    }
+    ) {}
 
     public function getWorkspaceState(User $user, Project $project): array
     {
@@ -126,15 +125,15 @@ class ScriptAssistantService
                 'status' => 'completed',
             ]);
 
-            if (!empty($aiPayload['outline']) && is_array($aiPayload['outline'])) {
+            if (! empty($aiPayload['outline']) && is_array($aiPayload['outline'])) {
                 $this->persistOutline($project, $aiPayload['outline']);
             }
 
-            if (!empty($aiPayload['strategy']) && is_array($aiPayload['strategy'])) {
+            if (! empty($aiPayload['strategy']) && is_array($aiPayload['strategy'])) {
                 $this->persistStrategy($project, $aiPayload['strategy']);
             }
 
-            if (!empty($aiPayload['scripts']) && is_array($aiPayload['scripts'])) {
+            if (! empty($aiPayload['scripts']) && is_array($aiPayload['scripts'])) {
                 $this->persistScripts($user, $project, $aiPayload['scripts']);
             }
 
@@ -188,7 +187,7 @@ class ScriptAssistantService
             }
 
             $scenesInput = $data['scenes'] ?? null;
-            if (!is_array($scenesInput) && isset($data['content'])) {
+            if (! is_array($scenesInput) && isset($data['content'])) {
                 $scenesInput = $this->parsePlainTextToScenes((string) $data['content']);
             }
 
@@ -278,7 +277,7 @@ class ScriptAssistantService
             ]);
         }
 
-        if (!empty($outline['episodes']) && is_array($outline['episodes'])) {
+        if (! empty($outline['episodes']) && is_array($outline['episodes'])) {
             $keptNumbers = [];
 
             foreach ($outline['episodes'] as $idx => $epData) {
@@ -324,7 +323,7 @@ class ScriptAssistantService
     private function persistScripts(User $user, Project $project, array $scripts): void
     {
         foreach ($scripts as $idx => $scriptData) {
-            if (!is_array($scriptData)) {
+            if (! is_array($scriptData)) {
                 continue;
             }
 
@@ -339,12 +338,12 @@ class ScriptAssistantService
                 ]
             );
 
-            if (!empty($scriptData['title'])) {
+            if (! empty($scriptData['title'])) {
                 $episode->update(['title' => mb_substr(trim((string) $scriptData['title']), 0, 255)]);
             }
 
             $scenes = $scriptData['scenes'] ?? [];
-            if (is_array($scenes) && !empty($scenes)) {
+            if (is_array($scenes) && ! empty($scenes)) {
                 $this->createScriptVersionForEpisode($user, $episode, $scenes, 'ai', 'Tạo bởi Trợ lý kịch bản Gemini');
             }
         }
@@ -366,7 +365,7 @@ class ScriptAssistantService
         $totalChars = 0;
 
         foreach ($scenesInput as $sceneIdx => $sceneData) {
-            if (!is_array($sceneData)) {
+            if (! is_array($sceneData)) {
                 continue;
             }
 
@@ -393,7 +392,7 @@ class ScriptAssistantService
 
             if (is_array($lines)) {
                 foreach ($lines as $lineIdx => $lineData) {
-                    if (!is_array($lineData)) {
+                    if (! is_array($lineData)) {
                         continue;
                     }
                     $content = trim((string) ($lineData['content'] ?? ''));
@@ -504,6 +503,7 @@ class ScriptAssistantService
                     'title' => trim($m[1]),
                     'lines' => [],
                 ];
+
                 continue;
             }
 
@@ -563,8 +563,8 @@ class ScriptAssistantService
 
         $chaptersSummary = $project->chapters->map(function ($chapter) {
             $eventsText = $chapter->events->map(function ($e) {
-                $chars = is_array($e->characters_json) && !empty($e->characters_json)
-                    ? ' | Nhân vật: ' . implode(', ', $e->characters_json)
+                $chars = is_array($e->characters_json) && ! empty($e->characters_json)
+                    ? ' | Nhân vật: '.implode(', ', $e->characters_json)
                     : '';
                 $loc = $e->location_setting ? " @ {$e->location_setting}" : '';
                 $sec = $e->estimated_seconds ? " (~{$e->estimated_seconds}s)" : '';
@@ -573,12 +573,12 @@ class ScriptAssistantService
             })->implode("\n");
 
             $fallbackExcerpt = $eventsText === ''
-                ? "\n  Trích đoạn (chưa bóc tách sự kiện): " . $this->buildSmartChapterExcerpt((string) $chapter->content)
+                ? "\n  Trích đoạn (chưa bóc tách sự kiện): ".$this->buildSmartChapterExcerpt((string) $chapter->content)
                 : '';
 
-            return "Chương {$chapter->chapter_number}" . ($chapter->title ? ": {$chapter->title}" : '')
-                . ($chapter->summary ? "\n  Tóm tắt toàn chương: {$chapter->summary}" : '')
-                . ($eventsText !== '' ? "\n  Chuỗi sự kiện đầy đủ từ đầu đến cuối chương:\n{$eventsText}" : $fallbackExcerpt);
+            return "Chương {$chapter->chapter_number}".($chapter->title ? ": {$chapter->title}" : '')
+                .($chapter->summary ? "\n  Tóm tắt toàn chương: {$chapter->summary}" : '')
+                .($eventsText !== '' ? "\n  Chuỗi sự kiện đầy đủ từ đầu đến cuối chương:\n{$eventsText}" : $fallbackExcerpt);
         })->implode("\n\n");
 
         $lang = $project->target_language === 'en' ? 'Tiếng Anh (English)' : 'Tiếng Việt';

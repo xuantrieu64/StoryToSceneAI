@@ -7,7 +7,6 @@ use App\Services\Billing\CreditWalletService;
 use App\Services\GoogleIdentityService;
 use App\Services\UserPresenceService;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class GoogleAuthService
 {
@@ -17,8 +16,7 @@ class GoogleAuthService
         private readonly TokenService $tokens,
         private readonly CreditWalletService $creditWalletService,
         private readonly UserPresenceService $presence,
-    ) {
-    }
+    ) {}
 
     /**
      * @param  array<string, mixed>  $payload
@@ -27,8 +25,8 @@ class GoogleAuthService
     {
         if (
             ($payload['email_verified'] ?? null) !== true
-            || !is_string($payload['google_id'] ?? null)
-            || !is_string($payload['email'] ?? null)
+            || ! is_string($payload['google_id'] ?? null)
+            || ! is_string($payload['email'] ?? null)
             || filter_var($payload['email'], FILTER_VALIDATE_EMAIL) === false
         ) {
             throw $this->invalidCredential();
@@ -65,7 +63,7 @@ class GoogleAuthService
                 ->first();
 
             if ($user !== null) {
-                if ($user->google_id !== null && !hash_equals((string) $user->google_id, $googleId)) {
+                if ($user->google_id !== null && ! hash_equals((string) $user->google_id, $googleId)) {
                     throw $this->invalidCredential();
                 }
 
@@ -111,7 +109,7 @@ class GoogleAuthService
 
     /**
      * @return array{requires_2fa:true, challenge_token:string, expires_at:string}
-     *       | array{requires_2fa:false, user:User, token:string, expires_at:string}
+     *                                                                             | array{requires_2fa:false, user:User, token:string, expires_at:string}
      */
     public function login(string $credential, bool $remember): array
     {
@@ -127,6 +125,7 @@ class GoogleAuthService
 
         if ($user->hasTwoFactorEnabled()) {
             $this->otpService->send($user->email, OtpService::PURPOSE_LOGIN_2FA, (int) $user->getKey());
+
             return ['requires_2fa' => true] + $this->tokens->issueChallenge($user, $remember);
         }
 
@@ -155,7 +154,7 @@ class GoogleAuthService
 
     private function avatarUrl(mixed $picture): ?string
     {
-        if (!is_string($picture) || filter_var($picture, FILTER_VALIDATE_URL) === false) {
+        if (! is_string($picture) || filter_var($picture, FILTER_VALIDATE_URL) === false) {
             return null;
         }
 

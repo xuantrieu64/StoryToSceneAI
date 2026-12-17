@@ -3,8 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ShotImageVariant extends Model
 {
@@ -42,5 +42,4 @@ class ShotImageVariant extends Model
     {
         return $this->belongsTo(AiJob::class, 'ai_job_id');
     }
-
 }

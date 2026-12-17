@@ -17,8 +17,7 @@ class AuthService
         private readonly TokenService $tokens,
         private readonly CreditWalletService $creditWalletService,
         private readonly UserPresenceService $presence,
-    ) {
-    }
+    ) {}
 
     /**
      * @param  array{name: string, email: string, password: string}  $data
@@ -82,12 +81,11 @@ class AuthService
         }
     }
 
-
     public function verifyEmail(string $email, string $otp): void
     {
         $email = mb_strtolower(trim($email));
 
-        if (!$this->otpService->verify($email, OtpService::PURPOSE_REGISTER, $otp)) {
+        if (! $this->otpService->verify($email, OtpService::PURPOSE_REGISTER, $otp)) {
             throw new AuthException(AuthErrorCode::OTP_INVALID, __('Mã xác minh không hợp lệ hoặc đã hết hạn.'), 422);
         }
 
@@ -117,7 +115,7 @@ class AuthService
     public function login(string $email, string $password, Request $request, bool $remember): array
     {
         $email = mb_strtolower(trim($email));
-        $loginKey = 'auth-login-fail:' . hash('sha256', $email . '|' . (string) $request->ip());
+        $loginKey = 'auth-login-fail:'.hash('sha256', $email.'|'.(string) $request->ip());
 
         if (RateLimiter::tooManyAttempts($loginKey, 5)) {
             throw new AuthException(
@@ -129,7 +127,7 @@ class AuthService
 
         $user = User::query()->where('email', $email)->first();
 
-        if ($user === null || $user->password === null || !Hash::check($password, $user->password)) {
+        if ($user === null || $user->password === null || ! Hash::check($password, $user->password)) {
             RateLimiter::hit($loginKey, 60);
             throw new AuthException(AuthErrorCode::INVALID_CREDENTIALS, __('Email hoặc mật khẩu không chính xác.'), 401);
         }
@@ -150,6 +148,7 @@ class AuthService
 
         if ($user->hasTwoFactorEnabled()) {
             $this->otpService->send($user->email, OtpService::PURPOSE_LOGIN_2FA, (int) $user->getKey());
+
             return ['requires_2fa' => true] + $this->tokens->issueChallenge($user, $remember);
         }
 

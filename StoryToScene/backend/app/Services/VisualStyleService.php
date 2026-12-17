@@ -4,17 +4,13 @@ namespace App\Services;
 
 use App\Models\VisualStyle;
 use App\Services\Media\CloudinaryService;
-use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class VisualStyleService
 {
-    public function __construct(private CloudinaryService $cloudinaryService)
-    {
-    }
-
+    public function __construct(private CloudinaryService $cloudinaryService) {}
 
     public function create(
         array $data,
@@ -45,7 +41,7 @@ class VisualStyleService
             });
         } catch (Throwable $e) {
             // Nếu database thất bại, xóa ảnh đã upload.
-            if (!empty($imageData['public_id'])) {
+            if (! empty($imageData['public_id'])) {
                 try {
                     $this->cloudinaryService->deleteImage(
                         $imageData['public_id']
@@ -62,10 +58,10 @@ class VisualStyleService
     public function getAll()
     {
         return VisualStyle::query()
-        ->where('is_active', true)
-        ->orderBy('sort_order')
-        ->orderBy('id')
-        ->get();
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
     }
 
     // public function update(VisualStyle $visualStyle, array $data): VisualStyle {
@@ -76,6 +72,7 @@ class VisualStyleService
     public function update(VisualStyle $visualStyle, array $data): VisualStyle
     {
         $visualStyle->update($data);
+
         return $visualStyle->refresh();
     }
 

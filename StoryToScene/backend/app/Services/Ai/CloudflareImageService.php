@@ -47,12 +47,12 @@ class CloudflareImageService
         }
 
         $negativePrompt = trim((string) ($options['negative_prompt'] ?? ''));
-        if ($negativePrompt !== '' && !str_contains(strtolower($model), 'flux-1-schnell')) {
+        if ($negativePrompt !== '' && ! str_contains(strtolower($model), 'flux-1-schnell')) {
             $payload['negative_prompt'] = $negativePrompt;
         }
 
         $aspectRatio = (string) ($options['aspect_ratio'] ?? '');
-        if ($aspectRatio !== '' && !str_contains(strtolower($model), 'flux-1-schnell')) {
+        if ($aspectRatio !== '' && ! str_contains(strtolower($model), 'flux-1-schnell')) {
             [$width, $height] = match ($aspectRatio) {
                 '9:16' => [768, 1344],
                 '1:1' => [1024, 1024],
@@ -78,7 +78,7 @@ class CloudflareImageService
         // Một số model Cloudflare (như Flux) trả JSON { result: { image: "<base64>" } }
         if (str_contains($contentType, 'application/json')) {
             $base64 = $response->json('result.image');
-            if (!is_string($base64) || trim($base64) === '') {
+            if (! is_string($base64) || trim($base64) === '') {
                 throw new RuntimeException('Cloudflare AI không trả về dữ liệu ảnh hợp lệ.');
             }
 

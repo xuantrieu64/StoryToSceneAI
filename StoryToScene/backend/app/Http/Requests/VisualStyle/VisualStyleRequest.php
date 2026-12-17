@@ -1,6 +1,7 @@
 <?php
 
 namespace App\Http\Requests\VisualStyle;
+
 use Illuminate\Foundation\Http\FormRequest;
 
 class VisualStyleRequest extends FormRequest
@@ -27,7 +28,7 @@ class VisualStyleRequest extends FormRequest
         return [
             'name.required' => 'Vui long nhap ten phong cach hinh anh',
             'image_url.url' => 'Vui long nhap duong dan hinh anh hop le',
-            'description.max' => 'Vui long nhap mo ta khong qua 255 ky tu'
+            'description.max' => 'Vui long nhap mo ta khong qua 255 ky tu',
         ];
     }
 }

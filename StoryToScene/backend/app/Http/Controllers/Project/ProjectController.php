@@ -15,9 +15,7 @@ use RuntimeException;
 
 class ProjectController extends Controller
 {
-    public function __construct(private ProjectService $projectService)
-    {
-    }
+    public function __construct(private ProjectService $projectService) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -64,7 +62,6 @@ class ProjectController extends Controller
             'quota' => $this->projectService->getProjectQuota($user),
         ], 201);
     }
-
 
     public function update(UpdateProjectRequest $request, Project $project): JsonResponse
     {

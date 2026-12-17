@@ -15,9 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class TrackUserPresence
 {
-    public function __construct(private readonly UserPresenceService $presence)
-    {
-    }
+    public function __construct(private readonly UserPresenceService $presence) {}
 
     public function handle(Request $request, Closure $next): Response
     {

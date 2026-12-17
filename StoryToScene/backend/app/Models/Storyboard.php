@@ -3,9 +3,9 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Model;
 
 class Storyboard extends Model
 {
@@ -57,5 +57,4 @@ class Storyboard extends Model
     {
         return $this->hasMany(FinalVideoRender::class, 'storyboard_id');
     }
-
 }

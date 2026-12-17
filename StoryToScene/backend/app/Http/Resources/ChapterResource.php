@@ -16,7 +16,7 @@ class ChapterResource extends JsonResource
         return [
             'id' => (string) $this->id,
             'index' => (int) $this->chapter_number,
-            'label' => 'Chương ' . $this->chapter_number,
+            'label' => 'Chương '.$this->chapter_number,
             'volume' => $volume,
             'title' => $this->title ?? '',
             'content' => $this->content,

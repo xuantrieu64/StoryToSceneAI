@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Services\Ai\AiQuotaService;
+use App\Services\Project\ProjectService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -24,12 +26,12 @@ class UserResource extends JsonResource
             'two_factor_recovery_codes_remaining' => count($this->two_factor_recovery_codes ?? []),
             'wallet' => $this->whenLoaded(
                 'creditWallet',
-                fn() => $this->creditWallet === null
+                fn () => $this->creditWallet === null
                     ? null
                     : new CreditWalletResource($this->creditWallet),
             ),
-            'ai_quota' => app(\App\Services\Ai\AiQuotaService::class)->formatQuotaSummary($this->resource),
-            'project_quota' => app(\App\Services\Project\ProjectService::class)->getProjectQuota($this->resource),
+            'ai_quota' => app(AiQuotaService::class)->formatQuotaSummary($this->resource),
+            'project_quota' => app(ProjectService::class)->getProjectQuota($this->resource),
             'last_login_at' => $this->last_login_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];

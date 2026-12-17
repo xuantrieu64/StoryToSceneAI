@@ -42,7 +42,7 @@ class SubscriptionOrderService
             ->whereRaw('LOWER(code) = ?', [$normalizedCode])
             ->first();
 
-        if ($plan === null || !$plan->is_active) {
+        if ($plan === null || ! $plan->is_active) {
             throw new SubscriptionOrderException(
                 'plan_unavailable',
                 __('Gói dịch vụ không tồn tại hoặc hiện đã ngừng kinh doanh.'),
@@ -275,7 +275,7 @@ class SubscriptionOrderService
 
         $results = [];
         foreach ($transactions as $tx) {
-            if (!is_array($tx)) {
+            if (! is_array($tx)) {
                 continue;
             }
             $results[] = $this->processSingleTransaction($tx, $request->ip());
@@ -314,7 +314,7 @@ class SubscriptionOrderService
     private function processSingleTransaction(array $tx, ?string $ipAddress): array
     {
         // 1. Chỉ xử lý giao dịch tiền VÀO ('in')
-        if (!$this->isIncomingTransaction($tx)) {
+        if (! $this->isIncomingTransaction($tx)) {
             return ['status' => 'ignored_outgoing'];
         }
 
@@ -324,7 +324,7 @@ class SubscriptionOrderService
         }
 
         // 2. Xác minh số tài khoản nhận (nếu payload có gửi kèm) khớp cấu hình hệ thống
-        if (!$this->matchesConfiguredReceivingAccount($tx)) {
+        if (! $this->matchesConfiguredReceivingAccount($tx)) {
             Log::warning('VietQR webhook ignored: receiving account mismatch.', [
                 'ip' => $ipAddress,
             ]);
@@ -398,7 +398,7 @@ class SubscriptionOrderService
                 }
 
                 // Tình huống 6: Đơn hết hạn nhưng tiền vào thật -> vẫn kích hoạt, TRỪ KHI gói đã ngừng kinh doanh
-                if ($plan === null || !$plan->is_active) {
+                if ($plan === null || ! $plan->is_active) {
                     return $this->markManualReview(
                         $order,
                         $user,
@@ -728,7 +728,7 @@ class SubscriptionOrderService
         $allowedIpsRaw = trim((string) config('services.vietqr.webhook_allowed_ips', ''));
         if ($allowedIpsRaw !== '') {
             $allowedIps = array_values(array_filter(array_map('trim', explode(',', $allowedIpsRaw))));
-            if ($allowedIps !== [] && !in_array((string) $request->ip(), $allowedIps, true)) {
+            if ($allowedIps !== [] && ! in_array((string) $request->ip(), $allowedIps, true)) {
                 Log::warning('VietQR webhook rejected: IP not in allowlist.', ['ip' => $request->ip()]);
 
                 throw new SubscriptionOrderException('webhook_forbidden', __('Forbidden.'), 403);
@@ -746,7 +746,7 @@ class SubscriptionOrderService
 
         if ($configuredApiKey !== '') {
             $providedKey = $this->extractWebhookApiKey($request);
-            if ($providedKey === '' || !hash_equals($configuredApiKey, $providedKey)) {
+            if ($providedKey === '' || ! hash_equals($configuredApiKey, $providedKey)) {
                 Log::warning('VietQR webhook rejected: invalid API key.', ['ip' => $request->ip()]);
 
                 throw new SubscriptionOrderException('webhook_unauthorized', __('Unauthorized.'), 401);
@@ -757,7 +757,7 @@ class SubscriptionOrderService
             $providedSignature = $this->extractWebhookSignature($request);
             $expectedSignature = hash_hmac('sha256', (string) $request->getContent(), $configuredHmacSecret);
 
-            if ($providedSignature === '' || !hash_equals($expectedSignature, strtolower($providedSignature))) {
+            if ($providedSignature === '' || ! hash_equals($expectedSignature, strtolower($providedSignature))) {
                 Log::warning('VietQR webhook rejected: invalid HMAC signature.', ['ip' => $request->ip()]);
 
                 throw new SubscriptionOrderException('webhook_invalid_signature', __('Invalid signature.'), 401);
@@ -855,7 +855,7 @@ class SubscriptionOrderService
 
         $candidates = [];
         foreach (['accountNumber', 'subAccount', 'bankAccount'] as $field) {
-            if (!empty($tx[$field])) {
+            if (! empty($tx[$field])) {
                 $normalized = preg_replace('/[^A-Za-z0-9]/', '', (string) $tx[$field]) ?? '';
                 if ($normalized !== '') {
                     $candidates[] = $normalized;
@@ -880,7 +880,7 @@ class SubscriptionOrderService
 
         foreach (['code', 'content', 'description'] as $field) {
             $raw = $tx[$field] ?? null;
-            if (!is_string($raw) || trim($raw) === '') {
+            if (! is_string($raw) || trim($raw) === '') {
                 continue;
             }
 

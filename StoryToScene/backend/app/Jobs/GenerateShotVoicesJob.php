@@ -17,14 +17,12 @@ class GenerateShotVoicesJob implements ShouldQueue
 
     public int $timeout = 600;
 
-    public function __construct(public readonly string $aiJobId)
-    {
-    }
+    public function __construct(public readonly string $aiJobId) {}
 
     public function handle(VoiceService $voiceService): void
     {
         $aiJob = AiJob::with('model')->find($this->aiJobId);
-        if (!$aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {
+        if (! $aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {
             return;
         }
 
@@ -39,7 +37,7 @@ class GenerateShotVoicesJob implements ShouldQueue
         ]);
 
         $aiJob = AiJob::find($this->aiJobId);
-        if (!$aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {
+        if (! $aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {
             return;
         }
 
