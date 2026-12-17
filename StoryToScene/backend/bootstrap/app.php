@@ -46,11 +46,15 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $exceptions->render(function (ValidationException $exception, Request $request) {
             if ($request->is('api/*')) {
+                $status = $exception->status;
+
                 return response()->json([
-                    'code' => AuthErrorCode::VALIDATION_ERROR,
-                    'message' => __('Dữ liệu gửi lên không hợp lệ.'),
+                    'code' => $status === 429 ? AuthErrorCode::TOO_MANY_REQUESTS : AuthErrorCode::VALIDATION_ERROR,
+                    'message' => $status === 429
+                        ? __('Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.')
+                        : __('Dữ liệu gửi lên không hợp lệ.'),
                     'errors' => $exception->errors(),
-                ], 422);
+                ], $status);
             }
         });
     })->create();

@@ -6,7 +6,9 @@ use App\Models\ActivityLog;
 use App\Models\CreditWallet;
 use App\Models\Plan;
 use App\Models\Project;
+use App\Models\StorytellingStyle;
 use App\Models\User;
+use App\Models\VisualStyle;
 use Database\Seeders\PlanSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -198,26 +200,30 @@ class AdminUserApiTest extends TestCase
         $token = $loginRes->json('token');
 
         $admin = $this->createAdmin();
-        Sanctum::actingAs($admin);
+        $adminToken = $admin->createToken('test-admin')->plainTextToken;
 
         // User is online right after login
-        $this->getJson('/api/admin/users?online_only=1&q=online@example.com')
+        $this->withToken($adminToken)
+            ->getJson('/api/admin/users?online_only=1&q=online@example.com')
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.is_online', true);
 
         // User logs out with their Bearer token
-        $this->withHeader('Authorization', 'Bearer '.$token)
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)
             ->postJson('/api/v1/auth/logout')
             ->assertOk();
 
         // Admin sees user is immediately offline
-        Sanctum::actingAs($admin);
-        $this->getJson('/api/admin/users?online_only=1&q=online@example.com')
+        $this->app['auth']->forgetGuards();
+        $this->withToken($adminToken)
+            ->getJson('/api/admin/users?online_only=1&q=online@example.com')
             ->assertOk()
             ->assertJsonCount(0, 'data');
 
-        $this->getJson('/api/admin/users?q=online@example.com')
+        $this->withToken($adminToken)
+            ->getJson('/api/admin/users?q=online@example.com')
             ->assertOk()
             ->assertJsonPath('data.0.is_online', false);
     }
@@ -227,12 +233,28 @@ class AdminUserApiTest extends TestCase
         $admin = $this->createAdmin();
         Sanctum::actingAs($admin);
 
+        $visualStyle = VisualStyle::create([
+            'name' => 'Urban Cinema',
+            'style_prompt' => 'urban low-key cinema',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
+        $storytellingStyle = StorytellingStyle::create([
+            'name' => 'Cinematic',
+            'narration_prompt' => 'cinematic',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
         $userWithProject = User::factory()->create();
         Project::query()->create([
             'user_id' => $userWithProject->id,
             'project_type' => 'short_story',
             'title' => 'Dự án bảo toàn',
             'genre' => 'drama',
+            'visual_style_id' => $visualStyle->id,
+            'storytelling_style_id' => $storytellingStyle->id,
             'target_language' => 'vi',
             'aspect_ratio' => '9:16',
             'status' => 'draft',

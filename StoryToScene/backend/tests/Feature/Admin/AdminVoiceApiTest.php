@@ -4,8 +4,10 @@ namespace Tests\Feature\Admin;
 
 use App\Models\ActivityLog;
 use App\Models\Project;
+use App\Models\StorytellingStyle;
 use App\Models\TtsVoice;
 use App\Models\User;
+use App\Models\VisualStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -122,6 +124,7 @@ class AdminVoiceApiTest extends TestCase
         $this->assertSame(2, TtsVoice::query()->find($voiceId)?->sort_order);
 
         // Upload preview locally
+        config(['cloudinary.url' => '']);
         Storage::fake('public');
         $file = UploadedFile::fake()->create('sample.mp3', 120, 'audio/mpeg');
         $this->postJson('/api/admin/voices/upload-preview', ['audio' => $file])
@@ -148,11 +151,27 @@ class AdminVoiceApiTest extends TestCase
             'is_active' => true,
         ]);
 
+        $visualStyle = VisualStyle::create([
+            'name' => 'Urban Cinema',
+            'style_prompt' => 'urban low-key cinema',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
+        $storytellingStyle = StorytellingStyle::create([
+            'name' => 'Cinematic',
+            'narration_prompt' => 'cinematic',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
         Project::query()->create([
             'user_id' => $admin->id,
             'project_type' => 'short_story',
             'title' => 'Dự án dùng giọng',
             'genre' => 'drama',
+            'visual_style_id' => $visualStyle->id,
+            'storytelling_style_id' => $storytellingStyle->id,
             'target_language' => 'vi',
             'aspect_ratio' => '9:16',
             'narrator_tts_voice_id' => $voice->id,
