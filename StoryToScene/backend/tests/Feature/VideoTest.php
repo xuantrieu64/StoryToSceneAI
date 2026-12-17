@@ -9,7 +9,6 @@ use App\Models\Episode;
 use App\Models\Event;
 use App\Models\Plan;
 use App\Models\Project;
-use App\Models\ProjectAsset;
 use App\Models\ProjectContext;
 use App\Models\Scene;
 use App\Models\ScriptVersion;
@@ -307,7 +306,7 @@ class VideoTest extends TestCase
             'project_id' => $project->id,
             'chapter_number' => 1,
             'title' => 'Chương 1',
-            'content' => str_repeat('Đoạn đầu chương. ', 100) . 'NÚT THẮT CUỐI CHƯƠNG ĐƯỢC BẢO TOÀN.',
+            'content' => str_repeat('Đoạn đầu chương. ', 100).'NÚT THẮT CUỐI CHƯƠNG ĐƯỢC BẢO TOÀN.',
             'summary' => 'Tóm tắt trọn vẹn từ đầu tới cuối chương.',
             'word_count' => 400,
         ]);

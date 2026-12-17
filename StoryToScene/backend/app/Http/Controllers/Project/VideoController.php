@@ -17,8 +17,7 @@ class VideoController extends Controller
     public function __construct(
         private VideoService $videoService,
         private CreditWalletService $creditWalletService,
-    ) {
-    }
+    ) {}
 
     public function generate(Request $request, Project $project, Episode $episode): JsonResponse
     {

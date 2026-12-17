@@ -31,8 +31,7 @@ class FrameService
         private CloudflareImageService $cloudflareImageService,
         private AiQuotaService $aiQuotaService,
         private CloudinaryService $cloudinaryService,
-    ) {
-    }
+    ) {}
 
     /**
      * Pha 1: Kiểm tra quyền, tính hợp lệ, chống bấm trùng, kiểm tra quota và đẩy Job tạo khung hình vào hàng đợi.
@@ -53,7 +52,7 @@ class FrameService
             ])
             ->first();
 
-        if (!$storyboard || $storyboard->shots->isEmpty()) {
+        if (! $storyboard || $storyboard->shots->isEmpty()) {
             throw new \RuntimeException('Tập này chưa có bảng phân cảnh trong hệ thống. Vui lòng bấm “Lập bảng phân cảnh” trước khi tạo ảnh.');
         }
 
@@ -137,7 +136,7 @@ class FrameService
             ])
             ->first();
 
-        if (!$storyboard || $storyboard->shots->isEmpty()) {
+        if (! $storyboard || $storyboard->shots->isEmpty()) {
             $aiJob->update([
                 'status' => 'FAILED',
                 'progress' => 100,
@@ -195,6 +194,7 @@ class FrameService
                 $aiJob->update([
                     'progress' => min(99, (int) floor(($processedCount / max(1, $totalToRun)) * 100)),
                 ]);
+
                 continue;
             }
 
@@ -306,7 +306,7 @@ class FrameService
             ]);
         }
 
-        $allFailed = empty($generatedVariantIds) && !empty($failedShots);
+        $allFailed = empty($generatedVariantIds) && ! empty($failedShots);
         $resultJson = [
             'generated_count' => count($generatedVariantIds),
             'variant_ids' => $generatedVariantIds,
@@ -318,7 +318,7 @@ class FrameService
         $aiJob->update([
             'status' => $allFailed ? 'FAILED' : 'COMPLETED',
             'progress' => 100,
-            'error_message' => $allFailed ? ($failedShots[0]['error'] ?? 'Không thể tạo khung hình.') : (!empty($failedShots) ? ($failedShots[0]['error'] ?? null) : null),
+            'error_message' => $allFailed ? ($failedShots[0]['error'] ?? 'Không thể tạo khung hình.') : (! empty($failedShots) ? ($failedShots[0]['error'] ?? null) : null),
             'result_json' => $resultJson,
             'finished_at' => now(),
         ]);
@@ -386,18 +386,18 @@ class FrameService
 
         /** @var Storyboard|null $storyboard */
         $storyboard = $episode->storyboard()->first();
-        if (!$storyboard) {
+        if (! $storyboard) {
             throw ValidationException::withMessages(['storyboard' => ['Tập này chưa có bảng phân cảnh.']]);
         }
 
         /** @var Shot|null $shot */
         $shot = $storyboard->shots()->where('shot_number', $shotNumber)->first();
-        if (!$shot) {
+        if (! $shot) {
             throw ValidationException::withMessages(['shot_number' => ["Không tìm thấy cú máy {$shotNumber}."]]);
         }
 
         $variant = $shot->imageVariants()->where('id', $variantId)->first();
-        if (!$variant) {
+        if (! $variant) {
             throw ValidationException::withMessages(['variant_id' => ['Biến thể khung hình không thuộc cú máy này.']]);
         }
 
@@ -428,13 +428,13 @@ class FrameService
         $parts[] = "{$shotSizeEnglish}, static single-moment film keyframe.";
 
         $visualPrompt = trim((string) $shot->visual_prompt);
-        if ($visualPrompt !== '' && !$this->containsVietnameseDiacritics($visualPrompt)) {
-            $parts[] = rtrim($visualPrompt, '.') . '.';
+        if ($visualPrompt !== '' && ! $this->containsVietnameseDiacritics($visualPrompt)) {
+            $parts[] = rtrim($visualPrompt, '.').'.';
         } else {
             // Fallback khi shot chưa có visual_prompt tiếng Anh thuần: giữ từ khóa nhân vật & bối cảnh chuẩn tiếng Anh
             $fallbackDesc = trim((string) ($visualPrompt !== '' ? $visualPrompt : $shot->description));
-            if ($fallbackDesc !== '' && !$this->containsVietnameseDiacritics($fallbackDesc)) {
-                $parts[] = rtrim($fallbackDesc, '.') . '.';
+            if ($fallbackDesc !== '' && ! $this->containsVietnameseDiacritics($fallbackDesc)) {
+                $parts[] = rtrim($fallbackDesc, '.').'.';
             } else {
                 $parts[] = 'Characters frozen in a dramatic storytelling pose, natural facial expression, cohesive scene staging.';
             }
@@ -444,11 +444,11 @@ class FrameService
             ->take(4)
             ->map(function ($asset) {
                 $visual = trim((string) ($asset->visual_prompt ?? ''));
-                if ($visual !== '' && !$this->containsVietnameseDiacritics($visual)) {
+                if ($visual !== '' && ! $this->containsVietnameseDiacritics($visual)) {
                     return "{$asset->name} ({$visual})";
                 }
                 $desc = trim((string) ($asset->description ?? ''));
-                if ($desc !== '' && !$this->containsVietnameseDiacritics($desc)) {
+                if ($desc !== '' && ! $this->containsVietnameseDiacritics($desc)) {
                     return "{$asset->name} ({$desc})";
                 }
 
@@ -460,7 +460,7 @@ class FrameService
         }
 
         if ($project->visualStyle?->style_prompt) {
-            $parts[] = 'Visual style: ' . rtrim(trim($project->visualStyle->style_prompt), '.') . '.';
+            $parts[] = 'Visual style: '.rtrim(trim($project->visualStyle->style_prompt), '.').'.';
         } elseif ($project->visualStyle?->name) {
             $parts[] = "Visual style: {$project->visualStyle->name}.";
         }
@@ -471,8 +471,8 @@ class FrameService
             $project->context?->costume ? "costume: {$project->context->costume}" : null,
             $project->context?->architecture ? "architecture: {$project->context->architecture}" : null,
         ]);
-        if (!empty($contextDetails)) {
-            $parts[] = 'Production context: ' . implode(', ', $contextDetails) . '.';
+        if (! empty($contextDetails)) {
+            $parts[] = 'Production context: '.implode(', ', $contextDetails).'.';
         }
 
         $negative = $this->resolveNegativePrompt($project);
@@ -513,13 +513,13 @@ class FrameService
             default => 'png',
         };
 
-        $relativePath = "frame-images/project-{$project->id}/shot-{$shot->id}-" . Str::uuid() . ".{$ext}";
+        $relativePath = "frame-images/project-{$project->id}/shot-{$shot->id}-".Str::uuid().".{$ext}";
         $binary = base64_decode($base64, true);
         Storage::disk('public')->put($relativePath, $binary !== false ? $binary : $base64);
 
         return [
             'url' => Storage::disk('public')->url($relativePath),
-            'public_id' => 'local/' . $relativePath,
+            'public_id' => 'local/'.$relativePath,
         ];
     }
 

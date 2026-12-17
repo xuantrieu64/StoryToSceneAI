@@ -55,8 +55,8 @@ class ElevenLabsService
             ],
         ];
 
-        $url = "https://api.elevenlabs.io/v1/text-to-speech/" . urlencode($providerVoiceId)
-            . "?output_format=" . urlencode($outputFormat);
+        $url = 'https://api.elevenlabs.io/v1/text-to-speech/'.urlencode($providerVoiceId)
+            .'?output_format='.urlencode($outputFormat);
 
         $response = Http::withHeaders([
             'xi-api-key' => $apiKey,
@@ -66,7 +66,7 @@ class ElevenLabsService
             ->timeout(60)
             ->post($url, $payload);
 
-        if (!$response->successful()) {
+        if (! $response->successful()) {
             $json = $response->json();
             $detail = is_array($json['detail'] ?? null)
                 ? ($json['detail']['message'] ?? json_encode($json['detail']))

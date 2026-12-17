@@ -22,8 +22,6 @@ use App\Services\Auth\TwoFactorService;
 use App\Services\UserPresenceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
@@ -34,8 +32,7 @@ class AuthController extends Controller
         private readonly TwoFactorService $twoFactor,
         private readonly TokenService $tokens,
         private readonly UserPresenceService $presence,
-    ) {
-    }
+    ) {}
 
     public function register(RegisterRequest $request): JsonResponse
     {
@@ -168,7 +165,7 @@ class AuthController extends Controller
         $password = $this->password($request);
         $otp = $request->validated('otp');
 
-        if (!is_string($otp)) {
+        if (! is_string($otp)) {
             $this->twoFactor->requestRecoveryCodeRegeneration($user, $password);
 
             return response()->json(['message' => __('Mã xác minh đã được gửi đến email của bạn.')], 202);
@@ -250,12 +247,11 @@ class AuthController extends Controller
         ]);
     }
 
-
     private function requireChallenge(Request $request): PersonalAccessToken
     {
         $token = $request->user()?->currentAccessToken();
 
-        if (!$token instanceof PersonalAccessToken || !$token->can('2fa-challenge')) {
+        if (! $token instanceof PersonalAccessToken || ! $token->can('2fa-challenge')) {
             throw new AuthException(
                 AuthErrorCode::TWO_FACTOR_CHALLENGE_INVALID,
                 'Phiên xác minh hai lớp không hợp lệ hoặc đã hết hạn.',
@@ -266,19 +262,20 @@ class AuthController extends Controller
         return $token;
     }
 
-
     private function authenticatedUser(Request $request): User
     {
         $user = $request->user();
-        if (!$user instanceof User) {
+        if (! $user instanceof User) {
             throw new AuthException(AuthErrorCode::SESSION_UNAUTHENTICATED, 'Bạn chưa đăng nhập.', 401);
         }
+
         return $user;
     }
 
     private function password(PasswordConfirmRequest $request): ?string
     {
         $password = $request->validated('password');
+
         return is_string($password) ? $password : null;
     }
 }

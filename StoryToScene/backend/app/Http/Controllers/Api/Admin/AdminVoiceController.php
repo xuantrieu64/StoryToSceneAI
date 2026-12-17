@@ -16,9 +16,7 @@ use Illuminate\Validation\Rule;
 /** Quản trị danh mục giọng nói AI (yêu cầu auth:sanctum + admin). */
 class AdminVoiceController extends Controller
 {
-    public function __construct(private readonly AdminVoiceService $voices)
-    {
-    }
+    public function __construct(private readonly AdminVoiceService $voices) {}
 
     public function stats(): JsonResponse
     {

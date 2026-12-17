@@ -62,13 +62,14 @@ class HeyGenService
             if ($submitResponse->status() === 429 && $attempt < 3) {
                 $retryAfter = (int) ($submitResponse->header('Retry-After') ?: 3);
                 sleep(max(1, min(10, $retryAfter)));
+
                 continue;
             }
 
             break;
         }
 
-        if ($submitResponse === null || !$submitResponse->successful()) {
+        if ($submitResponse === null || ! $submitResponse->successful()) {
             $status = $submitResponse ? $submitResponse->status() : 500;
             $message = $submitResponse?->json('error.message')
                 ?? $submitResponse?->json('message')
@@ -84,7 +85,7 @@ class HeyGenService
         $videoUrl = $this->pollResult($baseUrl, $apiKey, $videoId);
 
         $videoResponse = Http::timeout(120)->get($videoUrl);
-        if (!$videoResponse->successful() || $videoResponse->body() === '') {
+        if (! $videoResponse->successful() || $videoResponse->body() === '') {
             throw new RuntimeException('Không thể tải file video MP4 từ HeyGen về hệ thống.');
         }
 
@@ -110,10 +111,11 @@ class HeyGenService
                 ->timeout(30)
                 ->get("{$baseUrl}/v1/video_status.get", ['video_id' => $videoId]);
 
-            if (!$response->successful()) {
+            if (! $response->successful()) {
                 if ($response->status() === 429 && $attempt < $maxAttempts) {
                     $retryAfter = (int) ($response->header('Retry-After') ?: 3);
                     sleep(max(1, min(10, $retryAfter)));
+
                     continue;
                 }
                 $message = $response->json('error.message') ?? $response->json('message') ?? $response->body();

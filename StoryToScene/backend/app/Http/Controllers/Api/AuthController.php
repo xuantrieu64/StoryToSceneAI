@@ -22,9 +22,7 @@ class AuthController extends Controller
 
     private const TOKEN_DAYS = 7;
 
-    public function __construct(private readonly UserPresenceService $presence)
-    {
-    }
+    public function __construct(private readonly UserPresenceService $presence) {}
 
     public function login(Request $request): JsonResponse
     {

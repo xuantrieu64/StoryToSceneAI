@@ -23,8 +23,7 @@ class StoryboardService
     public function __construct(
         private GeminiService $geminiService,
         private AiQuotaService $aiQuotaService,
-    ) {
-    }
+    ) {}
 
     public function getWorkspaceData(User $user, Project $project): array
     {
@@ -76,7 +75,7 @@ class StoryboardService
                 'shots.assets',
                 'shots.activeImageVariant',
                 'shots.activeVideoVariant',
-            'shots.activeAudio.voice',
+                'shots.activeAudio.voice',
             ])
             ->first();
     }
@@ -92,7 +91,7 @@ class StoryboardService
         ]);
 
         $scriptVersion = $episode->activeScriptVersion;
-        if (!$scriptVersion || $scriptVersion->scenes->isEmpty()) {
+        if (! $scriptVersion || $scriptVersion->scenes->isEmpty()) {
             throw ValidationException::withMessages([
                 'episode' => ["Tập {$episode->episode_number} chưa có nội dung kịch bản để lập bảng phân cảnh."],
             ]);
@@ -154,7 +153,7 @@ class StoryboardService
             $shotNumber = 0;
 
             foreach ($shotsInput as $idx => $item) {
-                if (!is_array($item)) {
+                if (! is_array($item)) {
                     continue;
                 }
 
@@ -206,7 +205,7 @@ class StoryboardService
                 ]);
 
                 $charNames = is_array($item['character_names'] ?? null) ? $item['character_names'] : [];
-                if ($speakerName !== null && !in_array($speakerName, $charNames, true)) {
+                if ($speakerName !== null && ! in_array($speakerName, $charNames, true)) {
                     $charNames[] = $speakerName;
                 }
                 $this->syncShotAssets($shot, $charNames, $characterAssets);
@@ -269,7 +268,7 @@ class StoryboardService
 
         /** @var Storyboard|null $storyboard */
         $storyboard = $episode->storyboard()->first();
-        if (!$storyboard) {
+        if (! $storyboard) {
             throw ValidationException::withMessages([
                 'storyboard' => ['Tập này chưa có bảng phân cảnh.'],
             ]);
@@ -277,7 +276,7 @@ class StoryboardService
 
         /** @var Shot|null $shot */
         $shot = $storyboard->shots()->where('shot_number', $shotNumber)->first();
-        if (!$shot) {
+        if (! $shot) {
             throw ValidationException::withMessages([
                 'shot_number' => ["Không tìm thấy cú máy {$shotNumber}."],
             ]);
@@ -311,7 +310,7 @@ class StoryboardService
                     : null;
             }
 
-            if (!empty($updates)) {
+            if (! empty($updates)) {
                 $shot->update($updates);
             }
 
@@ -372,13 +371,13 @@ class StoryboardService
                 'status' => 'completed',
             ]);
 
-            if ($storyboard && !empty($shotUpdates)) {
+            if ($storyboard && ! empty($shotUpdates)) {
                 foreach ($shotUpdates as $update) {
-                    if (!is_array($update) || empty($update['shot_number'])) {
+                    if (! is_array($update) || empty($update['shot_number'])) {
                         continue;
                     }
                     $shot = $storyboard->shots()->where('shot_number', (int) $update['shot_number'])->first();
-                    if (!$shot) {
+                    if (! $shot) {
                         continue;
                     }
                     $fields = array_intersect_key($update, array_flip([
@@ -394,7 +393,7 @@ class StoryboardService
                         'sound_fx_description',
                         'duration_seconds',
                     ]));
-                    if (!empty($fields)) {
+                    if (! empty($fields)) {
                         $shot->update($fields);
                     }
                 }
@@ -407,7 +406,7 @@ class StoryboardService
                 'conversation_id' => $conversation->id,
                 'sender' => 'assistant',
                 'message_text' => $reply,
-                'structured_data_json' => !empty($shotUpdates) ? ['shot_updates' => $shotUpdates] : null,
+                'structured_data_json' => ! empty($shotUpdates) ? ['shot_updates' => $shotUpdates] : null,
                 'status' => 'completed',
             ]);
 
@@ -468,13 +467,15 @@ class StoryboardService
         $scenesText = $scenes->map(function (Scene $scene) {
             $lines = $scene->lines->map(function ($line) {
                 if ($line->line_type === 'dialogue') {
-                    return "  [Thoại] {$line->speaker_name}" . ($line->delivery ? " ({$line->delivery})" : '') . ": {$line->content}";
+                    return "  [Thoại] {$line->speaker_name}".($line->delivery ? " ({$line->delivery})" : '').": {$line->content}";
                 }
                 if ($line->line_type === 'narration') {
                     return "  [Lời dẫn]: {$line->content}";
                 }
+
                 return "  [Hành động]: {$line->content}";
             })->implode("\n");
+
             return "Cảnh {$scene->scene_order}: {$scene->title}\n{$lines}";
         })->implode("\n\n");
 

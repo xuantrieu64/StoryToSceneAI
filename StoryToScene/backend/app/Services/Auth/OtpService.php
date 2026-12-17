@@ -114,6 +114,7 @@ class OtpService
             if (hash_equals((string) $record->otp_hash, $expectedHash)) {
                 DB::table('email_otps')->where('id', $record->id)->update(['consumed_at' => now()]);
                 RateLimiter::clear($failureKey);   // ← thêm
+
                 return true;
             }
 
@@ -133,7 +134,7 @@ class OtpService
 
     private function assertPurpose(string $purpose): void
     {
-        if (!in_array($purpose, self::PURPOSES, true)) {
+        if (! in_array($purpose, self::PURPOSES, true)) {
             throw new InvalidArgumentException('Mục đích OTP không hợp lệ.');
         }
     }

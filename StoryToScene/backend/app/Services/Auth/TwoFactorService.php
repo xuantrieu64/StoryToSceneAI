@@ -12,19 +12,17 @@ use Illuminate\Support\Str;
 
 class TwoFactorService
 {
-    public function __construct(private readonly OtpService $otpService)
-    {
-    }
+    public function __construct(private readonly OtpService $otpService) {}
 
     public function verifyLogin(int $userId, ?string $otp, ?string $recoveryCode): User
     {
         $user = User::query()->find($userId);
 
-        if ($user === null || !$user->hasTwoFactorEnabled()) {
+        if ($user === null || ! $user->hasTwoFactorEnabled()) {
             throw $this->invalidTwoFactorChallenge();
         }
 
-        $failureKey = 'auth:two-factor-login:user:' . $userId;
+        $failureKey = 'auth:two-factor-login:user:'.$userId;
         if (RateLimiter::tooManyAttempts($failureKey, 5)) {
             throw new AuthException(AuthErrorCode::OTP_THROTTLED, __('Bạn đã thao tác quá nhanh. Vui lòng thử lại sau.'), 429);
         }
@@ -41,7 +39,7 @@ class TwoFactorService
             }
         }
 
-        if (!$isValid) {
+        if (! $isValid) {
             RateLimiter::hit($failureKey, 300);
             if (RateLimiter::tooManyAttempts($failureKey, 5)) {
                 throw new AuthException(AuthErrorCode::OTP_THROTTLED, __('Bạn đã thao tác quá nhanh. Vui lòng thử lại sau.'), 429);
@@ -50,13 +48,14 @@ class TwoFactorService
         }
 
         RateLimiter::clear($failureKey);
+
         return $user;
     }
 
     public function resendLoginOtp(int $userId): void
     {
         $user = User::query()->find($userId);
-        if ($user === null || !$user->hasTwoFactorEnabled()) {
+        if ($user === null || ! $user->hasTwoFactorEnabled()) {
             throw $this->invalidTwoFactorChallenge();
         }
 
@@ -82,7 +81,7 @@ class TwoFactorService
      */
     public function confirmEnable(User $user, string $otp): array
     {
-        if (!$this->otpService->verify($user->email, OtpService::PURPOSE_ENABLE_2FA, $otp)) {
+        if (! $this->otpService->verify($user->email, OtpService::PURPOSE_ENABLE_2FA, $otp)) {
             throw $this->invalidOtp();
         }
 
@@ -108,7 +107,7 @@ class TwoFactorService
 
     public function requestDisable(User $user, ?string $password): void
     {
-        if (!$user->hasTwoFactorEnabled()) {
+        if (! $user->hasTwoFactorEnabled()) {
             throw new AuthException(
                 AuthErrorCode::TWO_FACTOR_NOT_ENABLED,
                 __('Xác thực hai lớp chưa được bật.'),
@@ -124,11 +123,11 @@ class TwoFactorService
     {
         $disabledUser = DB::transaction(function () use ($user, $otp, $currentTokenId): User {
             $lockedUser = User::query()->lockForUpdate()->findOrFail($user->getKey());
-            if (!$lockedUser->hasTwoFactorEnabled()) {
+            if (! $lockedUser->hasTwoFactorEnabled()) {
                 throw new AuthException(AuthErrorCode::TWO_FACTOR_NOT_ENABLED, __('Xác thực hai lớp chưa được bật.'), 409);
             }
 
-            if (!$this->otpService->verify($lockedUser->email, OtpService::PURPOSE_DISABLE_2FA, $otp)) {
+            if (! $this->otpService->verify($lockedUser->email, OtpService::PURPOSE_DISABLE_2FA, $otp)) {
                 throw $this->invalidOtp();
             }
 
@@ -156,7 +155,7 @@ class TwoFactorService
 
     public function requestRecoveryCodeRegeneration(User $user, ?string $password): void
     {
-        if (!$user->hasTwoFactorEnabled()) {
+        if (! $user->hasTwoFactorEnabled()) {
             throw new AuthException(
                 AuthErrorCode::TWO_FACTOR_NOT_ENABLED,
                 __('Xác thực hai lớp chưa được bật.'),
@@ -177,7 +176,7 @@ class TwoFactorService
      */
     public function regenerateRecoveryCodes(User $user, ?string $password, string $otp): array
     {
-        if (!$user->hasTwoFactorEnabled()) {
+        if (! $user->hasTwoFactorEnabled()) {
             throw new AuthException(
                 AuthErrorCode::TWO_FACTOR_NOT_ENABLED,
                 __('Xác thực hai lớp chưa được bật.'),
@@ -186,13 +185,13 @@ class TwoFactorService
         }
 
         $this->confirmRecentAuthentication($user, $password);
-        if (!$this->otpService->verify($user->email, OtpService::PURPOSE_REGENERATE_CODES, $otp)) {
+        if (! $this->otpService->verify($user->email, OtpService::PURPOSE_REGENERATE_CODES, $otp)) {
             throw $this->invalidOtp();
         }
 
         return DB::transaction(function () use ($user): array {
             $lockedUser = User::query()->lockForUpdate()->findOrFail($user->getKey());
-            if (!$lockedUser->hasTwoFactorEnabled()) {
+            if (! $lockedUser->hasTwoFactorEnabled()) {
                 throw new AuthException(
                     AuthErrorCode::TWO_FACTOR_NOT_ENABLED,
                     __('Xác thực hai lớp chưa được bật.'),
@@ -208,39 +207,40 @@ class TwoFactorService
     }
 
     private function confirmRecentAuthentication(User $user, ?string $password): void
-{
-    if (is_string($user->password) && $user->password !== '') {
-        if (! is_string($password) || $password === '') {
+    {
+        if (is_string($user->password) && $user->password !== '') {
+            if (! is_string($password) || $password === '') {
+                throw new AuthException(
+                    AuthErrorCode::RECENT_AUTHENTICATION_REQUIRED,
+                    'Vui lòng nhập mật khẩu để xác nhận.',
+                    401,
+                );
+            }
+            if (! Hash::check($password, $user->password)) {
+                throw new AuthException(
+                    AuthErrorCode::INVALID_CREDENTIALS,
+                    __('Mật khẩu không chính xác.'),
+                    401,
+                );
+            }
+
+            return;
+        }
+        // Google-only user (password null)
+        if ($user->last_login_at === null || $user->last_login_at->lt(now()->subMinutes(10))) {
             throw new AuthException(
                 AuthErrorCode::RECENT_AUTHENTICATION_REQUIRED,
-                'Vui lòng nhập mật khẩu để xác nhận.',
-                401,
+                __('Vui lòng đăng nhập lại trước khi thay đổi cài đặt bảo mật.'),
+                403,
             );
         }
-        if (! Hash::check($password, $user->password)) {
-            throw new AuthException(
-                AuthErrorCode::INVALID_CREDENTIALS,
-                __('Mật khẩu không chính xác.'),
-                401,
-            );
-        }
-        return;
     }
-    // Google-only user (password null)
-    if ($user->last_login_at === null || $user->last_login_at->lt(now()->subMinutes(10))) {
-        throw new AuthException(
-            AuthErrorCode::RECENT_AUTHENTICATION_REQUIRED,
-            __('Vui lòng đăng nhập lại trước khi thay đổi cài đặt bảo mật.'),
-            403,
-        );
-    }
-}
 
     private function consumeRecoveryCode(User $user, string $recoveryCode): bool
     {
         return DB::transaction(function () use ($user, $recoveryCode): bool {
             $lockedUser = User::query()->lockForUpdate()->find($user->getKey());
-            if ($lockedUser === null || !$lockedUser->hasTwoFactorEnabled()) {
+            if ($lockedUser === null || ! $lockedUser->hasTwoFactorEnabled()) {
                 return false;
             }
 
@@ -269,7 +269,7 @@ class TwoFactorService
         $hashedCodes = [];
 
         for ($index = 0; $index < 8; $index++) {
-            $code = Str::lower(Str::random(4)) . '-' . Str::lower(Str::random(4));
+            $code = Str::lower(Str::random(4)).'-'.Str::lower(Str::random(4));
             $plainCodes[] = $code;
             $hashedCodes[] = Hash::make($code);
         }

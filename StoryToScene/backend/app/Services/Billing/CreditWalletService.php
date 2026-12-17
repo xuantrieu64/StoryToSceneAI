@@ -71,7 +71,6 @@ class CreditWalletService
         });
     }
 
-
     /**
      * Cấp hoặc làm mới quỹ Điểm tạo video theo gói (PLAN_UPGRADE / PLAN_CYCLE_RESET),
      * giữ nguyên toàn bộ usable_credits (điểm nạp lẻ) của người dùng.
@@ -133,7 +132,6 @@ class CreditWalletService
             return $wallet->fresh();
         });
     }
-
 
     /**
      * Cộng điểm nạp lẻ từ gói credit_packages vào ngăn usable_credits (tích lũy vĩnh viễn).
@@ -326,7 +324,7 @@ class CreditWalletService
         }
 
         $walletOwnerId = (int) $reservation->wallet()->value('user_id');
-        $resolvedKey = $uniqueKey ?: "commit_res_{$reservation->id}_" . Str::uuid();
+        $resolvedKey = $uniqueKey ?: "commit_res_{$reservation->id}_".Str::uuid();
 
         return $this->withUserWalletLock($walletOwnerId, function () use ($reservation, $shotAmount, $resolvedKey): CreditReservation {
             /** @var CreditReservation $lockedReservation */

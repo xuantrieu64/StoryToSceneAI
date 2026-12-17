@@ -96,7 +96,7 @@ class ScriptController extends Controller
         });
 
         return response()->json([
-            'message' => 'Đã thêm ' . count($created) . ' tập kịch bản.',
+            'message' => 'Đã thêm '.count($created).' tập kịch bản.',
             'data' => collect($created)->map(fn (Episode $ep) => $this->formatEpisode($ep))->values(),
         ], 201);
     }
@@ -198,6 +198,7 @@ class ScriptController extends Controller
                     'title' => mb_substr(trim($m[1]), 0, 255),
                 ]);
                 $lineOrder = 1;
+
                 continue;
             }
 

@@ -14,9 +14,7 @@ use RuntimeException;
 
 class FrameController extends Controller
 {
-    public function __construct(private FrameService $frameService)
-    {
-    }
+    public function __construct(private FrameService $frameService) {}
 
     public function generate(
         GenerateFramesRequest $request,

@@ -3,8 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class FinalVideoRender extends Model
 {
@@ -43,5 +43,4 @@ class FinalVideoRender extends Model
     {
         return $this->belongsTo(Storyboard::class, 'storyboard_id');
     }
-
 }

@@ -12,8 +12,7 @@ class VisualStyleController extends Controller
 {
     public function __construct(
         private readonly VisualStyleService $visualStyleService
-    ) {
-    }
+    ) {}
 
     public function store(VisualStyleRequest $request)
     {
@@ -27,6 +26,7 @@ class VisualStyleController extends Controller
             'message' => 'Visual style created successfully',
         ], 201);
     }
+
     public function index()
     {
         $visualStyles = $this->visualStyleService->getAll();
@@ -60,6 +60,7 @@ class VisualStyleController extends Controller
     public function destroy(VisualStyle $visualStyle)
     {
         $this->visualStyleService->delete($visualStyle);
+
         return response()->json([
             'message' => 'Visual style deleted successfully',
         ], 200);
