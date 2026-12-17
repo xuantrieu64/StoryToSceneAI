@@ -6,6 +6,9 @@ export const paths = {
   accountSecurity: '/account/security',
   tutorials: '/tutorials',
   upgrade: '/upgrade',
+  /** Thanh toán gói: /checkout?plan=<code> (giao diện mô phỏng, chưa nối cổng thanh toán). */
+  checkout: '/checkout',
+  checkoutPlan: (planCode: string) => `/checkout?plan=${encodeURIComponent(planCode)}`,
   forbidden: '/403',
   projectOverview: (projectId: string) => `/projects/${projectId}`,
   projectStory: (projectId: string) => `/projects/${projectId}/story`,

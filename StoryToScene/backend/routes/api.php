@@ -18,7 +18,9 @@ use App\Http\Controllers\Project\StoryboardController;
 use App\Http\Controllers\Project\VideoController;
 use App\Http\Controllers\Project\VoiceController;
 use App\Http\Controllers\StorytellingStyleController;
+use App\Http\Controllers\Subscription\SubscriptionController;
 use App\Http\Controllers\VisualStyleController;
+use App\Http\Controllers\Webhook\VietQrWebhookController;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -60,6 +62,22 @@ Route::prefix('v1')->group(function () {
         ->middleware(['auth:sanctum', 'throttle:auth-me']);
 
     Route::get('/plans', [PlanController::class, 'index']);
+
+    Route::prefix('subscriptions')->middleware('auth:sanctum')->group(function () {
+        Route::get('/orders', [SubscriptionController::class, 'index'])
+            ->middleware('throttle:subscription-poll');
+        Route::post('/orders', [SubscriptionController::class, 'store'])
+            ->middleware('throttle:subscription-orders');
+        Route::get('/orders/{order}', [SubscriptionController::class, 'show'])
+            ->whereNumber('order')
+            ->middleware('throttle:subscription-poll');
+        Route::post('/orders/{order}/cancel', [SubscriptionController::class, 'cancel'])
+            ->whereNumber('order')
+            ->middleware('throttle:subscription-orders');
+    });
+
+    Route::post('/webhooks/vietqr', [VietQrWebhookController::class, 'handle'])
+        ->middleware('throttle:vietqr-webhook');
 
     Route::prefix('projects')->middleware('auth:sanctum')->group(function () {
         Route::get('/', [ProjectController::class, 'index']);

@@ -167,6 +167,16 @@ body {
   }
 }
 
+/* Thanh tiến trình "Đang chờ thanh toán" – trang Thanh toán (/checkout) */
+@keyframes checkout-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
 .account-verification-modal {
   animation: account-verification-slide-down 280ms ease-out;
 }

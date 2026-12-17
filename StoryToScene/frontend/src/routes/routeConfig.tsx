@@ -9,6 +9,7 @@ const Register = lazy(() => import('@/Page/Register'))
 const Dashboard = lazy(() => import('@/Page/Dashboard'))
 const AccountSecurity = lazy(() => import('@/Page/AccountSecurity'))
 const Upgrade = lazy(() => import('@/Page/Upgrade'))
+const Checkout = lazy(() => import('@/Page/Checkout'))
 const ProjectOverview = lazy(() => import('@/Page/ProjectOverview'))
 const ProjectStory = lazy(() => import('@/Page/ProjectStory'))
 const ProjectStoryboard = lazy(() => import('@/Page/ProjectStoryboard'))
@@ -49,6 +50,7 @@ const routes: RouteConfig[] = [
   { path: paths.dashboard, element: Dashboard, access: 'protected' },
   { path: paths.accountSecurity, element: AccountSecurity, access: 'protected' },
   { path: paths.upgrade, element: Upgrade, access: 'protected' },
+  { path: paths.checkout, element: Checkout, access: 'protected' },
   { path: '/projects/:projectId', element: ProjectOverview, access: 'protected' },
   { path: '/projects/:projectId/story', element: ProjectStory, access: 'protected' },
   { path: '/projects/:projectId/storyboard', element: ProjectStoryboard, access: 'protected' },

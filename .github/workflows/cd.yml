@@ -1,0 +1,142 @@
+name: CD
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-push-deploy-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: pdo_mysql, redis, bcmath, intl, gd, zip, mbstring
+          coverage: none
+
+      - name: Cache Composer
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache
+          key: composer-${{ hashFiles('StoryToScene/backend/composer.lock') }}
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: StoryToScene/frontend/package-lock.json
+
+      - name: Build Frontend (React + Vite)
+        working-directory: StoryToScene/frontend
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Backend Dependencies (Production)
+        working-directory: StoryToScene/backend
+        run: |
+          composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
+
+      - name: Chuẩn bị gói deploy vào ./deploy_bundle
+        run: |
+          rm -rf deploy_bundle
+          mkdir -p deploy_bundle/storyboard
+
+          # Copy React build ra root của public_html
+          cp -r StoryToScene/frontend/dist/* deploy_bundle/
+
+          # Copy Laravel vào storyboard (giữ lại .env và storage trên server; bỏ .gitignore để không chặn vendor/)
+          rsync -a \
+            --exclude='/.gitignore' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='node_modules' \
+            --exclude='tests' \
+            --exclude='storage/**' \
+            --exclude='bootstrap/cache/*' \
+            --exclude='.phpunit.result.cache' \
+            --exclude='*.log' \
+            --exclude='database/*.sqlite' \
+            --exclude='.git' \
+            StoryToScene/backend/ deploy_bundle/storyboard/
+
+          # Tạo laravel.php trỏ vào storyboard/
+          cat > deploy_bundle/laravel.php <<'EOF'
+          <?php
+          use Illuminate\Foundation\Application;
+          use Illuminate\Http\Request;
+          define('LARAVEL_START', microtime(true));
+          if (file_exists($m = __DIR__.'/storyboard/storage/framework/maintenance.php')) { require $m; }
+          require __DIR__.'/storyboard/vendor/autoload.php';
+          $app = require_once __DIR__.'/storyboard/bootstrap/app.php';
+          $app->handleRequest(Request::capture());
+          EOF
+
+          # Tạo .htaccess điều hướng OpenLiteSpeed
+          cat > deploy_bundle/.htaccess <<'EOF'
+          <IfModule mod_rewrite.c>
+              Options -MultiViews -Indexes
+              RewriteEngine On
+              RewriteRule ^storyboard(/|$) - [F,L]
+              RewriteRule ^\. - [F,L]
+              RewriteCond %{HTTP:Authorization} .
+              RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+              RewriteCond %{HTTP:x-xsrf-token} .
+              RewriteRule .* - [E=HTTP_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+              RewriteRule ^api(/|$) laravel.php [L]
+              RewriteRule ^blog(/|$) laravel.php [L]
+              RewriteRule ^sitemap\.xml$ laravel.php [L]
+              RewriteRule ^robots\.txt$ laravel.php [L]
+              RewriteRule ^up$ laravel.php [L]
+              RewriteCond %{REQUEST_FILENAME} -f [OR]
+              RewriteCond %{REQUEST_FILENAME} -d
+              RewriteRule ^ - [L]
+              RewriteRule ^ index.html [L]
+          </IfModule>
+          EOF
+
+      - name: Đẩy bản build lên nhánh deploy trên GitHub
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          rm -rf repo_deploy
+          REPO_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+          if ! git clone --depth 1 --branch deploy "$REPO_URL" repo_deploy 2>/dev/null; then
+            git init repo_deploy
+            git -C repo_deploy checkout --orphan deploy
+            git -C repo_deploy remote add origin "$REPO_URL"
+          fi
+
+          rsync -a --delete --exclude='.git/' deploy_bundle/ repo_deploy/
+
+          cd repo_deploy
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+
+          if ! git ls-files --error-unmatch storyboard/vendor/autoload.php >/dev/null 2>&1; then
+            echo "ERROR: storyboard/vendor/autoload.php chưa được đưa vào nhánh deploy!"
+            exit 1
+          fi
+
+          if git diff --cached --quiet; then
+            echo "Không có thay đổi mới trên nhánh deploy."
+          else
+            git commit -m "deploy: ${GITHUB_SHA::7}"
+            git push origin deploy
+          fi

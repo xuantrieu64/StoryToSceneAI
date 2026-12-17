@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: backend
+        working-directory: StoryToScene/backend
     services:
       mysql:
         image: mysql:8.0
@@ -37,7 +37,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.composer/cache
-          key: composer-${{ hashFiles('backend/composer.lock') }}
+          key: composer-${{ hashFiles('StoryToScene/backend/composer.lock') }}
 
       - run: composer install --prefer-dist --no-progress
       - run: cp .env.example .env && php artisan key:generate
@@ -69,27 +69,16 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: frontend
+        working-directory: StoryToScene/frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: StoryToScene/frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: npm test --if-present
       - run: npm run build
-
-  docker-build-check:
-    runs-on: ubuntu-latest
-    needs: [backend, frontend]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Thử build image production
-        run: |
-          docker build --target prod -t app-test ./backend
-          docker build -f docker/nginx/Dockerfile -t web-test .

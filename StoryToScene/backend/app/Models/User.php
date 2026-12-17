@@ -141,4 +141,9 @@ class User extends Authenticatable
         return Plan::whereRaw('LOWER(code) = ?', ['free'])->first()
             ?? Plan::orderBy('price_vnd')->first();
     }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === 'admin';
+    }
 }
