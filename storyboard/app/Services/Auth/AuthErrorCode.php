@@ -30,6 +30,10 @@ final class AuthErrorCode
 
     public const ACCOUNT_DELETED = 'account_deleted';
 
+    public const ACCOUNT_SUSPENDED = 'account_suspended';
+
+    public const ACCOUNT_BANNED = 'account_banned';
+
     public const TOO_MANY_REQUESTS = 'too_many_requests';
 
     public const VALIDATION_ERROR = 'validation_error';

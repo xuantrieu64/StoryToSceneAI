@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\Admin\AdminUserController;
+use App\Http\Controllers\Api\Admin\AdminVoiceController;
 use App\Http\Controllers\Api\Admin\BlogPostController;
 use App\Http\Controllers\Api\Admin\BlogTaxonomyController;
 use App\Http\Controllers\Api\Admin\BlogUploadController;
@@ -55,6 +57,8 @@ Route::prefix('v1')->group(function () {
 
             Route::post('/logout', [AuthController::class, 'logout'])
                 ->middleware('throttle:auth-logout');
+            Route::post('/heartbeat', [AuthController::class, 'heartbeat'])
+                ->middleware('throttle:60,1');
         });
     });
 
@@ -165,6 +169,7 @@ Route::prefix('auth')->group(function () {
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('/me', [AdminAuthController::class, 'me']);
         Route::post('/logout', [AdminAuthController::class, 'logout']);
+        Route::post('/heartbeat', [AdminAuthController::class, 'heartbeat'])->middleware('throttle:60,1');
     });
 });
 
@@ -197,4 +202,49 @@ Route::prefix('admin/blog')
         Route::delete('/tags/{tag}', [BlogTaxonomyController::class, 'destroyTag'])->name('tags.destroy');
 
         Route::post('/uploads', [BlogUploadController::class, 'store'])->middleware('throttle:30,1')->name('uploads.store');
+    });
+
+/* ------------------------- Người dùng – quản trị ---------------------------- */
+
+Route::prefix('admin/users')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.users.')
+    ->group(function () {
+        Route::get('/stats', [AdminUserController::class, 'stats'])->name('stats');
+        Route::post('/bulk-action', [AdminUserController::class, 'bulkAction'])->name('bulk');
+
+        Route::get('/', [AdminUserController::class, 'index'])->name('index');
+        Route::post('/', [AdminUserController::class, 'store'])->name('store');
+        Route::get('/{user}', [AdminUserController::class, 'show'])->withTrashed()->whereNumber('user')->name('show');
+        Route::put('/{user}', [AdminUserController::class, 'update'])->withTrashed()->whereNumber('user')->name('update');
+        Route::patch('/{user}/status', [AdminUserController::class, 'updateStatus'])->whereNumber('user')->name('status');
+        Route::delete('/{user}', [AdminUserController::class, 'destroy'])->withTrashed()->whereNumber('user')->name('destroy');
+        Route::post('/{user}/restore', [AdminUserController::class, 'restore'])->withTrashed()->whereNumber('user')->name('restore');
+        Route::post('/{user}/revoke-sessions', [AdminUserController::class, 'revokeSessions'])->whereNumber('user')->name('revoke-sessions');
+        Route::post('/{user}/disable-2fa', [AdminUserController::class, 'disableTwoFactor'])->whereNumber('user')->name('disable-2fa');
+        Route::post('/{user}/credits', [AdminUserController::class, 'adjustCredits'])->whereNumber('user')->name('credits');
+    });
+
+/* ------------------------- Giọng nói – quản trị --------------------------- */
+
+Route::prefix('admin/voices')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.voices.')
+    ->group(function () {
+        Route::get('/stats', [AdminVoiceController::class, 'stats'])->name('stats');
+        Route::post('/reorder', [AdminVoiceController::class, 'reorder'])->name('reorder');
+        Route::post('/bulk-action', [AdminVoiceController::class, 'bulkAction'])->name('bulk');
+        Route::post('/upload-preview', [AdminVoiceController::class, 'uploadPreview'])
+            ->middleware('throttle:30,1')
+            ->name('upload-preview');
+        Route::post('/sync-resona', [AdminVoiceController::class, 'syncResona'])
+            ->middleware('throttle:10,1')
+            ->name('sync-resona');
+
+        Route::get('/', [AdminVoiceController::class, 'index'])->name('index');
+        Route::post('/', [AdminVoiceController::class, 'store'])->name('store');
+        Route::get('/{voice}', [AdminVoiceController::class, 'show'])->whereNumber('voice')->name('show');
+        Route::put('/{voice}', [AdminVoiceController::class, 'update'])->whereNumber('voice')->name('update');
+        Route::patch('/{voice}/toggle', [AdminVoiceController::class, 'toggle'])->whereNumber('voice')->name('toggle');
+        Route::delete('/{voice}', [AdminVoiceController::class, 'destroy'])->whereNumber('voice')->name('destroy');
     });

@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\SetLocaleFromRequest;
+use App\Http\Middleware\TrackUserPresence;
 use App\Services\Auth\AuthErrorCode;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -24,7 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
         // Ngôn ngữ thông báo API theo Accept-Language (vi | en) – đặt trước mọi middleware khác của nhóm api.
-        $middleware->api(prepend: [SetLocaleFromRequest::class]);
+        $middleware->api(prepend: [SetLocaleFromRequest::class], append: [TrackUserPresence::class]);
         $middleware->alias([
             'admin' => EnsureUserIsAdmin::class,
         ]);

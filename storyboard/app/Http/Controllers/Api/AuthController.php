@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\UserPresenceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -20,6 +21,10 @@ class AuthController extends Controller
     private const MAX_ATTEMPTS = 5;
 
     private const TOKEN_DAYS = 7;
+
+    public function __construct(private readonly UserPresenceService $presence)
+    {
+    }
 
     public function login(Request $request): JsonResponse
     {
@@ -42,9 +47,18 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['email' => __('Email hoặc mật khẩu không đúng.')]);
         }
 
+        if (! $user->isActive()) {
+            throw ValidationException::withMessages(['email' => __('Tài khoản của bạn hiện không hoạt động.')])->status(403);
+        }
+
         RateLimiter::clear($key);
 
         $token = $user->createToken('spa', ['*'], now()->addDays(self::TOKEN_DAYS));
+        $user->forceFill([
+            'last_login_at' => now(),
+            'last_login_ip' => $request->ip(),
+        ])->save();
+        $this->presence->touch($user, true);
 
         return response()->json([
             'token' => $token->plainTextToken,
@@ -60,9 +74,24 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()?->delete();
+        $user = $request->user();
+        $user?->currentAccessToken()?->delete();
+
+        if ($user instanceof User) {
+            $this->presence->clearIfNoActiveTokens($user);
+        }
 
         return response()->json(['message' => __('Đã đăng xuất.')]);
+    }
+
+    public function heartbeat(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if ($user instanceof User) {
+            $this->presence->touch($user, true);
+        }
+
+        return response()->json(['online' => true]);
     }
 
     /** @return array{id: int, name: string, email: string, role: string, is_admin: bool} */
