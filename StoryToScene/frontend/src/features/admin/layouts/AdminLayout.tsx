@@ -1,7 +1,8 @@
-import { Suspense, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
+import { sendAdminHeartbeat } from '../api/admin-api'
 import { AdminHeader } from '../components/AdminHeader'
 import { AdminSidebar } from '../components/AdminSidebar'
 import { LoadingState } from '../components/ui'
@@ -24,6 +25,24 @@ export function AdminLayout() {
 
   // Design token thương hiệu của khu quản trị (`.admin-theme` trong index.css)
   useAdminTheme()
+
+  // Duy trì trạng thái online cho phiên quản trị khi tab đang mở
+  useEffect(() => {
+    const ping = () => {
+      if (document.visibilityState === 'visible') {
+        void sendAdminHeartbeat().catch(() => undefined)
+      }
+    }
+    const timer = window.setInterval(ping, 90_000)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') ping()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
 
   return (
     <AdminPageTitleContext.Provider value={setPageTitle}>

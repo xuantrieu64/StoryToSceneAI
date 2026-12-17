@@ -19,6 +19,7 @@ use App\Services\Auth\AuthService;
 use App\Services\Auth\GoogleAuthService;
 use App\Services\Auth\TokenService;
 use App\Services\Auth\TwoFactorService;
+use App\Services\UserPresenceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -32,6 +33,7 @@ class AuthController extends Controller
         private readonly GoogleAuthService $googleAuth,
         private readonly TwoFactorService $twoFactor,
         private readonly TokenService $tokens,
+        private readonly UserPresenceService $presence,
     ) {
     }
 
@@ -78,11 +80,20 @@ class AuthController extends Controller
 
         $challenge->delete(); // revoke challenge token
 
+        if ($user->isBanned()) {
+            throw new AuthException(AuthErrorCode::ACCOUNT_BANNED, __('Tài khoản đã bị cấm vĩnh viễn.'), 403);
+        }
+
+        if ($user->isSuspended()) {
+            throw new AuthException(AuthErrorCode::ACCOUNT_SUSPENDED, __('Tài khoản đang bị tạm khóa. Vui lòng liên hệ hỗ trợ.'), 403);
+        }
+
         $issued = $this->tokens->issueAccess($user, $challenge->can('remember'));
         $user->forceFill([
             'last_login_at' => now(),
             'last_login_ip' => $request->ip(),
         ])->save();
+        $this->presence->touch($user, true);
 
         return response()->json([
             'user' => new UserResource($user->load('creditWallet')),
@@ -193,9 +204,25 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()?->delete();
+        $user = $request->user();
+        $user?->currentAccessToken()?->delete();
+
+        if ($user instanceof User) {
+            $this->presence->clearIfNoActiveTokens($user);
+        }
 
         return response()->json(['message' => __('Đăng xuất thành công.')]);
+    }
+
+    public function heartbeat(Request $request): JsonResponse
+    {
+        $user = $this->authenticatedUser($request);
+        $this->presence->touch($user, true);
+
+        return response()->json([
+            'online' => $user->isOnline(),
+            'last_seen_at' => $user->last_seen_at?->toIso8601String(),
+        ]);
     }
 
     public function me(Request $request): JsonResponse

@@ -5,14 +5,7 @@ import { useT } from '@/i18n'
 import { logout } from '../api/admin-api'
 import { useAdminSession } from '../lib/use-admin-session'
 import { Badge, Dropdown, DropdownItem, DropdownLabel, DropdownLinkItem, DropdownSeparator } from './ui'
-
-function initials(name: string | undefined) {
-  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean)
-  if (!parts.length) return 'A'
-  const first = parts[0][0]
-  const last = parts.length > 1 ? parts[parts.length - 1][0] : ''
-  return (first + last).toUpperCase()
-}
+import { UserAvatar } from './users/UserAvatar'
 
 /** Avatar + menu tài khoản quản trị (thông tin, liên kết nhanh, đăng xuất). */
 export function AdminUserMenu() {
@@ -37,9 +30,7 @@ export function AdminUserMenu() {
           aria-label={s.label}
           className="flex h-9 items-center gap-2 rounded-lg pr-1.5 pl-0.5 transition-colors hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-admin-primary/40 focus-visible:outline-none data-[popup-open]:bg-slate-100"
         >
-          <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-admin-primary text-xs font-semibold text-admin-primary-foreground">
-            {initials(user?.name)}
-          </span>
+          <UserAvatar name={user?.name} isOnline size="sm" />
           <span className="hidden max-w-32 truncate text-sm font-medium text-slate-700 xl:inline">{user?.name}</span>
           <ChevronDown aria-hidden="true" className="size-4 text-slate-400 max-sm:hidden" />
         </button>

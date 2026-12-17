@@ -24,6 +24,10 @@ export async function logout(): Promise<void> {
   }
 }
 
+export async function sendAdminHeartbeat(): Promise<void> {
+  await api.post('/auth/heartbeat')
+}
+
 /* -------------------------------- Bài viết -------------------------------- */
 
 export type PostStatus = 'draft' | 'published'
