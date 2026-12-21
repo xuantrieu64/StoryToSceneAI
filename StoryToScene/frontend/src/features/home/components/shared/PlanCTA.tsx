@@ -8,18 +8,42 @@ import { ActionLink } from './ActionLink'
 type PlanCTAProps = {
     planCode: string
     href?: string
+    label?: string
+    disabled?: boolean
     className?: string
 }
 
 export function PlanCTA({
     planCode,
     href,
+    label,
+    disabled = false,
     className,
 }: PlanCTAProps) {
     const pricing = useT().home.pricing
     const isFree = planCode === 'free'
     /** Gói trả phí mặc định đi tới trang Thanh toán (/checkout?plan=<code>). */
     const target = href ?? (isFree ? undefined : paths.checkoutPlan(planCode))
+    const text = label ?? (isFree ? pricing.plans.free.cta : pricing.buyNow)
+
+    if (disabled) {
+        return (
+            <button
+                type="button"
+                disabled
+                className={cn(
+                    'mt-8 cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-500 shadow-none hover:bg-slate-100',
+                    homeButton({
+                        variant: 'outline',
+                        size: 'block',
+                    }),
+                    className,
+                )}
+            >
+                {text}
+            </button>
+        )
+    }
 
     return (
         <ActionLink
@@ -35,7 +59,7 @@ export function PlanCTA({
                 className,
             )}
         >
-            {isFree ? pricing.plans.free.cta : pricing.buyNow}
+            {text}
         </ActionLink>
     )
 }

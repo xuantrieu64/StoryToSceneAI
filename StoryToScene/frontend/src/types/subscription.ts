@@ -50,3 +50,7 @@ export type CreateSubscriptionOrderResponse = {
 export type SubscriptionOrderResponse = {
   order: SubscriptionOrder
 }
+
+export type SubscriptionOrderListResponse = {
+  orders: SubscriptionOrder[]
+}

@@ -24,7 +24,8 @@ class SubscriptionOrderResource extends JsonResource
             ? max(0, (int) now()->diffInSeconds($this->expires_at, false))
             : 0;
 
-        $qr = $this->payment_method === SubscriptionOrderService::PAYMENT_METHOD_VIETQR
+        $qr = ($this->payment_method === SubscriptionOrderService::PAYMENT_METHOD_VIETQR
+            && $effectiveStatus === UserSubscription::STATUS_PENDING)
             ? app(SubscriptionOrderService::class)->buildQrData($this->resource)
             : null;
 

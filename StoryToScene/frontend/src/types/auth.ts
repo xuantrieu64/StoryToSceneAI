@@ -20,6 +20,14 @@ export type AiChatQuota = {
   remaining_ai_chats: number
 }
 
+export type ActiveSubscription = {
+  plan_code: string
+  plan_name: string
+  price_vnd: number
+  start_date: string | null
+  end_date: string | null
+}
+
 export type User = {
   id: number
   name: string
@@ -29,6 +37,7 @@ export type User = {
   two_factor_enabled: boolean
   two_factor_recovery_codes_remaining: number
   wallet?: CreditWallet | null
+  active_subscription?: ActiveSubscription | null
   ai_quota?: AiChatQuota | null
   project_quota?: ProjectQuota | null
   last_login_at: string | null

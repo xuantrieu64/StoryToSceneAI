@@ -438,14 +438,37 @@ class AiQuotaService
         ];
     }
 
-    private function resolveDefaultPlan(): ?Plan
+    private function resolveDefaultPlan(): Plan
     {
-        return Plan::whereRaw('LOWER(code) = ?', ['free'])->first()
+        $existing = Plan::whereRaw('LOWER(code) = ?', ['free'])->first()
             ?? Plan::orderBy('price_vnd')->first();
+
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        // Phòng trường hợp môi trường mới chưa chạy PlanSeeder: tự khởi tạo gói Free mặc định tránh lỗi NOT NULL current_plan_id
+        return Plan::firstOrCreate(
+            ['code' => 'free'],
+            [
+                'name' => 'Miễn phí',
+                'price_vnd' => 0,
+                'duration_days' => 0,
+                'max_active_projects' => 1,
+                'max_story_words' => 10000,
+                'max_script_chars' => 50000,
+                'daily_ai_chats_limit' => 10,
+                'daily_std_images_limit' => 5,
+                'daily_prem_images_limit' => 0,
+                'voice_chars_per_cycle' => 3000,
+                'included_video_credits' => 30,
+                'is_active' => true,
+            ]
+        );
     }
 
-    private function resolveDefaultPlanId(): ?int
+    private function resolveDefaultPlanId(): int
     {
-        return $this->resolveDefaultPlan()?->id;
+        return $this->resolveDefaultPlan()->id;
     }
 }

@@ -267,10 +267,12 @@ class SubscriptionVietQrTest extends TestCase
 
         Mail::assertQueued(SubscriptionActivatedMail::class, 1);
 
-        // /api/v1/me phản ánh ngay gói Pro và tổng điểm mới
+        // /api/v1/me phản ánh ngay gói Pro, active_subscription và tổng điểm mới
         $this->getJson('/api/v1/me')
             ->assertOk()
             ->assertJsonPath('user.ai_quota.plan_code', 'pro')
+            ->assertJsonPath('user.active_subscription.plan_code', 'pro')
+            ->assertJsonPath('user.active_subscription.plan_name', 'Pro')
             ->assertJsonPath('user.wallet.plan_credits', 440)
             ->assertJsonPath('user.wallet.available_credits', 490);
     }
@@ -440,6 +442,7 @@ class SubscriptionVietQrTest extends TestCase
         $this->getJson('/api/v1/me')
             ->assertOk()
             ->assertJsonPath('user.ai_quota.plan_code', 'free')
+            ->assertJsonPath('user.active_subscription', null)
             ->assertJsonPath('user.project_quota.plan_code', 'free')
             ->assertJsonPath('user.project_quota.max_active_projects', 1)
             ->assertJsonPath('user.wallet.plan_credits', 0)
@@ -933,5 +936,49 @@ class SubscriptionVietQrTest extends TestCase
         ], $payload)
             ->assertOk()
             ->assertJsonPath('status', 'paid');
+    }
+
+    public function test_order_resource_only_generates_qr_for_active_pending_orders(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+
+        // Tạo đơn pending còn hạn -> phải có qr
+        $pendingRes = $this->postJson('/api/v1/subscriptions/orders', ['plan_code' => 'basic'])->assertCreated();
+        $pendingId = (int) $pendingRes->json('order.id');
+        $this->assertNotNull($pendingRes->json('order.qr.image_url'));
+
+        // Hủy đơn -> qr = null
+        $cancelRes = $this->postJson("/api/v1/subscriptions/orders/{$pendingId}/cancel")->assertOk();
+        $this->assertNull($cancelRes->json('order.qr'));
+
+        // Tạo đơn mới rồi thanh toán -> sau khi paid, qr = null
+        $paidRes = $this->postJson('/api/v1/subscriptions/orders', ['plan_code' => 'basic'])->assertCreated();
+        $paidId = (int) $paidRes->json('order.id');
+        $paidCode = (string) $paidRes->json('order.order_code');
+
+        $this->postJson('/api/v1/webhooks/vietqr', [
+            'id' => 33040,
+            'transferType' => 'in',
+            'transferAmount' => 99000,
+            'accountNumber' => '000012345678',
+            'content' => $paidCode,
+        ], ['Authorization' => 'Apikey test-vietqr-secret-key'])->assertOk();
+
+        // Kể cả khi thiếu cấu hình VIETQR_ACCOUNT_NO tạm thời, xem lịch sử đơn cũ vẫn không lỗi 503
+        config()->set('services.vietqr.account_no', '');
+
+        $this->getJson("/api/v1/subscriptions/orders/{$paidId}")
+            ->assertOk()
+            ->assertJsonPath('order.payment_status', 'paid')
+            ->assertJsonPath('order.qr', null);
+
+        $this->getJson('/api/v1/subscriptions/orders')
+            ->assertOk()
+            ->assertJsonCount(2, 'orders')
+            ->assertJsonPath('orders.0.qr', null)
+            ->assertJsonPath('orders.1.qr', null);
     }
 }

@@ -9,12 +9,9 @@ export function CreativeCreditsBadge() {
   const b = useT().subscription.creditsBadge
   if (!user) return null
 
-  const creditsPerShot = user.wallet?.video_credits_per_shot || 10
   const availableCredits =
     user.wallet?.available_credits ??
     ((user.wallet?.plan_credits ?? 0) + (user.wallet?.usable_credits ?? 0))
-  const approxShots = Math.floor(availableCredits / creditsPerShot)
-  const approxSeconds = approxShots * 5
   const formattedCredits = formatNumber(availableCredits)
 
   return (

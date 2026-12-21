@@ -56,6 +56,9 @@ export const checkout: Messages['checkout'] = {
     expiresIn: 'QR code expires in',
     expired: 'QR code has expired',
     refresh: 'Generate new code',
+    loadFailed: 'Could not load QR image',
+    loadFailedHint: 'Click reload or transfer manually using the 5 bank details beside.',
+    retryLoad: 'Reload QR image',
   },
   status: {
     pendingTitle: 'Waiting for payment',
