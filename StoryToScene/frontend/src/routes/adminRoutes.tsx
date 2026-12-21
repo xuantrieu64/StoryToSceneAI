@@ -16,6 +16,7 @@ const AdminPlans = lazy(() => import('@/Page/admin/AdminPlans'))
 const AdminSubscriptions = lazy(() => import('@/Page/admin/AdminSubscriptions'))
 const AdminUsers = lazy(() => import('@/Page/admin/AdminUsers'))
 const AdminVoices = lazy(() => import('@/Page/admin/AdminVoices'))
+const AdminStyles = lazy(() => import('@/Page/admin/AdminStyles'))
 const AdminModulePlaceholder = lazy(() => import('@/Page/admin/AdminModulePlaceholder'))
 const AdminNotFound = lazy(() => import('@/Page/admin/AdminNotFound'))
 
@@ -28,6 +29,7 @@ const pages: Partial<Record<AdminMenuItemId, ComponentType>> = {
   tags: () => <AdminTaxonomies kind="tags" />,
   users: AdminUsers,
   voices: AdminVoices,
+  styles: AdminStyles,
   plans: AdminPlans,
   subscriptions: AdminSubscriptions,
 }

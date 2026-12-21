@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             PlanSeeder::class,
             TtsVoiceSeeder::class,
             AiCatalogSeeder::class,
+            StyleCatalogSeeder::class,
         ]);
 
         $this->call(BlogSeeder::class);

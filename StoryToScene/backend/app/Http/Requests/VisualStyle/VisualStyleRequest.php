@@ -6,7 +6,7 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class VisualStyleRequest extends FormRequest
 {
-    public function authoriza(): bool
+    public function authorize(): bool
     {
         return true;
     }

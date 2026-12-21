@@ -1,8 +1,10 @@
 <?php
 
 use App\Http\Controllers\Api\Admin\AdminPlanController;
+use App\Http\Controllers\Api\Admin\AdminStorytellingStyleController;
 use App\Http\Controllers\Api\Admin\AdminSubscriptionController;
 use App\Http\Controllers\Api\Admin\AdminUserController;
+use App\Http\Controllers\Api\Admin\AdminVisualStyleController;
 use App\Http\Controllers\Api\Admin\AdminVoiceController;
 use App\Http\Controllers\Api\Admin\AdminWebhookLogController;
 use App\Http\Controllers\Api\Admin\BlogPostController;
@@ -143,16 +145,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/{project}/ai-jobs/{aiJob}', [AiJobController::class, 'show'])->whereUuid('aiJob');
     });
 
-    Route::post('/visual-styles', [VisualStyleController::class, 'store']);
-    Route::post('/storytelling-styles', [StorytellingStyleController::class, 'store']);
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('/visual-styles', [VisualStyleController::class, 'index']);
-        Route::patch('/visual-styles/{visualStyle}', [VisualStyleController::class, 'update']);
-        Route::delete('/visual-styles/{visualStyle}', [VisualStyleController::class, 'destroy']);
-
         Route::get('/storytelling-styles', [StorytellingStyleController::class, 'index']);
-        Route::patch('/storytelling-styles/{storytellingStyle}', [StorytellingStyleController::class, 'update']);
-        Route::delete('/storytelling-styles/{storytellingStyle}', [StorytellingStyleController::class, 'destroy']);
     });
 });
 
@@ -229,6 +224,34 @@ Route::prefix('admin/users')
     });
 
 /* ------------------------- Giọng nói – quản trị --------------------------- */
+
+Route::prefix('admin/visual-styles')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.visual-styles.')
+    ->group(function () {
+        Route::get('/stats', [AdminVisualStyleController::class, 'stats'])->name('stats');
+        Route::post('/reorder', [AdminVisualStyleController::class, 'reorder'])->name('reorder');
+        Route::get('/', [AdminVisualStyleController::class, 'index'])->name('index');
+        Route::post('/', [AdminVisualStyleController::class, 'store'])->name('store');
+        Route::get('/{visualStyle}', [AdminVisualStyleController::class, 'show'])->whereNumber('visualStyle')->name('show');
+        Route::put('/{visualStyle}', [AdminVisualStyleController::class, 'update'])->whereNumber('visualStyle')->name('update');
+        Route::patch('/{visualStyle}/toggle', [AdminVisualStyleController::class, 'toggle'])->whereNumber('visualStyle')->name('toggle');
+        Route::delete('/{visualStyle}', [AdminVisualStyleController::class, 'destroy'])->whereNumber('visualStyle')->name('destroy');
+    });
+
+Route::prefix('admin/storytelling-styles')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.storytelling-styles.')
+    ->group(function () {
+        Route::get('/stats', [AdminStorytellingStyleController::class, 'stats'])->name('stats');
+        Route::post('/reorder', [AdminStorytellingStyleController::class, 'reorder'])->name('reorder');
+        Route::get('/', [AdminStorytellingStyleController::class, 'index'])->name('index');
+        Route::post('/', [AdminStorytellingStyleController::class, 'store'])->name('store');
+        Route::get('/{storytellingStyle}', [AdminStorytellingStyleController::class, 'show'])->whereNumber('storytellingStyle')->name('show');
+        Route::put('/{storytellingStyle}', [AdminStorytellingStyleController::class, 'update'])->whereNumber('storytellingStyle')->name('update');
+        Route::patch('/{storytellingStyle}/toggle', [AdminStorytellingStyleController::class, 'toggle'])->whereNumber('storytellingStyle')->name('toggle');
+        Route::delete('/{storytellingStyle}', [AdminStorytellingStyleController::class, 'destroy'])->whereNumber('storytellingStyle')->name('destroy');
+    });
 
 Route::prefix('admin/voices')
     ->middleware(['auth:sanctum', 'admin'])

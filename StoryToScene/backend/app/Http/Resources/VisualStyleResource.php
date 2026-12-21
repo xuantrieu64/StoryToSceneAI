@@ -7,16 +7,18 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class VisualStyleResource extends JsonResource
 {
-    public function toArray(Request $request)
+    public function toArray(Request $request): array
     {
         return [
-            'id' => $this->id,
+            'id' => (int) $this->id,
             'name' => $this->name,
             'image_url' => $this->image_url,
             'description' => $this->description,
             'style_prompt' => $this->style_prompt,
-            'sort_order' => $this->sort_order,
-            'is_active' => $this->is_active,
+            'sort_order' => (int) $this->sort_order,
+            'is_active' => (bool) $this->is_active,
+            'created_at' => $this->created_at?->toIso8601String(),
+            'updated_at' => $this->updated_at?->toIso8601String(),
         ];
     }
 }

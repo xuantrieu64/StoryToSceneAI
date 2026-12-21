@@ -18,8 +18,6 @@ const ProjectScripts = lazy(() => import('@/Page/ProjectScripts'))
 const ScriptEditorPage = lazy(() => import('@/Page/ScriptEditorPage'))
 const ProjectCharacters = lazy(() => import('@/Page/ProjectCharacters'))
 const CharacterDetailPage = lazy(() => import('@/Page/CharacterDetailPage'))
-const CreateVisualStylePage = lazy(() => import('@/Page/CreateVisualStylePage'))
-const CreateStorytellingStylePage = lazy(() => import('@/Page/CreateStorytellingStyle'))
 const StatusPage = lazy(() => import('@/Page/StatusPage'))
 
 const BlogList = lazy(() => import('@/Page/BlogList'))
@@ -65,8 +63,6 @@ const routes: RouteConfig[] = [
   { path: '/blog', element: BlogList, access: 'public' },
   { path: '/blog/:slug', element: BlogPost, access: 'public' },
   { path: '/admin/login', element: AdminLogin, access: 'public' },
-  { path: paths.createVisualStyle, element: CreateVisualStylePage, access: 'public' },
-  { path: paths.createStorytellingStyle, element: CreateStorytellingStylePage, access: 'public' },
   { path: paths.forbidden, element: ForbiddenPage, access: 'public' },
 ]
 

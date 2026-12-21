@@ -137,12 +137,6 @@ export interface VisualStyle {
   updated_at: string | null
 }
 
-export type CreateVisualStylePayload = {
-  name: string
-  description?: string
-  image: File
-}
-
 export interface VisualStyleResponse {
   visual_styles?: VisualStyle[]
   visual_style?: VisualStyle[]
@@ -160,13 +154,6 @@ export interface StorytellingStyle {
   is_active: boolean
   created_at: string | null
   updated_at: string | null
-}
-
-export type CreateStorytellingStylePayload = {
-  name: string
-  description?: string
-  narration_prompt: string
-  image: File
 }
 
 export interface StorytellingStyleResponse {
