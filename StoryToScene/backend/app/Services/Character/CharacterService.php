@@ -8,6 +8,7 @@ use App\Models\ProjectAssetImage;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\CloudflareImageService;
+use App\Services\Ai\GeminiService;
 use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +22,7 @@ class CharacterService
         private CloudflareImageService $cloudflareImageService,
         private AiQuotaService $aiQuotaService,
         private CloudinaryService $cloudinaryService,
+        private ?GeminiService $geminiService = null,
     ) {}
 
     public function listCharacters(User $user, Project $project): array
@@ -288,9 +290,17 @@ class CharacterService
 
         $project->loadMissing(['visualStyle', 'context']);
 
+        $appearance = trim((string) $asset->description);
+        if ($appearance !== '' && $this->geminiService?->isConfigured()) {
+            $appearance = $this->geminiService->translateVisualTextToEnglish(
+                $appearance,
+                "character concept appearance for '{$asset->name}'"
+            );
+        }
+
         $parts = [
             "Character portrait concept art for '{$asset->name}'.",
-            "Appearance: {$asset->description}.",
+            "Appearance: {$appearance}.",
         ];
 
         if ($project->visualStyle?->style_prompt) {

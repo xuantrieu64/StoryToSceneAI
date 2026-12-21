@@ -2,9 +2,11 @@
 
 namespace App\Services\Storyboard;
 
+use App\Models\AiModel;
 use App\Models\Project;
 use App\Models\Shot;
 use App\Models\Storyboard;
+use App\Services\Ai\GeminiService;
 use Illuminate\Support\Collection;
 
 class VideoPromptSanitizer
@@ -12,6 +14,10 @@ class VideoPromptSanitizer
     private const MAX_MOTION_PROMPT_CHARS = 450;
 
     private const DEFAULT_NEGATIVE_GUARD = 'deformed hands, extra fingers, distorted face, morphing, flickering';
+
+    public function __construct(
+        private ?GeminiService $geminiService = null,
+    ) {}
 
     public function mapCameraMovement(?string $cameraMovement): string
     {
@@ -25,10 +31,33 @@ class VideoPromptSanitizer
     }
 
     /**
-     * Tự động chọn độ dài clip phù hợp với thời lượng thoại/cú máy (Audio-First: 5s / 10s / 15s).
+     * Tự động chọn độ dài clip phù hợp với năng lực model & thời lượng cú máy (Audio-First).
      */
-    public function resolveClipDuration(float $shotDurationSeconds): int
+    public function resolveClipDuration(float $shotDurationSeconds, ?AiModel $model = null): int
     {
+        $config = is_array($model?->config_json) ? $model->config_json : [];
+        $minDuration = max(1, (int) ($config['min_duration_seconds'] ?? 2));
+        $maxDuration = max($minDuration, (int) ($config['max_duration_seconds'] ?? 15));
+
+        if (! empty($config['exact_duration'])) {
+            $rounded = (int) ceil(max(0.1, $shotDurationSeconds));
+
+            return max($minDuration, min($maxDuration, $rounded));
+        }
+
+        $supported = $config['supported_durations'] ?? null;
+        if (is_array($supported) && ! empty($supported)) {
+            $sorted = array_values(array_unique(array_map('intval', $supported)));
+            sort($sorted);
+            foreach ($sorted as $candidate) {
+                if ($shotDurationSeconds <= (float) $candidate) {
+                    return $candidate;
+                }
+            }
+
+            return (int) end($sorted);
+        }
+
         if ($shotDurationSeconds <= 5.0) {
             return 5;
         }
@@ -47,8 +76,21 @@ class VideoPromptSanitizer
     {
         $raw = trim((string) $shot->motion_prompt);
 
+        if ($raw !== '' && $this->containsVietnameseDiacritics($raw) && $this->geminiService?->isConfigured()) {
+            $raw = $this->geminiService->translateVisualTextToEnglish(
+                $raw,
+                "image-to-video camera & subject motion prompt for shot #{$shot->shot_number}"
+            );
+        }
+
         if ($raw === '' || $this->containsVietnameseDiacritics($raw)) {
             $desc = trim((string) $shot->description);
+            if ($raw === '' && $desc !== '' && $this->geminiService?->isConfigured()) {
+                $desc = $this->geminiService->translateVisualTextToEnglish(
+                    $desc,
+                    "subtle motion derived from scene description for shot #{$shot->shot_number}"
+                );
+            }
             if ($raw === '' && $desc !== '' && ! $this->containsVietnameseDiacritics($desc)) {
                 $raw = $desc;
             } else {
@@ -85,13 +127,20 @@ class VideoPromptSanitizer
         int $sourceImageVariantId,
         string $sanitizedMotionPrompt,
         int $clipDuration,
-        string $modelCode = 'heygen-v2'
+        string $modelCode = 'heygen-v2',
+        ?int $activeAudioId = null
     ): string {
-        return hash('sha256', "{$sourceImageVariantId}|{$sanitizedMotionPrompt}|{$clipDuration}|{$modelCode}");
+        $audioPart = $activeAudioId !== null ? (string) $activeAudioId : 'no_audio';
+
+        return hash('sha256', "{$sourceImageVariantId}|{$sanitizedMotionPrompt}|{$clipDuration}|{$modelCode}|{$audioPart}");
     }
 
-    public function shouldUseLipSync(Shot $shot): bool
+    public function shouldUseLipSync(Shot $shot, ?AiModel $model = null): bool
     {
+        if ($model !== null && ! (bool) ($model->config_json['supports_lip_sync'] ?? false)) {
+            return false;
+        }
+
         return $shot->dialogue_kind === 'dialogue'
             && trim((string) $shot->shot_size) === 'Cận cảnh'
             && $shot->activeAudio !== null
@@ -114,12 +163,14 @@ class VideoPromptSanitizer
         Storyboard $storyboard,
         Collection $targets,
         bool $isExplicitShotSelection,
-        string $modelCode = 'heygen-v2'
+        string $modelCode = 'heygen-v2',
+        ?AiModel $model = null
     ): array {
         $eligible = collect();
         $skippedMissingFrame = [];
         $skippedUpToDate = [];
         $warnings = [];
+        $maxModelDuration = (int) ($model?->config_json['max_duration_seconds'] ?? 15);
 
         foreach ($targets as $shot) {
             /** @var Shot $shot */
@@ -133,13 +184,19 @@ class VideoPromptSanitizer
                 $warnings[] = "Cú máy {$shot->shot_number} có lời thoại nhưng chưa tạo giọng đọc (Bước 7); nên tạo giọng trước để khớp thời lượng video.";
             }
 
-            $clipDuration = $this->resolveClipDuration((float) $shot->duration_seconds);
+            if ((float) $shot->duration_seconds > (float) $maxModelDuration) {
+                $warnings[] = "Cú máy {$shot->shot_number} dài {$shot->duration_seconds}s vượt giới hạn {$maxModelDuration}s của model {$modelCode}; khi ghép thành phẩm hệ thống sẽ giữ thêm khung hình hoặc bạn có thể chọn JSON2Video Economy cho cú máy này.";
+            }
+
+            $clipDuration = $this->resolveClipDuration((float) $shot->duration_seconds, $model);
             $sanitizedPrompt = $this->sanitizeMotionPrompt($project, $shot);
+            $lipSync = $this->shouldUseLipSync($shot, $model);
             $clipKey = $this->computeClipKey(
                 (int) $shot->active_image_variant_id,
                 $sanitizedPrompt,
                 $clipDuration,
-                $modelCode
+                $modelCode,
+                $lipSync ? $shot->active_audio_id : null
             );
 
             if (
@@ -157,7 +214,7 @@ class VideoPromptSanitizer
                 'motion_prompt' => $sanitizedPrompt,
                 'duration_seconds' => $clipDuration,
                 'clip_key' => $clipKey,
-                'lip_sync' => $this->shouldUseLipSync($shot),
+                'lip_sync' => $lipSync,
             ]);
         }
 

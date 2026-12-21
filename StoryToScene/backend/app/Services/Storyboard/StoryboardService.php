@@ -37,7 +37,9 @@ class StoryboardService
                 'storyboard.shots.scene',
                 'storyboard.shots.assets',
                 'storyboard.shots.activeImageVariant',
-                'storyboard.shots.activeVideoVariant',
+                'storyboard.shots.imageVariants',
+                'storyboard.shots.activeVideoVariant.aiModel.provider',
+                'storyboard.shots.videoVariants.aiModel.provider',
                 'storyboard.shots.activeAudio.voice',
             ])
             ->orderBy('episode_number')
@@ -74,7 +76,9 @@ class StoryboardService
                 'shots.scene',
                 'shots.assets',
                 'shots.activeImageVariant',
-                'shots.activeVideoVariant',
+                'shots.imageVariants',
+                'shots.activeVideoVariant.aiModel.provider',
+                'shots.videoVariants.aiModel.provider',
                 'shots.activeAudio.voice',
             ])
             ->first();
@@ -424,7 +428,28 @@ class StoryboardService
     {
         $assetIds = [];
         foreach ($charNames as $name) {
-            $asset = $characterAssets->get(mb_strtolower(trim((string) $name)));
+            $normalized = mb_strtolower(trim((string) $name));
+            if ($normalized === '') {
+                continue;
+            }
+
+            $asset = $characterAssets->get($normalized);
+            if (! $asset) {
+                // Hỗ trợ khớp an toàn khi AI viết thêm chú thích trong ngoặc, vd: "Trần Minh (lúc nhỏ)"
+                $stripped = trim((string) preg_replace('/\s*\(.*?\)\s*/u', '', $normalized));
+                if ($stripped !== '') {
+                    $asset = $characterAssets->get($stripped);
+                }
+            }
+            if (! $asset) {
+                $asset = $characterAssets->first(function (ProjectAsset $candidate) use ($normalized) {
+                    $candidateName = mb_strtolower(trim((string) $candidate->name));
+
+                    return $candidateName !== ''
+                        && (str_contains($normalized, $candidateName) || str_contains($candidateName, $normalized));
+                });
+            }
+
             if ($asset) {
                 $assetIds[] = $asset->id;
             }
@@ -452,6 +477,7 @@ class StoryboardService
         $styleName = $project->visualStyle?->name ?? 'Điện ảnh';
         $stylePrompt = $project->visualStyle?->style_prompt ?? '';
         $storytellingName = $project->storytellingStyle?->name ?? 'Tự sự giàu cảm xúc';
+        $narrationPrompt = $project->storytellingStyle?->narration_prompt ?? '';
         $era = $project->context?->era ?? '';
         $place = $project->context?->place ?? '';
         $costume = $project->context?->costume ?? '';
@@ -486,10 +512,10 @@ Nhiệm vụ: Chuyển thể kịch bản Tập {$episode->episode_number} ("{$e
 THÔNG TIN NGỮ CẢNH 4 TẦNG CỦA DỰ ÁN:
 - Tỷ lệ khung hình: {$project->aspect_ratio}
 - Phong cách hình ảnh: {$styleName} ({$stylePrompt})
-- Phong cách kể chuyện: {$storytellingName}
+- Phong cách kể chuyện: {$storytellingName} ({$narrationPrompt})
 - Bối cảnh: Thời đại "{$era}", Địa điểm "{$place}", Trang phục "{$costume}", Kiến trúc "{$architecture}"
 - Tránh các lỗi (negative_prompt): {$negativePrompt}
-- Nhân vật đã thiết lập:
+- Nhân vật đã thiết lập (chỉ dùng CHÍNH XÁC các tên dưới đây cho trường character_names):
 {$charsList}
 
 NỘI DUNG KỊCH BẢN:

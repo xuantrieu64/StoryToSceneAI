@@ -16,6 +16,7 @@ use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Plan\PlanController;
 use App\Http\Controllers\Project\AiJobController;
 use App\Http\Controllers\Project\CharacterController;
+use App\Http\Controllers\Project\FinalVideoController;
 use App\Http\Controllers\Project\FrameController;
 use App\Http\Controllers\Project\ProjectController;
 use App\Http\Controllers\Project\ScriptAssistantController;
@@ -141,11 +142,16 @@ Route::prefix('v1')->group(function () {
         Route::post('/{project}/episodes/{episode}/voice/generate', [VoiceController::class, 'generate']);
 
         Route::post('/{project}/episodes/{episode}/video/generate', [VideoController::class, 'generate']);
+        Route::post('/{project}/episodes/{episode}/shots/{shotNumber}/video/select', [VideoController::class, 'selectVariant']);
+        Route::get('/{project}/episodes/{episode}/video/exports', [FinalVideoController::class, 'index']);
+        Route::post('/{project}/episodes/{episode}/video/export', [FinalVideoController::class, 'store']);
+        Route::get('/{project}/episodes/{episode}/video/exports/{render}', [FinalVideoController::class, 'show']);
 
         Route::get('/{project}/ai-jobs/{aiJob}', [AiJobController::class, 'show'])->whereUuid('aiJob');
     });
 
     Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/video-models', [VideoController::class, 'models']);
         Route::get('/visual-styles', [VisualStyleController::class, 'index']);
         Route::get('/storytelling-styles', [StorytellingStyleController::class, 'index']);
     });

@@ -17,6 +17,7 @@ class ShotVideoVariant extends Model
     protected $fillable = [
         'shot_id',
         'source_image_variant_id',
+        'ai_model_id',
         'video_url',
         'cloudinary_public_id',
         'motion_prompt_used',
@@ -31,6 +32,7 @@ class ShotVideoVariant extends Model
         return [
             'shot_id' => 'integer',
             'source_image_variant_id' => 'integer',
+            'ai_model_id' => 'integer',
             'duration_seconds' => 'decimal:2',
             'credits_consumed' => 'integer',
             'created_at' => 'datetime',
@@ -45,5 +47,10 @@ class ShotVideoVariant extends Model
     public function sourceImageVariant(): BelongsTo
     {
         return $this->belongsTo(ShotImageVariant::class, 'source_image_variant_id');
+    }
+
+    public function aiModel(): BelongsTo
+    {
+        return $this->belongsTo(AiModel::class, 'ai_model_id');
     }
 }

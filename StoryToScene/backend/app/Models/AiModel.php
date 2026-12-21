@@ -21,7 +21,10 @@ class AiModel extends Model
         'model_type',
         'tier',
         'credits_per_unit',
+        'pricing_unit',
+        'config_json',
         'is_active',
+        'sort_order',
     ];
 
     protected function casts(): array
@@ -29,8 +32,16 @@ class AiModel extends Model
         return [
             'provider_id' => 'integer',
             'credits_per_unit' => 'integer',
+            'config_json' => 'array',
             'is_active' => 'boolean',
+            'sort_order' => 'integer',
         ];
+    }
+
+    public function isFreeTest(): bool
+    {
+        return (int) $this->credits_per_unit <= 0
+            || (bool) ($this->config_json['is_free_test'] ?? false);
     }
 
     public function provider(): BelongsTo

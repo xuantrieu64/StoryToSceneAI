@@ -21,7 +21,7 @@ import { scriptHeading, type Script } from '@/features/script/lib/script-storage
 import { cn } from '@/lib/utils'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import type { ApiProjectAsset, ImageQuotaSummary } from '@/services/characterService'
-import type { VoiceWorkspaceData } from '@/services/storyboardService'
+import type { ApiFinalVideoRender, ApiVideoModel, VoiceWorkspaceData } from '@/services/storyboardService'
 import { defaultExportSettings } from '../lib/clips'
 import { downloadStoryboardExcel } from '../lib/export-storyboard'
 import type { VoiceLine } from '../lib/voice'
@@ -80,7 +80,10 @@ type StoryboardPanelProps = {
     generating?: boolean
     progress?: number | null
     generatingShotNumbers?: number[]
-    onGenerateClips: (shotNumbers: number[]) => void
+    videoModels?: ApiVideoModel[]
+    activeExport?: ApiFinalVideoRender | null
+    onGenerateClips: (shotNumbers: number[], modelCodeOverride?: string) => void
+    onSelectVideoVariant?: (shotNumber: number, variantId: string) => void
     onStartExport: (settings: ExportSettings) => void
     onVideoSettingsChange: (settings: VideoSettings) => void
   }
@@ -324,6 +327,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
             )}
             {tab === 'video' && episode && (
               <VideoWorkspace
+                activeExport={props.video.activeExport}
                 episodeLabel={scriptHeading(episode)}
                 exportOpen={exportOpen}
                 generating={props.video.generating}
@@ -332,11 +336,13 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
                 now={frames.now}
                 onExportOpenChange={setExportOpen}
                 onGenerateClips={props.video.onGenerateClips}
+                onSelectVideoVariant={props.video.onSelectVideoVariant}
                 onStartExport={props.video.onStartExport}
                 onVideoSettingsChange={props.video.onVideoSettingsChange}
                 progress={props.video.progress}
                 projectId={props.projectId}
                 storyboard={storyboard}
+                videoModels={props.video.videoModels}
               />
             )}
             {tab === 'plan' && <DirectorPlanTab storyboard={storyboard} />}

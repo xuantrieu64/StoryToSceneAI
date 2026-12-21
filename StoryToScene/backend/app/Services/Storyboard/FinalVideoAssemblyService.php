@@ -1,0 +1,476 @@
+<?php
+
+namespace App\Services\Storyboard;
+
+use App\Jobs\ProcessFinalVideoExportJob;
+use App\Models\AiModel;
+use App\Models\AiProvider;
+use App\Models\Episode;
+use App\Models\FinalVideoRender;
+use App\Models\Project;
+use App\Models\Shot;
+use App\Models\Storyboard;
+use App\Models\User;
+use App\Services\Ai\Json2VideoService;
+use App\Services\Billing\CreditWalletService;
+use App\Services\Media\CloudinaryService;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+class FinalVideoAssemblyService
+{
+    public function __construct(
+        private Json2VideoService $json2VideoService,
+        private CloudinaryService $cloudinaryService,
+        private CreditWalletService $creditWalletService,
+    ) {}
+
+    /**
+     * Liệt kê lịch sử xuất video hoàn chỉnh của 1 tập.
+     *
+     * @return Collection<int, FinalVideoRender>
+     */
+    public function listExports(User $user, Project $project, Episode $episode): Collection
+    {
+        $this->authorizeEpisode($user, $project, $episode);
+
+        $storyboardId = $episode->storyboard()->value('id');
+        if (! $storyboardId) {
+            return collect();
+        }
+
+        return FinalVideoRender::query()
+            ->where('storyboard_id', $storyboardId)
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get();
+    }
+
+    public function getExportStatus(User $user, Project $project, Episode $episode, FinalVideoRender $render): FinalVideoRender
+    {
+        $this->authorizeEpisode($user, $project, $episode);
+
+        $storyboardId = $episode->storyboard()->value('id');
+        if ((int) $render->storyboard_id !== (int) $storyboardId) {
+            throw new AuthorizationException('Bản xuất video không thuộc tập kịch bản này.');
+        }
+
+        return $render;
+    }
+
+    /**
+     * Tạo manifest JSON2Video ghép nối toàn bộ shot_video_variants / keyframes + voice + SRT và đưa vào Queue.
+     *
+     * @param  array{aspect?: string, resolution?: string, quality?: string, burn_subtitles?: bool}  $settings
+     */
+    public function dispatchExport(User $user, Project $project, Episode $episode, array $settings = []): FinalVideoRender
+    {
+        $this->authorizeEpisode($user, $project, $episode);
+
+        if (! $this->json2VideoService->isConfigured()) {
+            throw new RuntimeException('Chưa cấu hình JSON2VIDEO_API_KEY để ghép video hoàn chỉnh.');
+        }
+
+        /** @var Storyboard|null $storyboard */
+        $storyboard = $episode->storyboard()
+            ->with([
+                'shots' => fn ($q) => $q->orderBy('order_index'),
+                'shots.activeVideoVariant',
+                'shots.activeImageVariant',
+                'shots.activeAudio',
+            ])
+            ->first();
+
+        if (! $storyboard || $storyboard->shots->isEmpty()) {
+            throw new RuntimeException('Tập này chưa có bảng phân cảnh để xuất video.');
+        }
+
+        $activeRender = FinalVideoRender::query()
+            ->where('storyboard_id', $storyboard->id)
+            ->whereIn('render_status', ['PENDING', 'RENDERING'])
+            ->latest('id')
+            ->first();
+
+        if ($activeRender) {
+            return $activeRender;
+        }
+
+        $aspectRatio = trim((string) ($settings['aspect'] ?? $project->aspect_ratio ?: '16:9'));
+        $resolution = trim((string) ($settings['resolution'] ?? '720p'));
+        $qualityMap = [
+            'draft' => 'low',
+            'standard' => 'medium',
+            'high' => 'high',
+        ];
+        $rawQuality = strtolower(trim((string) ($settings['quality'] ?? 'standard')));
+        $json2VideoQuality = $qualityMap[$rawQuality] ?? 'medium';
+
+        $built = $this->buildManifestAndSubtitles(
+            $storyboard,
+            $aspectRatio,
+            $resolution,
+            $json2VideoQuality
+        );
+
+        $srtUrl = $this->storeSrtSubtitleFile($project, $storyboard, $built['srt_content']);
+        $assembleModel = $this->resolveAssembleModel();
+
+        // Hiện giai đoạn test: ghép nối FinalVideoRender để 0 điểm (hoặc cấu hình trong ai_models)
+        $creditsCost = $this->creditWalletService->calculateModelShotCost(
+            $assembleModel,
+            $built['total_duration_seconds'],
+            false
+        );
+
+        $render = FinalVideoRender::create([
+            'user_id' => $user->id,
+            'storyboard_id' => $storyboard->id,
+            'ai_model_id' => $assembleModel->id,
+            'manifest_json' => [
+                'settings' => [
+                    'aspect' => $aspectRatio,
+                    'resolution' => $resolution,
+                    'quality' => $rawQuality,
+                    'burn_subtitles' => (bool) ($settings['burn_subtitles'] ?? false),
+                ],
+                'movie' => $built['movie_payload'],
+                'stats' => $built['stats'],
+            ],
+            'render_status' => 'PENDING',
+            'progress_percent' => 5,
+            'srt_subtitle_url' => $srtUrl,
+            'total_duration_seconds' => $built['total_duration_seconds'],
+            'credits_consumed' => $creditsCost,
+        ]);
+
+        ProcessFinalVideoExportJob::dispatch($render->id)->afterCommit();
+
+        return $render;
+    }
+
+    public function processExportJob(FinalVideoRender $render): void
+    {
+        $render->loadMissing('storyboard.episode.project');
+        $storyboard = $render->storyboard;
+        $project = $storyboard?->episode?->project;
+
+        if (! $storyboard || ! $project) {
+            $render->update([
+                'render_status' => 'FAILED',
+                'progress_percent' => 100,
+                'error_message' => 'Không tìm thấy dữ liệu Storyboard/Dự án để ghép video.',
+            ]);
+
+            return;
+        }
+
+        $manifest = is_array($render->manifest_json) ? $render->manifest_json : [];
+        $moviePayload = is_array($manifest['movie'] ?? null) ? $manifest['movie'] : [];
+
+        if (empty($moviePayload['scenes'])) {
+            $render->update([
+                'render_status' => 'FAILED',
+                'progress_percent' => 100,
+                'error_message' => 'Không có cảnh hợp lệ (chưa có clip hoặc khung hình nào) để ghép.',
+            ]);
+
+            return;
+        }
+
+        try {
+            $this->assertManifestUrlsPublic($moviePayload);
+
+            $render->update([
+                'render_status' => 'RENDERING',
+                'progress_percent' => 15,
+                'error_message' => null,
+            ]);
+
+            $externalId = $this->json2VideoService->submitMovie($moviePayload);
+            $render->update([
+                'external_job_id' => $externalId,
+                'progress_percent' => 20,
+            ]);
+
+            $movieStatus = $this->json2VideoService->pollMovieUntilDone(
+                $externalId,
+                function (int $progress) use ($render): void {
+                    $render->update(['progress_percent' => min(95, max(20, $progress))]);
+                }
+            );
+
+            $remoteUrl = (string) ($movieStatus['url'] ?? '');
+            if ($remoteUrl === '') {
+                throw new RuntimeException('JSON2Video hoàn tất ghép nhưng không trả về URL video.');
+            }
+
+            $bytes = $this->json2VideoService->downloadMovieBytes($remoteUrl);
+            $stored = $this->storeFinalVideoFile($project, $storyboard, $bytes);
+
+            $actualDuration = $movieStatus['duration'] !== null && $movieStatus['duration'] > 0
+                ? $movieStatus['duration']
+                : (float) $render->total_duration_seconds;
+
+            $render->update([
+                'render_status' => 'COMPLETED',
+                'progress_percent' => 100,
+                'final_video_url' => $stored['url'],
+                'total_duration_seconds' => $actualDuration,
+                'rendered_at' => now(),
+                'error_message' => null,
+            ]);
+
+            if ($render->user_id !== null) {
+                DB::table('activity_logs')->insert([
+                    'user_id' => $render->user_id,
+                    'project_id' => $project->id,
+                    'action' => 'EXPORT_FINAL_VIDEO',
+                    'entity_name' => 'final_video_renders',
+                    'entity_id' => (string) $render->id,
+                    'meta_json' => json_encode([
+                        'storyboard_id' => $storyboard->id,
+                        'external_job_id' => $externalId,
+                        'duration_seconds' => $actualDuration,
+                    ]),
+                    'created_at' => now(),
+                ]);
+            }
+        } catch (\Throwable $e) {
+            $render->update([
+                'render_status' => 'FAILED',
+                'progress_percent' => 100,
+                'error_message' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
+    }
+
+    /**
+     * @return array{
+     *   movie_payload: array<string, mixed>,
+     *   srt_content: string,
+     *   total_duration_seconds: float,
+     *   stats: array<string, int>
+     * }
+     */
+    private function buildManifestAndSubtitles(
+        Storyboard $storyboard,
+        string $aspectRatio,
+        string $resolution,
+        string $quality
+    ): array {
+        $canvas = $this->json2VideoService->resolveCanvas($aspectRatio, $resolution);
+        $scenes = [];
+        $srtBlocks = [];
+        $srtIndex = 1;
+        $cursorSeconds = 0.0;
+
+        $videoClipCount = 0;
+        $imageFallbackCount = 0;
+        $audioCount = 0;
+
+        foreach ($storyboard->shots as $shot) {
+            /** @var Shot $shot */
+            $videoVariant = $shot->activeVideoVariant;
+            $imageVariant = $shot->activeImageVariant;
+            $audio = $shot->activeAudio;
+
+            if ($videoVariant === null && $imageVariant === null) {
+                continue;
+            }
+
+            $audioDuration = $audio !== null ? (float) $audio->duration_seconds : 0.0;
+            $shotDuration = max((float) $shot->duration_seconds, $audioDuration > 0 ? $audioDuration + 0.35 : 0.0, 2.0);
+            $sceneDuration = round($shotDuration, 2);
+
+            $elements = [];
+
+            // Nếu có cả khung hình Bước 6 làm nền chống hụt hình khi audio dài hơn clip video AI
+            if ($imageVariant !== null) {
+                $elements[] = $this->json2VideoService->buildImageMotionElement(
+                    $imageVariant->image_url,
+                    (int) ceil($sceneDuration),
+                    $shot->camera_movement,
+                    (string) $shot->motion_prompt
+                );
+            }
+
+            if ($videoVariant !== null) {
+                $elements[] = [
+                    'type' => 'video',
+                    'src' => $videoVariant->video_url,
+                    'resize' => 'cover',
+                    'mute' => $audio !== null,
+                    'duration' => -1,
+                ];
+                $videoClipCount++;
+            } else {
+                $imageFallbackCount++;
+            }
+
+            if ($audio !== null && trim((string) $audio->audio_url) !== '') {
+                $elements[] = [
+                    'type' => 'audio',
+                    'src' => $audio->audio_url,
+                    'start' => 0,
+                ];
+                $audioCount++;
+            }
+
+            $scenes[] = [
+                'id' => 'shot-'.$shot->shot_number,
+                'duration' => $sceneDuration,
+                'elements' => $elements,
+            ];
+
+            $dialogue = trim((string) $shot->dialogue_text);
+            if ($dialogue !== '') {
+                $startTime = $this->formatSrtTimestamp($cursorSeconds);
+                $endTime = $this->formatSrtTimestamp($cursorSeconds + ($audioDuration > 0 ? $audioDuration : $sceneDuration));
+                $speaker = trim((string) $shot->speaker_name);
+                $lineText = ($speaker !== '' && $shot->dialogue_kind === 'dialogue')
+                    ? "{$speaker}: {$dialogue}"
+                    : $dialogue;
+                $srtBlocks[] = "{$srtIndex}\n{$startTime} --> {$endTime}\n{$lineText}";
+                $srtIndex++;
+            }
+
+            $cursorSeconds += $sceneDuration;
+        }
+
+        if (empty($scenes)) {
+            throw new RuntimeException('Chưa có cú máy nào có video clip hoặc ảnh khung hình (Bước 6) để ghép xuất phim.');
+        }
+
+        return [
+            'movie_payload' => array_merge($canvas, [
+                'quality' => $quality,
+                'scenes' => $scenes,
+            ]),
+            'srt_content' => implode("\n\n", $srtBlocks).($srtBlocks ? "\n" : ''),
+            'total_duration_seconds' => round($cursorSeconds, 2),
+            'stats' => [
+                'total_scenes' => count($scenes),
+                'video_clips' => $videoClipCount,
+                'image_fallbacks' => $imageFallbackCount,
+                'audio_tracks' => $audioCount,
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $moviePayload
+     */
+    private function assertManifestUrlsPublic(array $moviePayload): void
+    {
+        foreach ($moviePayload['scenes'] ?? [] as $scene) {
+            foreach ($scene['elements'] ?? [] as $element) {
+                $src = $element['src'] ?? null;
+                if (is_string($src) && $src !== '') {
+                    $this->json2VideoService->assertPublicAssetUrl($src);
+                }
+            }
+        }
+    }
+
+    private function formatSrtTimestamp(float $seconds): string
+    {
+        $totalMs = max(0, (int) round($seconds * 1000));
+        $hours = intdiv($totalMs, 3600000);
+        $minutes = intdiv($totalMs % 3600000, 60000);
+        $secs = intdiv($totalMs % 60000, 1000);
+        $ms = $totalMs % 1000;
+
+        return sprintf('%02d:%02d:%02d,%03d', $hours, $minutes, $secs, $ms);
+    }
+
+    private function storeSrtSubtitleFile(Project $project, Storyboard $storyboard, string $content): ?string
+    {
+        if (trim($content) === '') {
+            return null;
+        }
+
+        $relativePath = sprintf('subtitles/project-%d/storyboard-%d-%s.srt', $project->id, $storyboard->id, Str::random(8));
+        Storage::disk('public')->put($relativePath, $content);
+
+        return url(Storage::url($relativePath));
+    }
+
+    /**
+     * @return array{url: string, public_id: string}
+     */
+    private function storeFinalVideoFile(Project $project, Storyboard $storyboard, string $bytes): array
+    {
+        if ($this->cloudinaryService->isConfigured()) {
+            $tempPath = tempnam(sys_get_temp_dir(), 'final_vid_');
+            if ($tempPath === false) {
+                throw new RuntimeException('Không thể tạo file tạm để tải video thành phẩm lên Cloudinary.');
+            }
+
+            $videoPath = $tempPath.'.mp4';
+            @rename($tempPath, $videoPath);
+
+            try {
+                file_put_contents($videoPath, $bytes);
+
+                return $this->cloudinaryService->uploadVideo(
+                    $videoPath,
+                    "storytoscene/projects/{$project->id}/final"
+                );
+            } finally {
+                if (file_exists($videoPath)) {
+                    @unlink($videoPath);
+                }
+            }
+        }
+
+        $relativePath = sprintf('videos/project-%d/final-sb-%d-%s.mp4', $project->id, $storyboard->id, Str::random(10));
+        Storage::disk('public')->put($relativePath, $bytes);
+
+        return [
+            'url' => url(Storage::url($relativePath)),
+            'public_id' => 'local:'.$relativePath,
+        ];
+    }
+
+    private function resolveAssembleModel(): AiModel
+    {
+        $provider = AiProvider::firstOrCreate(
+            ['provider_name' => 'json2video'],
+            ['is_active' => true]
+        );
+
+        return AiModel::firstOrCreate(
+            [
+                'provider_id' => $provider->id,
+                'model_code' => 'json2video-assemble',
+            ],
+            [
+                'display_name' => 'JSON2Video Ghép thành phẩm (Miễn phí Test)',
+                'model_type' => 'assemble',
+                'tier' => 'economy',
+                'credits_per_unit' => 0,
+                'pricing_unit' => 'per_job',
+                'config_json' => ['is_free_test' => true, 'driver' => 'json2video_assemble'],
+                'is_active' => true,
+                'sort_order' => 10,
+            ]
+        );
+    }
+
+    private function authorizeEpisode(User $user, Project $project, Episode $episode): void
+    {
+        if ((int) $project->user_id !== (int) $user->id) {
+            throw new AuthorizationException('Bạn không có quyền truy cập dự án này.');
+        }
+
+        if ((int) $episode->project_id !== (int) $project->id) {
+            throw new AuthorizationException('Tập kịch bản không thuộc dự án này.');
+        }
+    }
+}

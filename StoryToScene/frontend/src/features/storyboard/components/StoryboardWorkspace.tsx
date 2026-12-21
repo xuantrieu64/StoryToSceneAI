@@ -11,6 +11,8 @@ import {
   storyboardService,
   type ApiAiJob,
   type ApiAiJobStatus,
+  type ApiFinalVideoRender,
+  type ApiVideoModel,
   type VoiceQuotaSummary,
   type VoiceWorkspaceData,
 } from '@/services/storyboardService'
@@ -28,9 +30,7 @@ import { allShots, formatDuration, loadStoryboards, replaceStoryboards, saveStor
 import {
   clipsDeadline,
   exportDeadline,
-  exportStatus,
   shotsMissingClips,
-  startExport,
 } from '../lib/clips'
 import { linesToRead, voiceDeadline, voiceLines, type VoiceLine } from '../lib/voice'
 import { loadVoiceSettings, type VoiceSpeed } from '../lib/voice-settings'
@@ -89,6 +89,8 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const [generatingVideos, setGeneratingVideos] = useState(false)
   const [generatingVideoShots, setGeneratingVideoShots] = useState<number[]>([])
   const [videosProgress, setVideosProgress] = useState<number | null>(null)
+  const [videoModels, setVideoModels] = useState<ApiVideoModel[]>([])
+  const [activeFinalExport, setActiveFinalExport] = useState<ApiFinalVideoRender | null>(null)
   const unmountedRef = useRef(false)
   const pollTimersRef = useRef<Set<number>>(new Set())
   const { containerRef: splitRef, width: chatWidth, resizing: chatResizing, handleProps: splitHandleProps } = useChatSplit(RESERVED_WIDTH)
@@ -182,6 +184,14 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       .catch(() => {
         // Bỏ qua nếu chưa tải được voice workspace
       })
+    storyboardService
+      .getVideoModels()
+      .then((models) => {
+        if (!cancelled) setVideoModels(models)
+      })
+      .catch(() => {
+        // Fallback giữ danh sách mặc định nếu chưa tải được video models
+      })
     return () => {
       cancelled = true
     }
@@ -191,6 +201,29 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const scripts = loadScripts(projectId)
   const storyboards = loadStoryboards(projectId)
   const episode = scripts.find((script) => script.id === session.episodeId) ?? scripts[0]
+  const activeEpisodeId = episode?.id ?? null
+
+  useEffect(() => {
+    if (!activeEpisodeId) {
+      return
+    }
+    let cancelled = false
+    storyboardService
+      .getFinalVideoExports(projectId, activeEpisodeId)
+      .then((renders) => {
+        if (!cancelled) {
+          setActiveFinalExport(renders[0] ?? null)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setActiveFinalExport(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, activeEpisodeId])
+
+  const resolvedFinalExport = activeEpisodeId ? activeFinalExport : null
   const storyboard = episode ? storyboards[episode.id] : undefined
   const generating = session.generating
   const statusOf = (scriptId: string): EpisodeStatus => (generating[scriptId] ? 'generating' : storyboards[scriptId] ? 'ready' : 'none')
@@ -546,7 +579,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
   /* ------------------------------------ Video (mục 8) ------------------------------------ */
 
-  async function generateClips(script: Script | undefined, shotNumbers: number[]) {
+  async function generateClips(script: Script | undefined, shotNumbers: number[], modelCodeOverride?: string) {
     if (!script) return
     const board = loadStoryboards(projectId)[script.id]
     if (!board) {
@@ -564,12 +597,18 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       return
     }
 
+    const chosenModelCode =
+      modelCodeOverride
+      || board.videoSettings?.model
+      || videoModels.find((m) => m.is_configured)?.model_code
+      || videoModels[0]?.model_code
+
     setGeneratingVideos(true)
     setGeneratingVideoShots(shotNumbers)
     setVideosProgress(0)
 
     try {
-      const response = await storyboardService.generateVideos(projectId, script.id, shotNumbers)
+      const response = await storyboardService.generateVideos(projectId, script.id, shotNumbers, chosenModelCode)
       const dispatched = response.data
       void refreshCurrentUser().catch(() => undefined)
 
@@ -632,6 +671,22 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     }
   }
 
+  /** Chọn lại biến thể video đã tạo cho 1 cú máy. */
+  async function selectVideoVariantFor(script: Script | undefined, shotNumber: number, variantId: string) {
+    if (!script) return
+    const board = loadStoryboards(projectId)[script.id]
+    try {
+      const updatedApiBoard = await storyboardService.selectVideoVariant(projectId, script.id, shotNumber, variantId)
+      const mapped = mapApiStoryboardToFrontend(updatedApiBoard, board?.aspectRatio ?? '16:9', board)
+      saveStoryboard(projectId, mapped)
+      persistChange()
+      toast.success(`Đã chọn biến thể video cho cú máy ${shotNumber}.`)
+    } catch (error) {
+      const msg = isApiError(error) ? error.message : 'Không thể chọn biến thể video.'
+      toast.error(msg)
+    }
+  }
+
   /** Lưu model / độ dài clip của tập (clip đã tạo giữ nguyên; tạo lại để áp dụng). */
   function saveVideoSettings(settings: VideoSettings) {
     if (!episode) return
@@ -643,30 +698,54 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     persistChange()
   }
 
-  function startExportFor(script: Script | undefined, settings: ExportSettings) {
+  async function startExportFor(script: Script | undefined, settings: ExportSettings) {
     if (!script) return
     const board = loadStoryboards(projectId)[script.id]
     if (!board) return
-    if (exportStatus(board) === 'exporting') {
+    if (activeFinalExport && (activeFinalExport.render_status === 'PENDING' || activeFinalExport.render_status === 'RENDERING')) {
       toast.info(t.storyboard.director.exportBusy)
       return
     }
-    const startAt = Date.now()
-    const next = startExport(board, settings, startAt)
-    if (!saveStoryboard(projectId, next)) {
-      toast.error(t.storyboard.director.exportRequestFailed)
-      return
+
+    const qualityCode =
+      settings.quality === 'Tối đa' ? 'high' : settings.quality === 'Cao' ? 'high' : 'standard'
+    const resolutionCode = settings.resolution === '1080p' ? '1080p' : '720p'
+
+    try {
+      const res = await storyboardService.startFinalVideoExport(projectId, script.id, {
+        aspect: settings.aspect,
+        resolution: resolutionCode,
+        quality: qualityCode,
+      })
+      let current = res.data
+      setActiveFinalExport(current)
+      const totalShots = allShots(board).length
+      const readyShots = allShots(board).filter((s) => Boolean(s.clip?.videoUrl)).length
+      say(dir.exporting(scriptHeading(script), resolutionCode, settings.aspect, settings.quality, readyShots, totalShots))
+
+      while (!unmountedRef.current && (current.render_status === 'PENDING' || current.render_status === 'RENDERING')) {
+        await waitPollInterval(3000)
+        if (unmountedRef.current) return
+        current = await storyboardService.getFinalVideoExportStatus(projectId, script.id, current.id)
+        setActiveFinalExport(current)
+      }
+
+      if (current.render_status === 'COMPLETED') {
+        say(dir.exported(scriptHeading(script)))
+        toast.success(t.storyboard.director.exportedToast)
+      } else if (current.render_status === 'FAILED') {
+        const errMsg = current.error_message || t.storyboard.director.exportRequestFailed
+        say(errMsg, 'error')
+        toast.error(errMsg)
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === 'POLL_CANCELLED') {
+        return
+      }
+      const msg = isApiError(error) ? error.message : t.storyboard.director.exportRequestFailed
+      say(msg, 'error')
+      toast.error(msg)
     }
-    persistChange()
-    const job = next.exportJob!
-    say(dir.exporting(scriptHeading(script), settings.resolution, settings.aspect, settings.quality, job.clipsReady, job.clipsTotal))
-    later(() => {
-      const latest = loadStoryboards(projectId)[script.id]
-      if (!latest?.exportJob || latest.exportJob.startedAt !== job.startedAt) return
-      persistChange()
-      say(dir.exported(scriptHeading(script)))
-      toast.success(t.storyboard.director.exportedToast)
-    }, job.durationMs + 150)
   }
 
   /* ------------------------------------- Chat ------------------------------------- */
@@ -843,8 +922,11 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
             generating: generatingVideos,
             progress: videosProgress,
             generatingShotNumbers: generatingVideoShots,
-            onGenerateClips: (shotNumbers) => void generateClips(episode, shotNumbers),
-            onStartExport: (settings) => startExportFor(episode, settings),
+            videoModels,
+            activeExport: resolvedFinalExport,
+            onGenerateClips: (shotNumbers, modelCodeOverride) => void generateClips(episode, shotNumbers, modelCodeOverride),
+            onSelectVideoVariant: (shotNumber, variantId) => void selectVideoVariantFor(episode, shotNumber, variantId),
+            onStartExport: (settings) => void startExportFor(episode, settings),
             onVideoSettingsChange: saveVideoSettings,
           }}
           voice={{

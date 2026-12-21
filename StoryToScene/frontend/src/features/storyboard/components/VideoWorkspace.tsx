@@ -1,6 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Check, Clapperboard, Download, Film, LoaderCircle, Play, RefreshCw, TriangleAlert, Users } from 'lucide-react'
+import type { ApiFinalVideoRender, ApiVideoModel } from '@/services/storyboardService'
 import { useAuth } from '@/auth/useAuth'
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
 import { cn } from '@/lib/utils'
@@ -41,7 +42,10 @@ type VideoWorkspaceProps = {
   generating?: boolean
   progress?: number | null
   generatingShotNumbers?: number[]
-  onGenerateClips: (shotNumbers: number[]) => void
+  videoModels?: ApiVideoModel[]
+  activeExport?: ApiFinalVideoRender | null
+  onGenerateClips: (shotNumbers: number[], modelCodeOverride?: string) => void
+  onSelectVideoVariant?: (shotNumber: number, variantId: string) => void
   onStartExport: (settings: ExportSettings) => void
   /** Đổi model / độ dài clip của tập. */
   onVideoSettingsChange: (settings: VideoSettings) => void
@@ -81,7 +85,10 @@ export function VideoWorkspace({
   generating = false,
   progress = null,
   generatingShotNumbers = [],
+  videoModels = [],
+  activeExport = null,
   onGenerateClips,
+  onSelectVideoVariant,
   onStartExport,
   onVideoSettingsChange,
   exportOpen,
@@ -104,14 +111,32 @@ export function VideoWorkspace({
   const lines = voiceLines(storyboard)
   const voiceReady = lines.filter((line) => voiceStatus(line, voiceSettings, now) === 'ready').length
   const settings = defaultExportSettings(storyboard)
-  const exporting = exportStatus(storyboard, now)
+  const exporting = activeExport
+    ? activeExport.render_status === 'PENDING' || activeExport.render_status === 'RENDERING'
+      ? 'exporting'
+      : activeExport.render_status === 'COMPLETED'
+        ? 'done'
+        : 'idle'
+    : exportStatus(storyboard, now)
   const videoSettings = defaultVideoSettings(storyboard)
+  const activeApiModel =
+    videoModels.find((item) => item.model_code === videoSettings.model)
+    ?? videoModels.find((item) => item.is_configured)
+    ?? videoModels[0]
+    ?? null
   const model = videoModelById(videoSettings.model)
   const remainingCredits = remainingVideoCredits()
-  const creditsPerShot = user?.wallet?.video_credits_per_shot || 10
+  const creditsPerShot = activeApiModel
+    ? activeApiModel.is_free_test
+      ? 0
+      : Math.max(1, activeApiModel.credits_per_unit)
+    : user?.wallet?.video_credits_per_shot || 10
   const displayCredits = user?.wallet
     ? (user.wallet.available_credits ?? (user.wallet.plan_credits + user.wallet.usable_credits))
-    : remainingCredits * creditsPerShot
+    : remainingCredits * Math.max(1, creditsPerShot)
+  const canAffordOneShot = creditsPerShot === 0 || displayCredits >= creditsPerShot
+  const maxAllowedByCredits = (totalCount: number) =>
+    creditsPerShot === 0 ? totalCount : Math.min(totalCount, Math.floor(displayCredits / creditsPerShot))
   /** "Tạo lại tất cả": mọi cú máy đã có khung hình và không đang tạo. */
   const regenerable = shots.filter((shot) => {
     const status = clipStatus(shot, now)
@@ -186,16 +211,23 @@ export function VideoWorkspace({
         <label className="flex items-center gap-2 text-xs text-[#6b7280]">
           Model
           <select
-            className="h-8 cursor-pointer rounded-md border border-[#e5e7eb] bg-white px-2 text-xs font-medium text-[#111827] outline-none hover:border-[#d1d5db] focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15"
+            className="h-8 max-w-[320px] cursor-pointer rounded-md border border-[#e5e7eb] bg-white px-2 text-xs font-medium text-[#111827] outline-none hover:border-[#d1d5db] focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15"
             onChange={(event) => onVideoSettingsChange({ ...videoSettings, model: event.target.value })}
-            title={model.note}
-            value={model.id}
+            title={activeApiModel?.description || model.note}
+            value={activeApiModel ? activeApiModel.model_code : model.id}
           >
-            {VIDEO_MODELS.map((option) => (
-              <option key={option.id} value={option.id}>
-                {v.modelOption(option.label, option.credits)}
-              </option>
-            ))}
+            {videoModels.length > 0
+              ? videoModels.map((option) => (
+                  <option key={option.model_code} value={option.model_code}>
+                    {option.display_name} · {option.is_free_test ? '0 điểm (Free Test)' : `${option.credits_per_unit} điểm`}
+                    {!option.is_configured ? ' [Chưa cấu hình Key]' : ''}
+                  </option>
+                ))
+              : VIDEO_MODELS.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {v.modelOption(option.label, option.credits)}
+                  </option>
+                ))}
           </select>
         </label>
         <div className="flex items-center gap-2 text-xs text-[#6b7280]">
@@ -224,15 +256,24 @@ export function VideoWorkspace({
         </span>
         <button
           className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#39b536] px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:bg-[#a7dca5]"
-          disabled={generating || regenerable.length === 0 || displayCredits < creditsPerShot}
+          disabled={generating || regenerable.length === 0 || !canAffordOneShot}
           onClick={() => setConfirmAll(true)}
-          title={displayCredits < creditsPerShot ? v.notEnoughCredits : undefined}
+          title={!canAffordOneShot ? v.notEnoughCredits : undefined}
           type="button"
         >
           <RefreshCw aria-hidden="true" className="size-3.5" />
           {t.storyboard.video.regenerateAll}
         </button>
       </section>
+
+      {activeApiModel && !activeApiModel.is_configured && (
+        <div className="flex items-center gap-2 rounded-xl border border-[#fde68a] bg-[#fffbeb] px-4 py-2.5 text-xs text-[#92400e]">
+          <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-[#d97706]" />
+          <span>
+            Model <b>{activeApiModel.display_name}</b> chưa có API Key trong cấu hình máy chủ (`services.php`). Vui lòng chọn model khác đã sẵn sàng hoặc thêm API Key vào `.env`.
+          </span>
+        </div>
+      )}
 
       {/* Tổng quan + lượt dùng */}
       <section aria-label={t.storyboard.video.overview} aria-live="polite" className="rounded-xl border border-[#eceef1] bg-white p-4">
@@ -269,7 +310,7 @@ export function VideoWorkspace({
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#39b536] bg-white px-3.5 text-[13px] font-medium text-[#198c22] transition-colors hover:bg-[#ecf8eb] disabled:cursor-not-allowed disabled:border-[#e5e7eb] disabled:text-[#9ca3af] disabled:hover:bg-white"
             disabled={generating || missingWithFrame.length === 0}
             onClick={() => {
-              const allowedShots = Math.min(missingWithFrame.length, Math.floor(displayCredits / creditsPerShot))
+              const allowedShots = maxAllowedByCredits(missingWithFrame.length)
               if (allowedShots <= 0) {
                 toast.error(v.creditsShortage(creditsPerShot, displayCredits))
                 return
@@ -280,7 +321,7 @@ export function VideoWorkspace({
                   v.partialQueue(allowedShots, allowedShots * creditsPerShot, skipped),
                 )
               }
-              onGenerateClips(missingWithFrame.slice(0, allowedShots))
+              onGenerateClips(missingWithFrame.slice(0, allowedShots), activeApiModel?.model_code)
             }}
             type="button"
           >
@@ -346,6 +387,7 @@ export function VideoWorkspace({
                     heading={scene.heading}
                     isJobGenerating={isShotGenerating}
                     key={shot.id}
+                    maxModelDuration={activeApiModel?.max_duration_seconds ?? 15}
                     now={now}
                     onDownload={() => void download(shot, sceneTitle(scene))}
                     onGenerate={() => {
@@ -353,10 +395,15 @@ export function VideoWorkspace({
                         setConfirmRegenShot(shot.number)
                         return
                       }
-                      onGenerateClips([shot.number])
+                      onGenerateClips([shot.number], activeApiModel?.model_code)
                     }}
                     onPreview={() => openPreview(shot.number)}
                     onSelect={() => select(shot.number)}
+                    onSelectVariant={
+                      onSelectVideoVariant
+                        ? (variantId) => onSelectVideoVariant(shot.number, variantId)
+                        : undefined
+                    }
                     recording={recording.has(shot.number)}
                     selected={shot.number === selected}
                     shot={shot}
@@ -388,7 +435,7 @@ export function VideoWorkspace({
         onCancel={() => setConfirmAll(false)}
         onConfirm={() => {
           setConfirmAll(false)
-          const allowedShots = Math.min(regenerable.length, Math.floor(displayCredits / creditsPerShot))
+          const allowedShots = maxAllowedByCredits(regenerable.length)
           if (allowedShots <= 0) {
             toast.error(v.creditsShortage(creditsPerShot, displayCredits))
             return
@@ -399,7 +446,7 @@ export function VideoWorkspace({
               v.partialQueue(allowedShots, allowedShots * creditsPerShot, skipped),
             )
           }
-          onGenerateClips(regenerable.slice(0, allowedShots).map((shot) => shot.number))
+          onGenerateClips(regenerable.slice(0, allowedShots).map((shot) => shot.number), activeApiModel?.model_code)
         }}
         open={confirmAll}
         title={t.storyboard.video.regenerateTitle}
@@ -413,7 +460,7 @@ export function VideoWorkspace({
           const targetShot = confirmRegenShot
           setConfirmRegenShot(null)
           if (targetShot !== null) {
-            onGenerateClips([targetShot])
+            onGenerateClips([targetShot], activeApiModel?.model_code)
           }
         }}
         open={confirmRegenShot !== null}
@@ -422,6 +469,7 @@ export function VideoWorkspace({
 
       {exportOpen && (
         <ExportDialog
+          activeExport={activeExport}
           initial={settings}
           now={now}
           onClose={() => onExportOpenChange(false)}
@@ -441,18 +489,20 @@ type ClipCardProps = {
   heading: string
   now: number
   creditsPerShot: number
+  maxModelDuration?: number
   isJobGenerating?: boolean
   selected: boolean
   recording: boolean
   voiceCount: number
   onSelect: () => void
+  onSelectVariant?: (variantId: string) => void
   onPreview: () => void
   onDownload: () => void
   onGenerate: () => void
 }
 
 /** Thẻ ngang của một cú máy: khung hình · thông tin · trạng thái clip · Xem / Tải / Tạo lại. */
-function ClipCard({ shot, heading, now, creditsPerShot, isJobGenerating = false, selected, recording, voiceCount, onSelect, onPreview, onDownload, onGenerate }: ClipCardProps) {
+function ClipCard({ shot, heading, now, creditsPerShot, maxModelDuration = 15, isJobGenerating = false, selected, recording, voiceCount, onSelect, onSelectVariant, onPreview, onDownload, onGenerate }: ClipCardProps) {
   const t = useT()
   const v = t.storyboard.video
   const status = isJobGenerating && !shot.clip?.videoUrl ? 'generating' : clipStatus(shot, now)
@@ -525,11 +575,40 @@ function ClipCard({ shot, heading, now, creditsPerShot, isJobGenerating = false,
           {!hasKeyframe && <Chip className="bg-[#fef2f2] text-[#b91c1c]">{v.needFrameChip}</Chip>}
           {missingVoiceSync && <Chip className="bg-[#fffbeb] text-[#b45309]">{v.voiceFirstChip}</Chip>}
           {voiceCount > 0 && <Chip className="bg-[#eff6ff] text-[#1d4ed8]">{v.dialogueLines(voiceCount)}</Chip>}
+          {shot.duration > maxModelDuration && (
+            <Chip className="bg-[#fffbeb] text-[#b45309]">
+              Thoại {shot.duration}s &gt; giới hạn {maxModelDuration}s của model
+            </Chip>
+          )}
           <span className="text-[#9ca3af]">
             {shot.movement} · {lens.lens} · {lens.aperture}
+            {shot.clip?.modelDisplayName && ` · ${shot.clip.modelDisplayName}`}
             {status === 'ready' && shot.clip && !shot.clip.videoUrl && ` · ${videoModelById(shot.clip.model).label} · clip ${shot.clip.length ?? 5}s · seed ${shot.clip.seed}`}
           </span>
         </div>
+        {shot.videoVariants && shot.videoVariants.length > 1 && onSelectVariant && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-[#6b7280]">Biến thể:</span>
+            {shot.videoVariants.map((variant, idx) => {
+              const isActive = variant.id && shot.clip?.id === variant.id
+              return (
+                <button
+                  className={cn(
+                    'rounded-md border px-2 py-0.5 font-medium transition-colors',
+                    isActive
+                      ? 'border-[#39b536] bg-[#ecf8eb] text-[#198c22]'
+                      : 'border-[#e5e7eb] bg-[#f9fafb] text-[#4b5563] hover:border-[#d1d5db]',
+                  )}
+                  key={variant.id ?? idx}
+                  onClick={() => variant.id && onSelectVariant(variant.id)}
+                  type="button"
+                >
+                  #{idx + 1} {variant.modelDisplayName || variant.model || 'Clip'} ({Math.round(variant.durationSeconds ?? shot.duration)}s)
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-1 self-center max-[560px]:self-start">

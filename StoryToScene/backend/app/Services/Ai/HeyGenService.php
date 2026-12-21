@@ -2,10 +2,11 @@
 
 namespace App\Services\Ai;
 
+use App\Services\Ai\Contracts\VideoProviderDriverInterface;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
-class HeyGenService
+class HeyGenService implements VideoProviderDriverInterface
 {
     public function isConfigured(): bool
     {
@@ -23,7 +24,8 @@ class HeyGenService
         int $durationSeconds = 5,
         string $aspectRatio = '16:9',
         ?string $audioUrl = null,
-        bool $lipSync = false
+        bool $lipSync = false,
+        ?string $cameraMovement = null
     ): array {
         $apiKey = $this->requireApiKey();
         $baseUrl = $this->baseUrl();

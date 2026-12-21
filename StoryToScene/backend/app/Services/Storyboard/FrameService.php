@@ -16,6 +16,7 @@ use App\Models\Storyboard;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\CloudflareImageService;
+use App\Services\Ai\GeminiService;
 use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +30,7 @@ class FrameService
 
     public function __construct(
         private CloudflareImageService $cloudflareImageService,
+        private GeminiService $geminiService,
         private AiQuotaService $aiQuotaService,
         private CloudinaryService $cloudinaryService,
     ) {}
@@ -173,8 +175,12 @@ class FrameService
         $targetsToRun = $targets->take($allowedCount);
         $skippedDueToQuota = max(0, $targets->count() - $targetsToRun->count());
 
-        $providerId = $aiJob->model?->provider_id
-            ?? AiProvider::firstOrCreate(['provider_name' => 'cloudflare'], ['is_active' => true])->id;
+        $useGeminiMultimodal = $this->geminiService->isConfigured();
+        $geminiProvider = $useGeminiMultimodal
+            ? AiProvider::firstOrCreate(['provider_name' => 'gemini'], ['is_active' => true])
+            : null;
+        $cloudflareProvider = AiProvider::firstOrCreate(['provider_name' => 'cloudflare'], ['is_active' => true]);
+        $providerId = $geminiProvider?->id ?? $aiJob->model?->provider_id ?? $cloudflareProvider->id;
 
         $totalToRun = $targetsToRun->count();
         $processedCount = 0;
@@ -198,46 +204,68 @@ class FrameService
                 continue;
             }
 
-            $referenceImages = $shot->assets
-                ->filter(fn ($asset) => $asset->approved_image_id !== null)
-                ->take(4);
+            $referenceAssets = $shot->assets
+                ->filter(fn ($asset) => $asset->approved_image_id !== null && is_string($asset->approvedImage?->image_url) && $asset->approvedImage->image_url !== '')
+                ->take(4)
+                ->values();
 
-            $referenceImageIds = $referenceImages
+            $referenceImageIds = $referenceAssets
                 ->pluck('approved_image_id')
                 ->map(fn ($id) => (int) $id)
                 ->values()
                 ->all();
 
-            $referenceImageUrls = $referenceImages
-                ->map(fn ($asset) => $asset->approvedImage?->image_url)
-                ->filter(fn ($url) => is_string($url) && $url !== '')
-                ->values()
+            $referenceImages = $referenceAssets
+                ->map(fn ($asset) => [
+                    'url' => (string) $asset->approvedImage->image_url,
+                    'label' => (string) $asset->name,
+                ])
                 ->all();
+
+            $referenceImageUrls = array_column($referenceImages, 'url');
 
             $promptUsed = $this->buildFramePrompt($project, $shot);
             $negativePrompt = $this->resolveNegativePrompt($project);
+            $frameOptions = [
+                'aspect_ratio' => $project->aspect_ratio ?: '16:9',
+                'negative_prompt' => $negativePrompt,
+                'reference_image_urls' => $referenceImageUrls,
+                'reference_images' => $referenceImages,
+            ];
             $attemptNumber++;
             $startedAtHr = hrtime(true);
+            $usedProviderId = $providerId;
 
             try {
-                $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, [
-                    'aspect_ratio' => $project->aspect_ratio ?: '16:9',
-                    'negative_prompt' => $negativePrompt,
-                    'reference_image_urls' => $referenceImageUrls,
-                ]);
+                if ($useGeminiMultimodal) {
+                    try {
+                        $generated = $this->geminiService->generateImage($promptUsed, $tier, $frameOptions);
+                        $usedProviderId = $geminiProvider?->id ?? $providerId;
+                    } catch (\Throwable $geminiError) {
+                        if (! $this->cloudflareImageService->isConfigured()) {
+                            throw $geminiError;
+                        }
+                        $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, $frameOptions);
+                        $usedProviderId = $cloudflareProvider->id;
+                    }
+                } else {
+                    $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, $frameOptions);
+                    $usedProviderId = $cloudflareProvider->id;
+                }
+
                 $stored = $this->storeFrameImage($project, $shot, $generated['base64'], $generated['mime_type']);
                 $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
 
                 AiJobAttempt::create([
                     'job_id' => $aiJob->id,
                     'attempt_number' => $attemptNumber,
-                    'provider_id' => $providerId,
+                    'provider_id' => $usedProviderId,
                     'response_code' => '200',
                     'error_message' => null,
                     'execution_time_ms' => $elapsedMs,
                 ]);
 
-                $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds) {
+                $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds, $usedProviderId, $geminiProvider) {
                     $variant = ShotImageVariant::create([
                         'shot_id' => $shot->id,
                         'image_url' => $stored['url'],
@@ -260,7 +288,9 @@ class FrameService
                             'feature' => 'shot_frame',
                             'shot_id' => $shot->id,
                             'variant_id' => $variant->id,
-                            'model' => config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE,
+                            'model' => $usedProviderId === $geminiProvider?->id
+                                ? (string) config('services.gemini.image_model', 'gemini-3.1-flash-image')
+                                : (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE),
                         ],
                         "frame_job_{$aiJob->id}_shot_{$shot->id}",
                         $aiJob->id
@@ -275,7 +305,7 @@ class FrameService
                 AiJobAttempt::create([
                     'job_id' => $aiJob->id,
                     'attempt_number' => $attemptNumber,
-                    'provider_id' => $providerId,
+                    'provider_id' => $usedProviderId,
                     'response_code' => '403',
                     'error_message' => $e->getMessage(),
                     'execution_time_ms' => $elapsedMs,
@@ -288,7 +318,7 @@ class FrameService
                 AiJobAttempt::create([
                     'job_id' => $aiJob->id,
                     'attempt_number' => $attemptNumber,
-                    'provider_id' => $providerId,
+                    'provider_id' => $usedProviderId,
                     'response_code' => $this->extractErrorCode($e),
                     'error_message' => $e->getMessage(),
                     'execution_time_ms' => $elapsedMs,
@@ -428,11 +458,23 @@ class FrameService
         $parts[] = "{$shotSizeEnglish}, static single-moment film keyframe.";
 
         $visualPrompt = trim((string) $shot->visual_prompt);
+        if ($visualPrompt !== '' && $this->containsVietnameseDiacritics($visualPrompt)) {
+            $visualPrompt = $this->geminiService->translateVisualTextToEnglish(
+                $visualPrompt,
+                "shot keyframe visual prompt for project '{$project->title}'"
+            );
+        }
+
         if ($visualPrompt !== '' && ! $this->containsVietnameseDiacritics($visualPrompt)) {
             $parts[] = rtrim($visualPrompt, '.').'.';
         } else {
-            // Fallback khi shot chưa có visual_prompt tiếng Anh thuần: giữ từ khóa nhân vật & bối cảnh chuẩn tiếng Anh
-            $fallbackDesc = trim((string) ($visualPrompt !== '' ? $visualPrompt : $shot->description));
+            $fallbackDesc = trim((string) ($shot->description ?? ''));
+            if ($fallbackDesc !== '' && $this->containsVietnameseDiacritics($fallbackDesc)) {
+                $fallbackDesc = $this->geminiService->translateVisualTextToEnglish(
+                    $fallbackDesc,
+                    "shot description for project '{$project->title}'"
+                );
+            }
             if ($fallbackDesc !== '' && ! $this->containsVietnameseDiacritics($fallbackDesc)) {
                 $parts[] = rtrim($fallbackDesc, '.').'.';
             } else {
@@ -444,10 +486,16 @@ class FrameService
             ->take(4)
             ->map(function ($asset) {
                 $visual = trim((string) ($asset->visual_prompt ?? ''));
+                if ($visual !== '' && $this->containsVietnameseDiacritics($visual)) {
+                    $visual = $this->geminiService->translateVisualTextToEnglish($visual, "character visual for {$asset->name}");
+                }
                 if ($visual !== '' && ! $this->containsVietnameseDiacritics($visual)) {
                     return "{$asset->name} ({$visual})";
                 }
                 $desc = trim((string) ($asset->description ?? ''));
+                if ($desc !== '' && $this->containsVietnameseDiacritics($desc)) {
+                    $desc = $this->geminiService->translateVisualTextToEnglish($desc, "character appearance for {$asset->name}");
+                }
                 if ($desc !== '' && ! $this->containsVietnameseDiacritics($desc)) {
                     return "{$asset->name} ({$desc})";
                 }

@@ -80,4 +80,15 @@ return [
         'order_prefix' => env('VIETQR_ORDER_PREFIX', 'STS'),
         'order_ttl_minutes' => (int) env('VIETQR_ORDER_TTL_MINUTES', 15),
     ],
+    'json2video' => [
+        'key' => env('JSON2VIDEO_API_KEY'),
+        'base_url' => env('JSON2VIDEO_BASE_URL', 'https://api.json2video.com/v2'),
+    ],
+
+    'huggingface' => [
+        'api_token' => env('HUGGINGFACE_API_TOKEN', env('HF_TOKEN')),
+        'wan_space_url' => env('HUGGINGFACE_WAN_SPACE_URL', 'https://wan-ai-wan2-1-i2v-14b-480p.hf.space'),
+        'wan_inference_url' => env('HUGGINGFACE_WAN_INFERENCE_URL', 'https://router.huggingface.co/hf-inference/models/Wan-AI/Wan2.1-I2V-14B-480P'),
+        'driver' => env('HUGGINGFACE_I2V_DRIVER', 'space'),
+    ],
 ];

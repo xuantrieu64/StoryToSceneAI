@@ -3,12 +3,14 @@
 namespace App\Services\Billing;
 
 use App\Exceptions\QuotaExceededException;
+use App\Models\AiModel;
 use App\Models\CreditReservation;
 use App\Models\CreditTransaction;
 use App\Models\CreditWallet;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\UserQuota;
+use App\Models\UserSubscription;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
@@ -21,7 +23,7 @@ class CreditWalletService
 
     public const DEFAULT_FREE_TRIAL_CREDITS = 30;
 
-    private const RESERVATION_TTL_MINUTES = 30;
+    private const RESERVATION_TTL_MINUTES = 60;
 
     public function getOrCreateWallet(User $user): CreditWallet
     {
@@ -297,6 +299,96 @@ class CreditWalletService
     }
 
     /**
+     * Tính chi phí điểm cho 1 cú máy theo cấu hình model, thời lượng và lip-sync.
+     */
+    public function calculateModelShotCost(AiModel $model, float $durationSeconds, bool $lipSync = false): int
+    {
+        if ($model->isFreeTest()) {
+            return 0;
+        }
+
+        $baseUnits = max(1, (int) $model->credits_per_unit);
+        $pricingUnit = strtolower((string) ($model->pricing_unit ?: 'per_clip'));
+
+        $cost = match ($pricingUnit) {
+            'per_second' => $baseUnits * max(1, (int) ceil($durationSeconds)),
+            default => $baseUnits,
+        };
+
+        if ($lipSync) {
+            $cost += max(0, (int) ($model->config_json['lip_sync_extra_credits'] ?? 0));
+        }
+
+        return max(0, $cost);
+    }
+
+    /**
+     * Tính số cú máy tối đa có thể chạy khi mỗi cú máy có thể dùng model và đơn giá khác nhau.
+     *
+     * @param  array<int, int>  $shotCosts
+     * @return array{available_credits: int, allowed_count: int, skipped_count: int, required_credits: int}
+     */
+    public function calculateDynamicBatchAllowance(User $user, array $shotCosts): array
+    {
+        $wallet = $this->getOrCreateWallet($user);
+        $availableCredits = $wallet->availableCredits();
+        $allowedCount = 0;
+        $requiredCredits = 0;
+
+        foreach ($shotCosts as $cost) {
+            $normalizedCost = max(0, (int) $cost);
+            if (($requiredCredits + $normalizedCost) > $availableCredits) {
+                break;
+            }
+            $requiredCredits += $normalizedCost;
+            $allowedCount++;
+        }
+
+        return [
+            'available_credits' => $availableCredits,
+            'allowed_count' => $allowedCount,
+            'skipped_count' => max(0, count($shotCosts) - $allowedCount),
+            'required_credits' => $requiredCredits,
+        ];
+    }
+
+    /**
+     * Gia hạn thời gian giữ cọc khi job video vẫn đang được external provider xử lý.
+     */
+    public function extendReservationExpiry(CreditReservation $reservation, int $minutes = self::RESERVATION_TTL_MINUTES): CreditReservation
+    {
+        if ($reservation->status !== 'holding') {
+            return $reservation;
+        }
+
+        $nextExpiry = now()->addMinutes(max(5, $minutes));
+        if ($reservation->expires_at === null || $reservation->expires_at->lessThan($nextExpiry)) {
+            $reservation->update(['expires_at' => $nextExpiry]);
+        }
+
+        return $reservation->fresh() ?? $reservation;
+    }
+
+    /**
+     * Thu hồi các phiếu giữ cọc đã quá hạn `expires_at` để tránh kẹt điểm người dùng.
+     */
+    public function reconcileExpiredReservations(): int
+    {
+        $expired = CreditReservation::query()
+            ->where('status', 'holding')
+            ->where('expires_at', '<', now())
+            ->get();
+
+        $releasedCount = 0;
+        foreach ($expired as $reservation) {
+            $this->releaseVideoReservation($reservation, "expire_release_res_{$reservation->id}");
+            $releasedCount++;
+        }
+
+        return $releasedCount;
+    }
+
+    /**
      * Đặt cọc Điểm tạo video cho AiJob: luôn ưu tiên trừ plan_credits trước, hết mới trừ usable_credits.
      */
     public function reserveVideoCredits(
@@ -387,6 +479,10 @@ class CreditWalletService
                 return $lockedReservation;
             }
 
+            if ($lockedReservation->status !== 'holding') {
+                throw new \RuntimeException('Phiếu tạm giữ Điểm không còn ở trạng thái holding nên không thể chốt giao dịch.');
+            }
+
             $heldPlan = (int) $lockedReservation->held_plan_amount;
             $heldPurchased = (int) $lockedReservation->held_purchased_amount;
             if (($heldPlan + $heldPurchased) < $shotAmount) {
@@ -459,8 +555,11 @@ class CreditWalletService
                 return $lockedReservation->fresh();
             }
 
+            $canRestorePlanCredits = $refundPlan > 0 && ! $this->hasPlanCycleExpiredSinceReservation($wallet, $lockedReservation);
+            $restoredPlan = $canRestorePlanCredits ? $refundPlan : 0;
+
             $wallet->update([
-                'plan_credits' => (int) $wallet->plan_credits + $refundPlan,
+                'plan_credits' => (int) $wallet->plan_credits + $restoredPlan,
                 'held_plan_credits' => max(0, (int) $wallet->held_plan_credits - $refundPlan),
                 'usable_credits' => (int) $wallet->usable_credits + $refundPurchased,
                 'held_credits' => max(0, (int) $wallet->held_credits - $refundPurchased),
@@ -477,7 +576,7 @@ class CreditWalletService
             $this->recordTransaction($wallet, [
                 'reservation_id' => $lockedReservation->id,
                 'type' => 'RELEASE',
-                'plan_credits_change' => $refundPlan,
+                'plan_credits_change' => $restoredPlan,
                 'held_plan_credits_change' => -$refundPlan,
                 'usable_credits_change' => $refundPurchased,
                 'held_credits_change' => -$refundPurchased,
@@ -499,6 +598,41 @@ class CreditWalletService
         return Cache::lock("credit_wallet:user:{$userId}", 10)->block(5, function () use ($callback) {
             return DB::transaction($callback);
         });
+    }
+
+    private function hasPlanCycleExpiredSinceReservation(CreditWallet $wallet, CreditReservation $reservation): bool
+    {
+        if ($reservation->created_at !== null) {
+            $expiredAfterHold = CreditTransaction::query()
+                ->where('wallet_id', $wallet->id)
+                ->where('type', 'PLAN_EXPIRED')
+                ->where('created_at', '>=', $reservation->created_at)
+                ->exists();
+
+            if ($expiredAfterHold) {
+                return true;
+            }
+        }
+
+        $quota = UserQuota::with('currentPlan')
+            ->where('user_id', $wallet->user_id)
+            ->first();
+
+        if (! $quota || $quota->cycle_end_date === null) {
+            return false;
+        }
+
+        if ($quota->cycle_end_date->isFuture() || $quota->cycle_end_date->isToday()) {
+            return false;
+        }
+
+        $hasActivePaid = UserSubscription::query()
+            ->where('user_id', $wallet->user_id)
+            ->where('payment_status', UserSubscription::STATUS_PAID)
+            ->where('end_date', '>', now())
+            ->exists();
+
+        return ! $hasActivePaid && strtolower((string) ($quota->currentPlan?->code ?? 'free')) !== 'free';
     }
 
     private function lockOrCreateWalletForUser(int $userId): CreditWallet

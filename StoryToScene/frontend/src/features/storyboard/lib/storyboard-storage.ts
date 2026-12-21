@@ -43,6 +43,8 @@ export type VoiceRender = {
 /** Clip video (từ backend ShotVideoVariant hoặc mô phỏng). */
 export type ClipRender = {
   id?: string
+  aiModelId?: string | null
+  modelDisplayName?: string | null
   videoUrl?: string
   sourceImageVariantId?: string | null
   motionPromptUsed?: string | null
@@ -95,6 +97,7 @@ export type Shot = {
   delivery?: string
   voice?: { dialogue?: VoiceRender; narration?: VoiceRender }
   clip?: ClipRender
+  videoVariants?: ClipRender[]
 }
 
 export type StoryboardScene = {

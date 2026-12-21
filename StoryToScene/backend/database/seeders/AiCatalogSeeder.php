@@ -9,10 +9,36 @@ use Illuminate\Database\Seeder;
 class AiCatalogSeeder extends Seeder
 {
     /**
-     * Đăng ký danh mục AI Provider và AI Model chuẩn cho tạo ảnh (Cloudflare) và lồng tiếng (Resona).
+     * Đăng ký danh mục AI Provider và AI Model chuẩn cho tạo ảnh, lồng tiếng, tạo video cú máy và ghép thành phẩm.
      */
     public function run(): void
     {
+        $gemini = AiProvider::updateOrCreate(
+            ['provider_name' => 'gemini'],
+            ['is_active' => true]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $gemini->id,
+                'model_code' => 'gemini-3.1-flash-image',
+            ],
+            [
+                'display_name' => 'Gemini Multimodal Image (Giữ mặt nhân vật)',
+                'model_type' => 'image',
+                'tier' => 'premium',
+                'credits_per_unit' => 2,
+                'pricing_unit' => 'per_clip',
+                'config_json' => [
+                    'supports_reference_images' => true,
+                    'max_reference_images' => 4,
+                    'supports_aspect_ratio' => true,
+                ],
+                'is_active' => true,
+                'sort_order' => 1,
+            ]
+        );
+
         $cloudflare = AiProvider::updateOrCreate(
             ['provider_name' => 'cloudflare'],
             ['is_active' => true]
@@ -28,7 +54,12 @@ class AiCatalogSeeder extends Seeder
                 'model_type' => 'image',
                 'tier' => 'standard',
                 'credits_per_unit' => 1,
+                'pricing_unit' => 'per_clip',
+                'config_json' => [
+                    'supports_reference_images' => false,
+                ],
                 'is_active' => true,
+                'sort_order' => 2,
             ]
         );
 
@@ -47,7 +78,91 @@ class AiCatalogSeeder extends Seeder
                 'model_type' => 'tts',
                 'tier' => null,
                 'credits_per_unit' => 1,
+                'pricing_unit' => 'per_clip',
+                'config_json' => null,
                 'is_active' => true,
+                'sort_order' => 1,
+            ]
+        );
+
+        $json2video = AiProvider::updateOrCreate(
+            ['provider_name' => 'json2video'],
+            ['is_active' => true]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $json2video->id,
+                'model_code' => 'json2video-motion',
+            ],
+            [
+                'display_name' => 'JSON2Video Economy (Zoom / Pan — Miễn phí Test)',
+                'model_type' => 'video',
+                'tier' => 'economy',
+                'credits_per_unit' => 0,
+                'pricing_unit' => 'per_clip',
+                'config_json' => [
+                    'is_free_test' => true,
+                    'driver' => 'json2video_motion',
+                    'supports_lip_sync' => false,
+                    'exact_duration' => true,
+                    'min_duration_seconds' => 2,
+                    'max_duration_seconds' => 60,
+                    'description' => 'Chuyển động máy quay mượt từ khung hình Bước 6, giữ đúng thời lượng thoại.',
+                ],
+                'is_active' => true,
+                'sort_order' => 1,
+            ]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $json2video->id,
+                'model_code' => 'json2video-assemble',
+            ],
+            [
+                'display_name' => 'JSON2Video Ghép thành phẩm (Miễn phí Test)',
+                'model_type' => 'assemble',
+                'tier' => 'economy',
+                'credits_per_unit' => 0,
+                'pricing_unit' => 'per_job',
+                'config_json' => [
+                    'is_free_test' => true,
+                    'driver' => 'json2video_assemble',
+                    'supports_subtitles' => true,
+                ],
+                'is_active' => true,
+                'sort_order' => 10,
+            ]
+        );
+
+        $huggingface = AiProvider::updateOrCreate(
+            ['provider_name' => 'huggingface'],
+            ['is_active' => true]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $huggingface->id,
+                'model_code' => 'wan-2.1-i2v-free',
+            ],
+            [
+                'display_name' => 'Wan 2.1 I2V (Hugging Face — Miễn phí Test)',
+                'model_type' => 'video',
+                'tier' => 'standard',
+                'credits_per_unit' => 0,
+                'pricing_unit' => 'per_clip',
+                'config_json' => [
+                    'is_free_test' => true,
+                    'driver' => 'huggingface_wan',
+                    'supports_lip_sync' => false,
+                    'supported_durations' => [5],
+                    'min_duration_seconds' => 3,
+                    'max_duration_seconds' => 5,
+                    'description' => 'AI sinh chuyển động thật từ khung hình Bước 6 & motion prompt (Hugging Face ZeroGPU miễn phí).',
+                ],
+                'is_active' => true,
+                'sort_order' => 2,
             ]
         );
 
@@ -62,11 +177,21 @@ class AiCatalogSeeder extends Seeder
                 'model_code' => 'heygen-v2',
             ],
             [
-                'display_name' => 'HeyGen Image-to-Video v2',
+                'display_name' => 'HeyGen Avatar / Lip-Sync v2',
                 'model_type' => 'video',
-                'tier' => 'standard',
+                'tier' => 'premium',
                 'credits_per_unit' => 10,
+                'pricing_unit' => 'per_clip',
+                'config_json' => [
+                    'driver' => 'heygen',
+                    'supports_lip_sync' => true,
+                    'supported_durations' => [5, 10, 15],
+                    'min_duration_seconds' => 3,
+                    'max_duration_seconds' => 15,
+                    'description' => 'Nhép môi & biểu cảm nhân vật nói chuyện (trả phí).',
+                ],
                 'is_active' => true,
+                'sort_order' => 3,
             ]
         );
     }

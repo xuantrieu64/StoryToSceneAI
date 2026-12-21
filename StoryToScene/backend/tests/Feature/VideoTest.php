@@ -3,12 +3,17 @@
 namespace Tests\Feature;
 
 use App\Jobs\GenerateShotVideosJob;
+use App\Jobs\ProcessFinalVideoExportJob;
 use App\Models\AiJob;
 use App\Models\Chapter;
+use App\Models\CreditReservation;
 use App\Models\Episode;
 use App\Models\Event;
+use App\Models\FinalVideoRender;
 use App\Models\Plan;
 use App\Models\Project;
+use App\Models\ProjectAsset;
+use App\Models\ProjectAssetImage;
 use App\Models\ProjectContext;
 use App\Models\Scene;
 use App\Models\ScriptVersion;
@@ -22,6 +27,7 @@ use App\Models\TtsVoice;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VisualStyle;
+use App\Services\Ai\GeminiService;
 use App\Services\Billing\CreditWalletService;
 use Database\Seeders\AiCatalogSeeder;
 use Database\Seeders\PlanSeeder;
@@ -200,6 +206,8 @@ class VideoTest extends TestCase
         config([
             'services.heygen.api_key' => 'test-heygen-key',
             'services.heygen.base_url' => 'https://api.heygen.com',
+            'services.json2video.key' => '',
+            'services.huggingface.api_token' => '',
             'cloudinary.url' => '',
         ]);
 
@@ -348,5 +356,213 @@ class VideoTest extends TestCase
             return str_contains($sysText, 'Tóm tắt trọn vẹn từ đầu tới cuối chương.')
                 && str_contains($sysText, 'Nút thắt cuối chương được giữ nguyên.');
         });
+    }
+
+    public function test_json2video_economy_and_huggingface_wan_free_test_and_final_export_pipeline(): void
+    {
+        Storage::fake('public');
+        config([
+            'services.json2video.key' => 'test-j2v-key',
+            'services.json2video.base_url' => 'https://api.json2video.com/v2',
+            'services.huggingface.api_token' => 'test-hf-token',
+            'services.huggingface.wan_space_url' => 'https://wan-ai-wan2-1-i2v-14b-480p.hf.space',
+            'services.huggingface.driver' => 'space',
+            'cloudinary.url' => '',
+        ]);
+
+        Http::fake([
+            'https://example.com/frame1.png' => Http::response('fake-png-1', 200, ['Content-Type' => 'image/png']),
+            'https://api.json2video.com/v2/movies' => Http::sequence()
+                ->push(['success' => true, 'project' => 'j2v-shot-1'], 200)
+                ->push(['success' => true, 'project' => 'j2v-final-1'], 200),
+            'https://api.json2video.com/v2/movies?project=j2v-shot-1' => Http::response([
+                'success' => true,
+                'movie' => [
+                    'status' => 'done',
+                    'url' => 'https://cdn.json2video.com/shot1.mp4',
+                    'duration' => 4,
+                ],
+            ], 200),
+            'https://api.json2video.com/v2/movies?project=j2v-final-1' => Http::response([
+                'success' => true,
+                'movie' => [
+                    'status' => 'done',
+                    'url' => 'https://cdn.json2video.com/final.mp4',
+                    'duration' => 11.5,
+                ],
+            ], 200),
+            'https://cdn.json2video.com/shot1.mp4' => Http::response('j2v-shot1-mp4', 200, ['Content-Type' => 'video/mp4']),
+            'https://cdn.json2video.com/final.mp4' => Http::response('j2v-final-mp4', 200, ['Content-Type' => 'video/mp4']),
+            'https://wan-ai-wan2-1-i2v-14b-480p.hf.space/gradio_api/upload' => Http::response(['/tmp/gradio/frame1.png'], 200),
+            'https://wan-ai-wan2-1-i2v-14b-480p.hf.space/gradio_api/info' => Http::response([
+                'named_endpoints' => [
+                    '/predict' => [
+                        'parameters' => [
+                            ['component' => 'Image', 'parameter_name' => 'image'],
+                            ['component' => 'Textbox', 'parameter_name' => 'prompt'],
+                            ['component' => 'Slider', 'parameter_name' => 'duration', 'parameter_default' => 5],
+                        ],
+                    ],
+                ],
+            ], 200),
+            'https://wan-ai-wan2-1-i2v-14b-480p.hf.space/gradio_api/call/predict' => Http::response(['event_id' => 'hf-evt-1'], 200),
+            'https://wan-ai-wan2-1-i2v-14b-480p.hf.space/gradio_api/call/predict/hf-evt-1' => Http::response(
+                "event: complete\ndata: ".json_encode([['video' => ['url' => 'https://cdn.hf.space/wan-shot1.mp4']]])."\n\n",
+                200
+            ),
+            'https://cdn.hf.space/wan-shot1.mp4' => Http::response('hf-wan-mp4', 200, ['Content-Type' => 'video/mp4']),
+        ]);
+
+        // Even with 0 wallet credits, Free Test models (json2video-motion & wan-2.1-i2v-free) succeed!
+        $data = $this->seedVideoWorkspace(0);
+        Sanctum::actingAs($data['user']);
+
+        // 1. Catalog lists free test models
+        $this->getJson('/api/v1/video-models')
+            ->assertOk()
+            ->assertJsonFragment(['model_code' => 'json2video-motion', 'is_free_test' => true, 'is_configured' => true])
+            ->assertJsonFragment(['model_code' => 'wan-2.1-i2v-free', 'is_free_test' => true, 'is_configured' => true]);
+
+        // 2. Generate shot 1 using json2video-motion (0 credit)
+        $resJ2v = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [
+            'shot_numbers' => [1],
+            'model_code' => 'json2video-motion',
+        ])
+            ->assertStatus(202)
+            ->assertJsonPath('data.reserved_credits', 0);
+
+        $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$resJ2v->json('data.job_id')}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'COMPLETED')
+            ->assertJsonPath('data.result_json.generated_count', 1);
+
+        $variantJ2v = ShotVideoVariant::where('shot_id', $data['shot1']->id)->firstOrFail();
+        $this->assertNotNull($variantJ2v->ai_model_id);
+        $this->assertSame(0, (int) $variantJ2v->credits_consumed);
+
+        // 3. Re-generate shot 1 using Hugging Face Wan 2.1 Free Test
+        $resWan = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [
+            'shot_numbers' => [1],
+            'model_code' => 'wan-2.1-i2v-free',
+        ])->assertStatus(202);
+
+        $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$resWan->json('data.job_id')}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'COMPLETED');
+
+        $variants = ShotVideoVariant::where('shot_id', $data['shot1']->id)->orderBy('id')->get();
+        $this->assertCount(2, $variants);
+
+        // Switch back to variant 1 (json2video)
+        $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/shots/1/video/select", [
+            'variant_id' => $variantJ2v->id,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.shots.0.active_video_variant_id', (string) $variantJ2v->id);
+
+        // 4. Export final movie via JSON2Video Assembly (combines video variant + frame fallback + active audio + SRT)
+        $exportRes = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/export", [
+            'aspect' => '16:9',
+            'resolution' => '720p',
+            'quality' => 'standard',
+        ])->assertStatus(202);
+
+        $renderId = $exportRes->json('data.id');
+        $this->getJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/exports/{$renderId}")
+            ->assertOk()
+            ->assertJsonPath('data.render_status', 'COMPLETED')
+            ->assertJsonPath('data.progress_percent', 100);
+
+        $render = FinalVideoRender::findOrFail($renderId);
+        $this->assertNotEmpty($render->final_video_url);
+        $this->assertNotEmpty($render->srt_subtitle_url);
+    }
+
+    public function test_gemini_multimodal_attaches_character_reference_images_and_aspect_ratio(): void
+    {
+        config([
+            'services.gemini.api_key' => 'test-gemini-key',
+            'services.gemini.image_model' => 'gemini-3.1-flash-image',
+        ]);
+
+        Http::fake([
+            'https://example.com/linh-ref.png' => Http::response('fake-ref-bytes', 200, ['Content-Type' => 'image/png']),
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'inlineData' => [
+                                'mimeType' => 'image/png',
+                                'data' => base64_encode('generated-frame-bytes'),
+                            ],
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $gemini = app(GeminiService::class);
+        $result = $gemini->generateImage('Medium shot of Linh in rain', 'standard', [
+            'aspect_ratio' => '9:16',
+            'negative_prompt' => 'modern cars',
+            'reference_images' => [
+                ['url' => 'https://example.com/linh-ref.png', 'label' => 'Linh'],
+            ],
+        ]);
+
+        $this->assertSame(base64_encode('generated-frame-bytes'), $result['base64']);
+
+        Http::assertSent(function ($request) {
+            if (! str_contains($request->url(), 'generateContent')) {
+                return false;
+            }
+            $body = $request->data();
+            $parts = $body['contents'][0]['parts'] ?? [];
+            $hasInlineRef = collect($parts)->contains(fn ($p) => isset($p['inlineData']['data']));
+            $ratio = $body['generationConfig']['imageConfig']['aspectRatio'] ?? '';
+
+            return $hasInlineRef && $ratio === '9:16';
+        });
+    }
+
+    public function test_release_video_reservation_does_not_restore_expired_plan_credits(): void
+    {
+        $data = $this->seedVideoWorkspace(10);
+        $user = $data['user'];
+        $proPlan = Plan::where('code', 'pro')->firstOrFail();
+
+        UserQuota::where('user_id', $user->id)->update([
+            'current_plan_id' => $proPlan->id,
+            'cycle_start_date' => now()->subDays(35)->toDateString(),
+            'cycle_end_date' => now()->subDays(5)->toDateString(),
+        ]);
+
+        $walletService = app(CreditWalletService::class);
+        $wallet = $data['wallet'];
+        $wallet->update(['plan_credits' => 10, 'usable_credits' => 5]);
+
+        $aiJob = AiJob::create([
+            'user_id' => $user->id,
+            'project_id' => $data['project']->id,
+            'job_type' => 'generate_frames',
+            'subject_type' => 'episode',
+            'subject_id' => $data['episode']->id,
+            'status' => 'QUEUED',
+            'progress' => 0,
+            'payload_json' => ['shot_numbers' => [1]],
+        ]);
+
+        $reservation = $walletService->reserveVideoCredits($user, $aiJob->id, 15);
+        $this->assertSame(10, (int) $reservation->held_plan_amount);
+        $this->assertSame(5, (int) $reservation->held_purchased_amount);
+
+        $walletService->releaseVideoReservation($reservation);
+        $freshWallet = $wallet->fresh();
+
+        // Expired plan credits are NOT restored; purchased credits (5) ARE preserved!
+        $this->assertSame(0, (int) $freshWallet->plan_credits);
+        $this->assertSame(5, (int) $freshWallet->usable_credits);
+        $this->assertSame(0, (int) $freshWallet->held_plan_credits);
+        $this->assertSame(0, (int) $freshWallet->held_credits);
     }
 }

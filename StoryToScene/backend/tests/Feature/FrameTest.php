@@ -41,6 +41,7 @@ class FrameTest extends TestCase
 
         Storage::fake('public');
         config([
+            'services.gemini.api_key' => '',
             'services.cloudflare.account_id' => 'test-cf-account',
             'services.cloudflare.api_token' => 'test-cf-token',
             'services.cloudflare.image_model' => '@cf/black-forest-labs/flux-1-schnell',
@@ -179,9 +180,9 @@ class FrameTest extends TestCase
         $this->assertNotEmpty($jobId1);
 
         $poll1 = $this->getJson("/api/v1/projects/{$project->id}/ai-jobs/{$jobId1}")
-            ->assertOk()
-            ->assertJsonPath('data.status', 'COMPLETED')
-            ->assertJsonPath('data.progress', 100)
+            ->assertOk();
+        $this->assertSame('COMPLETED', $poll1->json('data.status'), (string) $poll1->json('data.error_message'));
+        $poll1->assertJsonPath('data.progress', 100)
             ->assertJsonPath('data.quota.standard.used', 1)
             ->assertJsonPath('data.quota.standard.remaining', 1)
             ->assertJsonPath('data.storyboard.shots.0.active_image_variant.shot_id', (string) $shot->id)

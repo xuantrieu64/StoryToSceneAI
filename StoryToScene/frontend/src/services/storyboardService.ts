@@ -93,10 +93,64 @@ export type VoiceWorkspaceData = {
   elevenlabs_configured?: boolean
 }
 
+export type ApiVideoModel = {
+  id: string
+  model_code: string
+  display_name: string
+  provider_name: string | null
+  tier: string | null
+  credits_per_unit: number
+  pricing_unit: string
+  is_free_test: boolean
+  is_configured: boolean
+  supports_lip_sync: boolean
+  exact_duration: boolean
+  supported_durations: number[] | null
+  min_duration_seconds: number
+  max_duration_seconds: number
+  description: string
+}
+
+export type ApiFinalVideoRender = {
+  id: string
+  storyboard_id: string
+  render_status: 'PENDING' | 'RENDERING' | 'COMPLETED' | 'FAILED' | string
+  progress_percent: number
+  external_job_id: string | null
+  final_video_url: string | null
+  srt_subtitle_url: string | null
+  total_duration_seconds: number | null
+  credits_consumed: number
+  error_message: string | null
+  settings?: {
+    aspect?: string
+    resolution?: string
+    quality?: string
+    burn_subtitles?: boolean
+  } | null
+  stats?: {
+    total_scenes?: number
+    video_clips?: number
+    image_fallbacks?: number
+    audio_tracks?: number
+  } | null
+  rendered_at: string | null
+  created_at: string | null
+  updated_at: string | null
+}
+
 export type ApiShotVideoVariant = {
   id: string
   shot_id: string
   source_image_variant_id: string | null
+  ai_model_id?: string | null
+  model?: {
+    id: string
+    model_code: string
+    display_name: string | null
+    tier: string | null
+    provider_name: string | null
+  } | null
   video_url: string
   cloudinary_public_id: string
   motion_prompt_used: string | null
@@ -130,6 +184,7 @@ export type ApiShot = {
   active_audio_id: string | null
   active_image_variant?: ApiShotImageVariant | null
   active_video_variant?: ApiShotVideoVariant | null
+  video_variants?: ApiShotVideoVariant[]
   active_audio?: ApiShotAudio | null
   scene?: ApiShotScene
   assets?: ApiShotAsset[]
@@ -316,6 +371,8 @@ export function mapApiStoryboardToFrontend(
         ? {
             clip: {
               id: apiShot.active_video_variant.id,
+              aiModelId: apiShot.active_video_variant.ai_model_id ?? null,
+              modelDisplayName: apiShot.active_video_variant.model?.display_name ?? null,
               videoUrl: apiShot.active_video_variant.video_url,
               sourceImageVariantId: apiShot.active_video_variant.source_image_variant_id,
               motionPromptUsed: apiShot.active_video_variant.motion_prompt_used,
@@ -328,13 +385,36 @@ export function mapApiStoryboardToFrontend(
               seed: 0,
               resolution: '720p',
               key: apiShot.active_video_variant.clip_key ?? apiShot.active_video_variant.id,
-              model: 'heygen-v2',
-              length: Math.max(5, Math.round(apiShot.active_video_variant.duration_seconds)),
+              model: apiShot.active_video_variant.model?.model_code ?? 'json2video-motion',
+              length: Math.max(2, Math.round(apiShot.active_video_variant.duration_seconds)),
             },
           }
         : prev?.clip
           ? { clip: prev.clip }
           : {}),
+      ...(apiShot.video_variants && apiShot.video_variants.length > 0
+        ? {
+            videoVariants: apiShot.video_variants.map((variant) => ({
+              id: variant.id,
+              aiModelId: variant.ai_model_id ?? null,
+              modelDisplayName: variant.model?.display_name ?? null,
+              videoUrl: variant.video_url,
+              sourceImageVariantId: variant.source_image_variant_id,
+              motionPromptUsed: variant.motion_prompt_used,
+              durationSeconds: variant.duration_seconds,
+              creditsConsumed: variant.credits_consumed,
+              clipKey: variant.clip_key,
+              aiJobId: variant.ai_job_id,
+              startedAt: 0,
+              durationMs: 0,
+              seed: 0,
+              resolution: '720p',
+              key: variant.clip_key ?? variant.id,
+              model: variant.model?.model_code ?? 'json2video-motion',
+              length: Math.max(2, Math.round(variant.duration_seconds)),
+            })),
+          }
+        : {}),
       ...(prev?.transition ? { transition: prev.transition } : {}),
     }
 
@@ -497,18 +577,80 @@ export const storyboardService = {
     return data.data
   },
 
+  async getVideoModels(): Promise<ApiVideoModel[]> {
+    const { data } = await api.get<{ data: ApiVideoModel[] }>('/video-models')
+    return data.data
+  },
+
   async generateVideos(
     projectId: string | number,
     episodeId: string | number,
     shotNumbers: number[] = [],
+    modelCode?: string,
+    shotModels?: Record<number, string>,
   ): Promise<{ message: string; data: ApiVideoDispatchResponse }> {
+    const payload: Record<string, unknown> = { shot_numbers: shotNumbers }
+    if (modelCode) payload.model_code = modelCode
+    if (shotModels && Object.keys(shotModels).length > 0) payload.shot_models = shotModels
+
     const { data } = await api.post<{
       message: string
       data: ApiVideoDispatchResponse
     }>(
       `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/video/generate`,
-      { shot_numbers: shotNumbers },
+      payload,
     )
     return data
+  },
+
+  async selectVideoVariant(
+    projectId: string | number,
+    episodeId: string | number,
+    shotNumber: number,
+    variantId: string | number,
+  ): Promise<ApiStoryboard> {
+    const { data } = await api.post<{ message: string; data: ApiStoryboard }>(
+      `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/shots/${shotNumber}/video/select`,
+      { variant_id: Number(variantId) },
+    )
+    return data.data
+  },
+
+  async getFinalVideoExports(
+    projectId: string | number,
+    episodeId: string | number,
+  ): Promise<ApiFinalVideoRender[]> {
+    const { data } = await api.get<{ data: ApiFinalVideoRender[] }>(
+      `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/video/exports`,
+    )
+    return data.data
+  },
+
+  async startFinalVideoExport(
+    projectId: string | number,
+    episodeId: string | number,
+    payload: {
+      aspect?: string
+      resolution?: string
+      quality?: 'draft' | 'standard' | 'high'
+      burn_subtitles?: boolean
+    },
+  ): Promise<{ message: string; data: ApiFinalVideoRender }> {
+    const { data } = await api.post<{ message: string; data: ApiFinalVideoRender }>(
+      `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/video/export`,
+      payload,
+    )
+    return data
+  },
+
+  async getFinalVideoExportStatus(
+    projectId: string | number,
+    episodeId: string | number,
+    renderId: string | number,
+  ): Promise<ApiFinalVideoRender> {
+    const { data } = await api.get<{ data: ApiFinalVideoRender }>(
+      `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/video/exports/${encodeURIComponent(String(renderId))}`,
+    )
+    return data.data
   },
 }
