@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\UserSubscription;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Project\ProjectService;
 use Illuminate\Http\Request;
@@ -16,6 +17,19 @@ class UserResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        // Tính toán & đồng bộ hạn mức/hết hạn gói trước khi đọc số dư ví để trả về nhất quán
+        $aiQuota = app(AiQuotaService::class)->formatQuotaSummary($this->resource);
+        $projectQuota = app(ProjectService::class)->getProjectQuota($this->resource);
+
+        $activeSubscription = UserSubscription::query()
+            ->with('plan')
+            ->where('user_id', $this->id)
+            ->where('payment_status', UserSubscription::STATUS_PAID)
+            ->whereNotNull('end_date')
+            ->where('end_date', '>', now())
+            ->orderByDesc('end_date')
+            ->first();
+
         return [
             'id' => $this->id,
             'name' => $this->full_name,
@@ -30,8 +44,15 @@ class UserResource extends JsonResource
                     ? null
                     : new CreditWalletResource($this->creditWallet),
             ),
-            'ai_quota' => app(AiQuotaService::class)->formatQuotaSummary($this->resource),
-            'project_quota' => app(ProjectService::class)->getProjectQuota($this->resource),
+            'active_subscription' => $activeSubscription === null ? null : [
+                'plan_code' => $activeSubscription->plan?->code ?? $aiQuota['plan_code'],
+                'plan_name' => $activeSubscription->plan?->name ?? $aiQuota['plan_name'],
+                'price_vnd' => (float) ($activeSubscription->plan?->price_vnd ?? 0),
+                'start_date' => $activeSubscription->start_date?->toIso8601String(),
+                'end_date' => $activeSubscription->end_date?->toIso8601String(),
+            ],
+            'ai_quota' => $aiQuota,
+            'project_quota' => $projectQuota,
             'last_login_at' => $this->last_login_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];

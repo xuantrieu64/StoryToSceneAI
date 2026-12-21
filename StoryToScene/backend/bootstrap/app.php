@@ -23,7 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->trustProxies(at: '*');
+        // Proxy tin cậy được cấu hình qua config/trustedproxy.php (TRUSTED_PROXIES) để tránh giả mạo X-Forwarded-For.
         // Ngôn ngữ thông báo API theo Accept-Language (vi | en) – đặt trước mọi middleware khác của nhóm api.
         $middleware->api(prepend: [SetLocaleFromRequest::class], append: [TrackUserPresence::class]);
         $middleware->alias([

@@ -1,12 +1,10 @@
 import { useState } from 'react'
-import { Clock, RefreshCw, Smartphone } from 'lucide-react'
-import logo from '@/assets/brand/storytoscene-logo.webp'
+import { Clock, ImageOff, RefreshCw, Smartphone } from 'lucide-react'
 import { useT } from '@/i18n'
 import { formatNumberVN } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { SubscriptionPaymentStatus, SubscriptionQrInfo } from '@/types/subscription'
 import { InfoList, InfoRow } from '../InfoRow'
-import { MockQrCode } from '../MockQrCode'
 
 type QrPanelProps = {
   qr: SubscriptionQrInfo
@@ -27,21 +25,47 @@ function formatAccountNumber(value: string) {
 function QrImageFrame({ qr, blurred }: { qr: SubscriptionQrInfo; blurred: boolean }) {
   const t = useT().checkout.qr
   const [failed, setFailed] = useState(false)
+  const [retryCount, setRetryCount] = useState(0)
+
+  const handleRetryImage = () => {
+    setFailed(false)
+    setRetryCount((prev) => prev + 1)
+  }
 
   if (failed || !qr.image_url) {
     return (
-      <MockQrCode
-        seed={`${qr.account_no}-${qr.transfer_content}-${qr.amount}`}
-        label={t.alt}
-        logo={<img src={logo} alt="" className="size-full object-contain" />}
-        className={blurred ? 'opacity-20 blur-[2px] transition' : 'transition'}
-      />
+      <div
+        role="alert"
+        className={cn(
+          'flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-center',
+          blurred && 'opacity-20 blur-[2px]',
+        )}
+      >
+        <ImageOff aria-hidden="true" className="size-7 text-amber-600" strokeWidth={1.8} />
+        <p className="m-0 text-xs font-semibold text-slate-800">{t.loadFailed}</p>
+        <p className="m-0 text-[11px] leading-4 text-slate-600">{t.loadFailedHint}</p>
+        {qr.image_url && !blurred && (
+          <button
+            type="button"
+            onClick={handleRetryImage}
+            className="mt-0.5 inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-jade-700 shadow-2xs ring-1 ring-jade-200 transition-colors hover:bg-jade-50 focus-visible:ring-3 focus-visible:ring-jade-500/40 focus-visible:outline-none"
+          >
+            <RefreshCw aria-hidden="true" className="size-3.5" />
+            {t.retryLoad}
+          </button>
+        )}
+      </div>
     )
   }
 
+  const imageSrc = retryCount > 0
+    ? `${qr.image_url}${qr.image_url.includes('?') ? '&' : '?'}_retry=${retryCount}`
+    : qr.image_url
+
   return (
     <img
-      src={qr.image_url}
+      key={imageSrc}
+      src={imageSrc}
       alt={t.alt}
       onError={() => setFailed(true)}
       className={cn(

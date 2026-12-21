@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class UserSubscription extends Model
 {
@@ -21,6 +22,19 @@ class UserSubscription extends Model
     public const STATUS_CANCELLED = 'cancelled';
 
     public const STATUS_MANUAL_REVIEW = 'manual_review';
+
+    public const STATUS_REFUNDED = 'refunded';
+
+    /** @var list<string> */
+    public const STATUSES = [
+        self::STATUS_PENDING,
+        self::STATUS_PAID,
+        self::STATUS_EXPIRED,
+        self::STATUS_UNDERPAID,
+        self::STATUS_CANCELLED,
+        self::STATUS_MANUAL_REVIEW,
+        self::STATUS_REFUNDED,
+    ];
 
     protected $table = 'user_subscriptions';
 
@@ -68,5 +82,15 @@ class UserSubscription extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class, 'plan_id');
+    }
+
+    public function transactions(): HasMany
+    {
+        return $this->hasMany(SubscriptionTransaction::class, 'user_subscription_id');
+    }
+
+    public function webhookLogs(): HasMany
+    {
+        return $this->hasMany(PaymentWebhookLog::class, 'user_subscription_id');
     }
 }

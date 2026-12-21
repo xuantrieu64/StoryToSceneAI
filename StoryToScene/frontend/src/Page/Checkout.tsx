@@ -122,12 +122,17 @@ function CheckoutContent({ plan }: { plan: Plan }) {
     return order.payment_status
   }, [order, expired])
 
-  // Polling trạng thái đơn hàng mỗi 3 giây khi đang chờ thanh toán
+  // Polling trạng thái đơn hàng mỗi 3 giây khi đang chờ thanh toán; tạm dừng khi tab ẩn và poll ngay khi quay lại tab
   useEffect(() => {
     if (!order?.id || effectiveStatus !== 'pending') return
 
     let active = true
+    let inFlight = false
+    let intervalId: number | null = null
+
     const poll = async () => {
+      if (inFlight || document.visibilityState === 'hidden') return
+      inFlight = true
       try {
         const res = await getSubscriptionOrder(order.id)
         if (!active) return
@@ -140,16 +145,42 @@ function CheckoutContent({ plan }: { plan: Plan }) {
         }
       } catch {
         // Bỏ qua lỗi mạng thoáng qua để tiếp tục poll ở chu kỳ tiếp theo
+      } finally {
+        inFlight = false
       }
     }
 
-    const intervalId = window.setInterval(() => {
-      void poll()
-    }, POLL_INTERVAL_MS)
+    const startInterval = () => {
+      if (intervalId !== null) return
+      intervalId = window.setInterval(() => {
+        void poll()
+      }, POLL_INTERVAL_MS)
+    }
+
+    const stopInterval = () => {
+      if (intervalId === null) return
+      window.clearInterval(intervalId)
+      intervalId = null
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        stopInterval()
+      } else {
+        void poll()
+        startInterval()
+      }
+    }
+
+    if (document.visibilityState !== 'hidden') {
+      startInterval()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
 
     return () => {
       active = false
-      window.clearInterval(intervalId)
+      stopInterval()
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [order?.id, effectiveStatus, plan.name, refreshCurrentUser])
 
@@ -210,7 +241,7 @@ function CheckoutContent({ plan }: { plan: Plan }) {
     )
   }
 
-  if (!order || !order.qr) {
+  if (!order) {
     return null
   }
 
@@ -232,14 +263,16 @@ function CheckoutContent({ plan }: { plan: Plan }) {
           </span>
         </div>
 
-        <QrPanel
-          qr={order.qr}
-          left={left}
-          expired={expired}
-          status={effectiveStatus}
-          refreshing={creating}
-          onRefresh={() => void handleRefreshOrder()}
-        />
+        {order.qr && (
+          <QrPanel
+            qr={order.qr}
+            left={left}
+            expired={expired}
+            status={effectiveStatus}
+            refreshing={creating}
+            onRefresh={() => void handleRefreshOrder()}
+          />
+        )}
 
         {/* Khối trạng thái & bảo mật ở đáy card */}
         <div className="mt-auto flex flex-col gap-5">

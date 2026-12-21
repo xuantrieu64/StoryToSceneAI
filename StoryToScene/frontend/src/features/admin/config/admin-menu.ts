@@ -11,6 +11,7 @@ import {
   ListChecks,
   MessageSquare,
   Mic,
+  Palette,
   Plug,
   Receipt,
   RefreshCcw,
@@ -99,16 +100,17 @@ export const adminMenu: readonly AdminMenuGroup[] = [
   {
     id: 'business',
     items: [
-      { id: 'plans', path: '/admin/plans', icon: CreditCard, status: 'preview' },
+      { id: 'plans', path: '/admin/plans', icon: CreditCard, status: 'live' },
       { id: 'credits', path: '/admin/credits', icon: Coins, status: 'planned' },
       { id: 'transactions', path: '/admin/transactions', icon: Receipt, status: 'planned' },
-      { id: 'subscriptions', path: '/admin/subscriptions', icon: RefreshCcw, status: 'planned' },
+      { id: 'subscriptions', path: '/admin/subscriptions', icon: RefreshCcw, status: 'live' },
     ],
   },
   {
     id: 'ai',
     items: [
       { id: 'voices', path: '/admin/voices', icon: Mic, status: 'live' },
+      { id: 'styles', path: '/admin/styles', icon: Palette, status: 'live' },
       { id: 'aiProviders', path: '/admin/ai/providers', icon: Plug, status: 'planned' },
       { id: 'aiModels', path: '/admin/ai/models', icon: Cpu, status: 'planned' },
       { id: 'aiJobs', path: '/admin/ai/jobs', icon: Bot, status: 'planned' },

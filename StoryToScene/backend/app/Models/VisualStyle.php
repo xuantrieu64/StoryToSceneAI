@@ -12,8 +12,6 @@ class VisualStyle extends Model
 
     protected $table = 'visual_styles';
 
-    public $timestamps = false;
-
     protected $fillable = [
         'name',
         'image_url',
@@ -26,7 +24,12 @@ class VisualStyle extends Model
 
     protected function casts(): array
     {
-        return ['sort_order' => 'integer', 'is_active' => 'boolean'];
+        return [
+            'sort_order' => 'integer',
+            'is_active' => 'boolean',
+            'created_at' => 'datetime',
+            'updated_at' => 'datetime',
+        ];
     }
 
     public function projects(): HasMany

@@ -2,25 +2,33 @@ import type { ReactNode } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { X } from 'lucide-react'
 import { useT } from '@/i18n'
+import { cn } from '@/lib/utils'
+
+const dialogWidths = {
+  md: 'w-[min(calc(100vw-24px),720px)]',
+  lg: 'w-[min(calc(100vw-24px),840px)]',
+  xl: 'w-[min(calc(100vw-24px),960px)]',
+} as const
 
 type AdminDialogProps = {
   open: boolean
   title: string
   description?: string
   icon?: ReactNode
+  size?: keyof typeof dialogWidths
   onClose: () => void
   /** Thân hộp thoại – có thể là một <form> bọc cả phần footer. */
   children: ReactNode
 }
 
 /** Khung hộp thoại cho trang Quản trị (tông jade, toàn màn hình trên điện thoại). */
-export function AdminDialog({ open, title, description, icon, onClose, children }: AdminDialogProps) {
+export function AdminDialog({ open, title, description, icon, size = 'md', onClose, children }: AdminDialogProps) {
   const t = useT()
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-slate-900/30 backdrop-blur-[1px]" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[min(calc(100vw-24px),720px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl bg-admin-card font-sans shadow-2xl outline-none max-[560px]:h-dvh max-[560px]:max-h-dvh max-[560px]:w-full max-[560px]:rounded-none">
+        <Dialog.Popup className={cn('fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl bg-admin-card font-sans shadow-2xl outline-none max-[560px]:h-dvh max-[560px]:max-h-dvh max-[560px]:w-full max-[560px]:rounded-none', dialogWidths[size])}>
           <header className="flex shrink-0 items-start gap-3 border-b border-slate-100 px-6 py-4 max-[560px]:px-4">
             {icon && <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-admin-primary-light text-admin-primary-strong">{icon}</span>}
             <div className="min-w-0 flex-1">

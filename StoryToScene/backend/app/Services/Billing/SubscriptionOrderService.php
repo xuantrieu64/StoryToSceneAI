@@ -5,7 +5,9 @@ namespace App\Services\Billing;
 use App\Mail\SubscriptionActivatedMail;
 use App\Mail\SubscriptionUnderpaidMail;
 use App\Models\ActivityLog;
+use App\Models\PaymentWebhookLog;
 use App\Models\Plan;
+use App\Models\SubscriptionTransaction;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Models\UserSubscription;
@@ -35,6 +37,22 @@ class SubscriptionOrderService
      */
     public function createOrReuseOrder(User $user, string $planCode, ?string $ipAddress = null): array
     {
+        if ($user->trashed() || ! $user->isActive()) {
+            throw new SubscriptionOrderException(
+                'account_inactive',
+                __('Tài khoản của bạn hiện không ở trạng thái hoạt động nên không thể tạo đơn thanh toán.'),
+                403
+            );
+        }
+
+        if ($user->email_verified_at === null) {
+            throw new SubscriptionOrderException(
+                'email_unverified',
+                __('Vui lòng xác minh email trước khi thực hiện thanh toán gói dịch vụ.'),
+                403
+            );
+        }
+
         $normalizedCode = strtolower(trim($planCode));
 
         /** @var Plan|null $plan */
@@ -65,6 +83,8 @@ class SubscriptionOrderService
 
         return Cache::lock("subscription_order:user:{$user->id}", 10)->block(5, function () use ($user, $plan, $ttlMinutes, $prefix, $ipAddress): array {
             return DB::transaction(function () use ($user, $plan, $ttlMinutes, $prefix, $ipAddress): array {
+                $this->ensureNoActiveHigherTierPlan($user, $plan);
+
                 $reuseThreshold = now()->addMinutes(self::REUSE_MIN_TTL_MINUTES);
 
                 // Tình huống 7: Tái sử dụng đơn pending cùng gói, cùng đơn giá, còn hạn > 5 phút
@@ -313,36 +333,54 @@ class SubscriptionOrderService
      */
     private function processSingleTransaction(array $tx, ?string $ipAddress): array
     {
+        $sanitizedPayload = $this->sanitizeWebhookPayload($tx);
+        $transferAmount = $this->extractTransferAmount($tx);
+        $orderCode = $this->extractOrderCode($tx);
+        $transactionCode = $this->buildGatewayTransactionCode($tx);
+
         // 1. Chỉ xử lý giao dịch tiền VÀO ('in')
         if (! $this->isIncomingTransaction($tx)) {
-            return ['status' => 'ignored_outgoing'];
+            $result = ['status' => 'ignored_outgoing'];
+            $this->recordWebhookLog($tx, $sanitizedPayload, $ipAddress, $transactionCode, $orderCode, null, $transferAmount, $result['status']);
+
+            return $result;
         }
 
-        $transferAmount = $this->extractTransferAmount($tx);
         if ($transferAmount <= 0) {
-            return ['status' => 'ignored_invalid_amount'];
+            $result = ['status' => 'ignored_invalid_amount'];
+            $this->recordWebhookLog($tx, $sanitizedPayload, $ipAddress, $transactionCode, $orderCode, null, $transferAmount, $result['status']);
+
+            return $result;
         }
 
-        // 2. Xác minh số tài khoản nhận (nếu payload có gửi kèm) khớp cấu hình hệ thống
-        if (! $this->matchesConfiguredReceivingAccount($tx)) {
-            Log::warning('VietQR webhook ignored: receiving account mismatch.', [
+        // 2. Xác minh số tài khoản nhận khớp cấu hình hệ thống (nếu đã cấu hình VIETQR_ACCOUNT_NO thì bắt buộc payload phải có STK khớp)
+        $accountError = $this->validateReceivingAccount($tx);
+        if ($accountError !== null) {
+            Log::warning('VietQR webhook ignored: receiving account check failed.', [
+                'status' => $accountError,
                 'ip' => $ipAddress,
             ]);
 
-            return ['status' => 'ignored_account_mismatch'];
+            $result = ['status' => $accountError];
+            $this->recordWebhookLog($tx, $sanitizedPayload, $ipAddress, $transactionCode, $orderCode, null, $transferAmount, $result['status']);
+
+            return $result;
         }
 
         // 3. Trích xuất order_code chuẩn (chỉ chữ hoa + số, vd. STS1042)
-        $orderCode = $this->extractOrderCode($tx);
         if ($orderCode === null) {
-            return ['status' => 'ignored_no_order_code'];
+            $result = ['status' => 'ignored_no_order_code'];
+            $this->recordWebhookLog($tx, $sanitizedPayload, $ipAddress, $transactionCode, null, null, $transferAmount, $result['status']);
+
+            return $result;
         }
 
-        $transactionCode = $this->buildGatewayTransactionCode($tx);
-
         // 4. Fast-path chống trùng theo transaction_code (Tình huống 1)
-        if (UserSubscription::where('transaction_code', $transactionCode)->exists()) {
-            return ['status' => 'duplicate_ignored', 'order_code' => $orderCode];
+        if ($this->isDuplicateTransactionCode($transactionCode)) {
+            $result = ['status' => 'duplicate_ignored', 'order_code' => $orderCode];
+            $this->recordWebhookLog($tx, $sanitizedPayload, $ipAddress, $transactionCode, $orderCode, null, $transferAmount, $result['status']);
+
+            return $result;
         }
 
         /** @var UserSubscription|null $orderPreview */
@@ -352,15 +390,16 @@ class SubscriptionOrderService
             ->first();
 
         if ($orderPreview === null) {
-            return ['status' => 'ignored_order_not_found', 'order_code' => $orderCode];
+            $result = ['status' => 'ignored_order_not_found', 'order_code' => $orderCode];
+            $this->recordWebhookLog($tx, $sanitizedPayload, $ipAddress, $transactionCode, $orderCode, null, $transferAmount, $result['status']);
+
+            return $result;
         }
 
-        $sanitizedPayload = $this->sanitizeWebhookPayload($tx);
-
-        return Cache::lock("vietqr_tx:{$transactionCode}", 10)->block(5, function () use ($orderPreview, $transactionCode, $transferAmount, $sanitizedPayload, $ipAddress): array {
+        $result = Cache::lock("vietqr_tx:{$transactionCode}", 10)->block(5, function () use ($orderPreview, $transactionCode, $transferAmount, $sanitizedPayload, $ipAddress): array {
             return $this->creditWalletService->withUserWalletLock($orderPreview->user_id, function () use ($orderPreview, $transactionCode, $transferAmount, $sanitizedPayload, $ipAddress): array {
                 // Re-check chống trùng bên trong khóa
-                if (UserSubscription::where('transaction_code', $transactionCode)->exists()) {
+                if ($this->isDuplicateTransactionCode($transactionCode)) {
                     return ['status' => 'duplicate_ignored', 'order_code' => $orderPreview->order_code];
                 }
 
@@ -375,54 +414,129 @@ class SubscriptionOrderService
                     return ['status' => 'already_paid', 'order_code' => $order->order_code];
                 }
 
+                if ($order->payment_status === UserSubscription::STATUS_MANUAL_REVIEW) {
+                    return ['status' => 'already_manual_review', 'order_code' => $order->order_code];
+                }
+
                 /** @var User $user */
                 $user = User::query()->lockForUpdate()->findOrFail($order->user_id);
                 /** @var Plan|null $plan */
                 $plan = Plan::query()->find($order->plan_id);
 
                 $expectedAmount = round((float) $order->amount_paid, 2);
-                $receivedAmount = round($transferAmount, 2);
+                $incomingAmount = round($transferAmount, 2);
 
-                // Tình huống 4: Khách chuyển khoản THIẾU tiền -> KHÔNG kích hoạt gói
-                if ($receivedAmount < $expectedAmount) {
-                    return $this->markUnderpaid(
+                // Đơn đã bị hủy trước khi tiền về -> chuyển đối soát thủ công, không tự kích hoạt đè
+                if ($order->payment_status === UserSubscription::STATUS_CANCELLED) {
+                    return $this->markManualReview(
                         $order,
                         $user,
                         $plan,
                         $transactionCode,
-                        $expectedAmount,
-                        $receivedAmount,
+                        $incomingAmount,
                         $sanitizedPayload,
-                        $ipAddress
+                        $ipAddress,
+                        reason: 'order_cancelled_before_payment',
+                        notificationMessage: sprintf(
+                            'Hệ thống đã nhận %s đ cho đơn %s nhưng đơn này đã bị hủy trước đó. Vui lòng liên hệ hỗ trợ để được kích hoạt hoặc hoàn tiền.',
+                            number_format((int) round($incomingAmount), 0, ',', '.'),
+                            $order->order_code
+                        )
                     );
                 }
 
-                // Tình huống 6: Đơn hết hạn nhưng tiền vào thật -> vẫn kích hoạt, TRỪ KHI gói đã ngừng kinh doanh
+                // Tình huống 6: Đơn hết hạn nhưng gói đã ngừng kinh doanh -> đưa đối soát thủ công
                 if ($plan === null || ! $plan->is_active) {
                     return $this->markManualReview(
                         $order,
                         $user,
                         $plan,
                         $transactionCode,
-                        $receivedAmount,
+                        $incomingAmount,
                         $sanitizedPayload,
                         $ipAddress
                     );
                 }
 
-                // Tình huống 2, 3, 5, 6: Đủ hoặc thừa tiền -> kích hoạt / gia hạn gói
+                // Nếu trong lúc chờ thanh toán user đã kịp kích hoạt gói cao hơn còn hạn -> đưa đơn thấp hơn vào manual_review tránh ghi đè hạ cấp
+                $activeHigherSub = $this->findActiveHigherTierSubscription($user, $plan);
+                if ($activeHigherSub !== null) {
+                    return $this->markManualReview(
+                        $order,
+                        $user,
+                        $plan,
+                        $transactionCode,
+                        $incomingAmount,
+                        $sanitizedPayload,
+                        $ipAddress,
+                        reason: 'downgrade_conflict',
+                        notificationMessage: sprintf(
+                            'Hệ thống đã nhận %s đ cho đơn %s (gói %s), nhưng tài khoản hiện đang có gói %s còn hiệu lực. Vui lòng liên hệ hỗ trợ để đối soát.',
+                            number_format((int) round($incomingAmount), 0, ',', '.'),
+                            $order->order_code,
+                            $plan->name,
+                            $activeHigherSub->plan?->name ?? 'cao hơn'
+                        )
+                    );
+                }
+
+                // Ghi nhận giao dịch con & cộng dồn số tiền nhận được cho cùng đơn hàng (hỗ trợ chuyển bù khi underpaid)
+                $hadPriorChildTransactions = SubscriptionTransaction::where('user_subscription_id', $order->id)->exists();
+
+                SubscriptionTransaction::create([
+                    'user_subscription_id' => $order->id,
+                    'transaction_code' => $transactionCode,
+                    'amount' => $incomingAmount,
+                    'gateway_payload_json' => $sanitizedPayload,
+                    'ip_address' => $ipAddress,
+                    'received_at' => now(),
+                ]);
+
+                $totalReceived = $hadPriorChildTransactions
+                    ? round((float) SubscriptionTransaction::where('user_subscription_id', $order->id)->sum('amount'), 2)
+                    : round((float) $order->received_amount + $incomingAmount, 2);
+
+                // Tình huống 4: Tổng tiền nhận vẫn THIẾU -> giữ/cập nhật underpaid, KHÔNG kích hoạt gói
+                if ($totalReceived < $expectedAmount) {
+                    return $this->markUnderpaid(
+                        $order,
+                        $user,
+                        $plan,
+                        $transactionCode,
+                        $expectedAmount,
+                        $totalReceived,
+                        $sanitizedPayload,
+                        $ipAddress,
+                        $incomingAmount
+                    );
+                }
+
+                // Tình huống 2, 3, 5, 6 (hoặc vừa chuyển bù đủ tiền): Tổng nhận >= giá đơn -> kích hoạt / gia hạn gói
                 return $this->activatePaidOrder(
                     $order,
                     $user,
                     $plan,
                     $transactionCode,
                     $expectedAmount,
-                    $receivedAmount,
+                    $totalReceived,
                     $sanitizedPayload,
                     $ipAddress
                 );
             });
         });
+
+        $this->recordWebhookLog(
+            $tx,
+            $sanitizedPayload,
+            $ipAddress,
+            $transactionCode,
+            $orderCode,
+            $orderPreview->id,
+            $transferAmount,
+            $result['status']
+        );
+
+        return $result;
     }
 
     /**
@@ -437,7 +551,8 @@ class SubscriptionOrderService
         float $expectedAmount,
         float $receivedAmount,
         array $sanitizedPayload,
-        ?string $ipAddress
+        ?string $ipAddress,
+        ?float $lastTransferAmount = null
     ): array {
         $shortfall = max(0, round($expectedAmount - $receivedAmount, 2));
         $existingHistory = is_array($order->gateway_payload_json) ? $order->gateway_payload_json : [];
@@ -448,6 +563,7 @@ class SubscriptionOrderService
             'transaction_code' => $transactionCode,
             'gateway_payload_json' => array_merge($existingHistory, [
                 'last_transaction' => $sanitizedPayload,
+                'last_transfer_amount' => $lastTransferAmount ?? $receivedAmount,
                 'shortfall_amount' => $shortfall,
                 'reconciled_at' => now()->toIso8601String(),
             ]),
@@ -460,12 +576,13 @@ class SubscriptionOrderService
             'type' => 'subscription_underpaid',
             'title' => "Đơn {$order->order_code} chuyển khoản thiếu tiền",
             'message' => sprintf(
-                'Hệ thống nhận %s đ cho đơn %s (gói %s), còn thiếu %s đ so với %s đ. Vui lòng liên hệ hỗ trợ để được đối soát.',
+                'Hệ thống đã nhận tổng cộng %s đ cho đơn %s (gói %s), còn thiếu %s đ so với %s đ. Bạn có thể chuyển bù đúng phần còn thiếu với nội dung %s hoặc liên hệ hỗ trợ.',
                 number_format((int) round($receivedAmount), 0, ',', '.'),
                 $order->order_code,
                 $planName,
                 number_format((int) round($shortfall), 0, ',', '.'),
-                number_format((int) round($expectedAmount), 0, ',', '.')
+                number_format((int) round($expectedAmount), 0, ',', '.'),
+                $order->order_code
             ),
             'data_json' => [
                 'order_id' => $order->id,
@@ -486,19 +603,29 @@ class SubscriptionOrderService
                 'order_code' => $order->order_code,
                 'expected_amount' => $expectedAmount,
                 'received_amount' => $receivedAmount,
+                'last_transfer_amount' => $lastTransferAmount ?? $receivedAmount,
                 'shortfall_amount' => $shortfall,
                 'transaction_code' => $transactionCode,
             ],
         ]);
 
-        Mail::to($user->email)->queue(new SubscriptionUnderpaidMail(
-            recipientName: $user->full_name ?: $user->email,
-            planName: $planName,
-            orderCode: $order->order_code,
-            expectedAmount: (int) round($expectedAmount),
-            receivedAmount: (int) round($receivedAmount),
-            shortfallAmount: (int) round($shortfall),
-        ));
+        DB::afterCommit(static function () use ($user, $planName, $order, $expectedAmount, $receivedAmount, $shortfall): void {
+            try {
+                Mail::to($user->email)->queue(new SubscriptionUnderpaidMail(
+                    recipientName: $user->full_name ?: $user->email,
+                    planName: $planName,
+                    orderCode: $order->order_code,
+                    expectedAmount: (int) round($expectedAmount),
+                    receivedAmount: (int) round($receivedAmount),
+                    shortfallAmount: (int) round($shortfall),
+                ));
+            } catch (\Throwable $e) {
+                Log::warning('Không gửi được email thông báo chuyển thiếu tiền.', [
+                    'order_code' => $order->order_code,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        });
 
         return ['status' => UserSubscription::STATUS_UNDERPAID, 'order_code' => $order->order_code];
     }
@@ -514,7 +641,9 @@ class SubscriptionOrderService
         string $transactionCode,
         float $receivedAmount,
         array $sanitizedPayload,
-        ?string $ipAddress
+        ?string $ipAddress,
+        string $reason = 'plan_inactive_or_missing',
+        ?string $notificationMessage = null
     ): array {
         $existingHistory = is_array($order->gateway_payload_json) ? $order->gateway_payload_json : [];
 
@@ -524,7 +653,7 @@ class SubscriptionOrderService
             'transaction_code' => $transactionCode,
             'gateway_payload_json' => array_merge($existingHistory, [
                 'last_transaction' => $sanitizedPayload,
-                'reason' => 'plan_inactive_or_missing',
+                'reason' => $reason,
                 'reconciled_at' => now()->toIso8601String(),
             ]),
         ]);
@@ -533,7 +662,7 @@ class SubscriptionOrderService
             'user_id' => $user->id,
             'type' => 'subscription_manual_review',
             'title' => "Đơn {$order->order_code} cần hỗ trợ đối soát",
-            'message' => sprintf(
+            'message' => $notificationMessage ?? sprintf(
                 'Hệ thống đã nhận %s đ cho đơn %s nhưng gói %s hiện không còn mở bán. Vui lòng liên hệ hỗ trợ để được hoàn tiền hoặc chuyển đổi gói.',
                 number_format((int) round($receivedAmount), 0, ',', '.'),
                 $order->order_code,
@@ -543,6 +672,7 @@ class SubscriptionOrderService
                 'order_id' => $order->id,
                 'order_code' => $order->order_code,
                 'received_amount' => $receivedAmount,
+                'reason' => $reason,
             ],
         ]);
 
@@ -556,6 +686,7 @@ class SubscriptionOrderService
                 'order_code' => $order->order_code,
                 'received_amount' => $receivedAmount,
                 'transaction_code' => $transactionCode,
+                'reason' => $reason,
             ],
         ]);
 
@@ -617,6 +748,12 @@ class SubscriptionOrderService
         ]);
 
         $transactionType = $isRenewal ? 'PLAN_RENEWAL' : 'PLAN_UPGRADE';
+
+        // Khi nâng cấp sang gói mới (khác plan_id), đóng hiệu lực các đơn gói cũ còn hạn để tránh cộng dồn sai về sau
+        if (! $isRenewal) {
+            $this->supersedePriorActiveSubscriptions($user->id, $order->id, $plan->id, $now);
+        }
+
         $wallet = $this->creditWalletService->applySubscriptionPlanInTransaction(
             user: $user,
             plan: $plan,
@@ -671,18 +808,27 @@ class SubscriptionOrderService
             ],
         ]);
 
-        Mail::to($user->email)->queue(new SubscriptionActivatedMail(
-            recipientName: $user->full_name ?: $user->email,
-            planName: $plan->name,
-            orderCode: $order->order_code,
-            amountPaid: (int) round($expectedAmount),
-            receivedAmount: (int) round($receivedAmount),
-            creditsAdded: $creditsAdded,
-            totalPlanCredits: (int) $wallet->plan_credits,
-            startDate: $newStartDate->format('d/m/Y'),
-            endDate: $newEndDate->format('d/m/Y'),
-            isRenewal: $isRenewal,
-        ));
+        DB::afterCommit(static function () use ($user, $plan, $order, $expectedAmount, $receivedAmount, $creditsAdded, $wallet, $newStartDate, $newEndDate, $isRenewal): void {
+            try {
+                Mail::to($user->email)->queue(new SubscriptionActivatedMail(
+                    recipientName: $user->full_name ?: $user->email,
+                    planName: $plan->name,
+                    orderCode: $order->order_code,
+                    amountPaid: (int) round($expectedAmount),
+                    receivedAmount: (int) round($receivedAmount),
+                    creditsAdded: $creditsAdded,
+                    totalPlanCredits: (int) $wallet->plan_credits,
+                    startDate: $newStartDate->format('d/m/Y'),
+                    endDate: $newEndDate->format('d/m/Y'),
+                    isRenewal: $isRenewal,
+                ));
+            } catch (\Throwable $e) {
+                Log::warning('Không gửi được email xác nhận kích hoạt gói dịch vụ.', [
+                    'order_code' => $order->order_code,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        });
 
         return ['status' => UserSubscription::STATUS_PAID, 'order_code' => $order->order_code];
     }
@@ -715,6 +861,77 @@ class SubscriptionOrderService
         ];
     }
 
+    private function ensureNoActiveHigherTierPlan(User $user, Plan $targetPlan): void
+    {
+        $activeHigherSub = $this->findActiveHigherTierSubscription($user, $targetPlan);
+        if ($activeHigherSub === null) {
+            return;
+        }
+
+        $currentPlanName = $activeHigherSub->plan?->name ?? 'hiện tại';
+        $endDateText = $activeHigherSub->end_date?->format('d/m/Y') ?? '';
+
+        throw new SubscriptionOrderException(
+            'plan_downgrade_blocked',
+            __(
+                'Tài khoản đang sử dụng gói :current (hạn đến :date). Không thể chuyển xuống gói thấp hơn khi gói hiện tại còn hiệu lực.',
+                ['current' => $currentPlanName, 'date' => $endDateText]
+            ),
+            422
+        );
+    }
+
+    private function findActiveHigherTierSubscription(User $user, Plan $targetPlan): ?UserSubscription
+    {
+        $activeSubs = UserSubscription::query()
+            ->with('plan')
+            ->where('user_id', $user->id)
+            ->where('payment_status', UserSubscription::STATUS_PAID)
+            ->whereNotNull('end_date')
+            ->where('end_date', '>', now())
+            ->orderByDesc('end_date')
+            ->lockForUpdate()
+            ->get();
+
+        $targetPrice = (float) $targetPlan->price_vnd;
+
+        foreach ($activeSubs as $sub) {
+            if ($sub->plan !== null && (float) $sub->plan->price_vnd > $targetPrice) {
+                return $sub;
+            }
+        }
+
+        return null;
+    }
+
+    private function supersedePriorActiveSubscriptions(
+        int $userId,
+        int $newOrderId,
+        int $newPlanId,
+        CarbonImmutable $now
+    ): void {
+        $oldActiveSubs = UserSubscription::query()
+            ->where('user_id', $userId)
+            ->where('id', '!=', $newOrderId)
+            ->where('plan_id', '!=', $newPlanId)
+            ->where('payment_status', UserSubscription::STATUS_PAID)
+            ->whereNotNull('end_date')
+            ->where('end_date', '>', $now)
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($oldActiveSubs as $oldSub) {
+            $history = is_array($oldSub->gateway_payload_json) ? $oldSub->gateway_payload_json : [];
+            $oldSub->update([
+                'end_date' => $now,
+                'gateway_payload_json' => array_merge($history, [
+                    'superseded_by_order_id' => $newOrderId,
+                    'superseded_at' => $now->toIso8601String(),
+                ]),
+            ]);
+        }
+    }
+
     private function normalizedOrderPrefix(): string
     {
         $raw = strtoupper(trim((string) config('services.vietqr.order_prefix', 'STS')));
@@ -742,6 +959,14 @@ class SubscriptionOrderService
             Log::error('VietQR webhook rejected: neither webhook_api_key nor webhook_hmac_secret is configured.');
 
             throw new SubscriptionOrderException('webhook_not_configured', __('Webhook chưa được cấu hình bảo mật.'), 503);
+        }
+
+        if (app()->isProduction() && $configuredHmacSecret === '') {
+            Log::warning('VietQR webhook security warning: running in production without webhook_hmac_secret.');
+        }
+
+        if ($allowedIpsRaw !== '' && config('trustedproxy.proxies') === '*') {
+            Log::warning('VietQR webhook security warning: IP allowlist is active while TRUSTED_PROXIES is wildcard (*).');
         }
 
         if ($configuredApiKey !== '') {
@@ -846,11 +1071,11 @@ class SubscriptionOrderService
     /**
      * @param  array<string, mixed>  $tx
      */
-    private function matchesConfiguredReceivingAccount(array $tx): bool
+    private function validateReceivingAccount(array $tx): ?string
     {
         $configured = preg_replace('/[^A-Za-z0-9]/', '', (string) config('services.vietqr.account_no', '')) ?? '';
         if ($configured === '') {
-            return true;
+            return null;
         }
 
         $candidates = [];
@@ -864,10 +1089,61 @@ class SubscriptionOrderService
         }
 
         if ($candidates === []) {
-            return true;
+            return 'ignored_missing_account';
         }
 
-        return in_array($configured, $candidates, true);
+        return in_array($configured, $candidates, true) ? null : 'ignored_account_mismatch';
+    }
+
+    private function isDuplicateTransactionCode(string $transactionCode): bool
+    {
+        return SubscriptionTransaction::where('transaction_code', $transactionCode)->exists()
+            || UserSubscription::where('transaction_code', $transactionCode)->exists();
+    }
+
+    /**
+     * @param  array<string, mixed>  $tx
+     * @param  array<string, mixed>  $sanitizedPayload
+     */
+    private function recordWebhookLog(
+        array $tx,
+        array $sanitizedPayload,
+        ?string $ipAddress,
+        ?string $transactionCode,
+        ?string $orderCode,
+        ?int $userSubscriptionId,
+        float $amount,
+        string $status
+    ): void {
+        try {
+            $receivingAccount = null;
+            foreach (['accountNumber', 'subAccount', 'bankAccount'] as $field) {
+                if (! empty($tx[$field])) {
+                    $receivingAccount = substr(trim((string) $tx[$field]), 0, 64);
+                    break;
+                }
+            }
+
+            PaymentWebhookLog::create([
+                'provider' => self::PAYMENT_METHOD_VIETQR,
+                'transaction_code' => $transactionCode,
+                'order_code' => $orderCode,
+                'user_subscription_id' => $userSubscriptionId,
+                'transfer_type' => isset($tx['transferType']) ? substr(strtolower(trim((string) $tx['transferType'])), 0, 16) : null,
+                'receiving_account' => $receivingAccount,
+                'amount' => max(0, round($amount, 2)),
+                'status' => $status,
+                'ip_address' => $ipAddress,
+                'payload_json' => $sanitizedPayload,
+                'processed_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('Không thể ghi bản ghi payment_webhook_logs.', [
+                'status' => $status,
+                'order_code' => $orderCode,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

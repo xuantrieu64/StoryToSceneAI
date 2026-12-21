@@ -1,5 +1,14 @@
 import { api } from '@/lib/api'
-import type { CreateSubscriptionOrderResponse, SubscriptionOrderResponse } from '@/types/subscription'
+import type {
+  CreateSubscriptionOrderResponse,
+  SubscriptionOrderListResponse,
+  SubscriptionOrderResponse,
+} from '@/types/subscription'
+
+export async function getSubscriptionOrders(): Promise<SubscriptionOrderListResponse> {
+  const response = await api.get<SubscriptionOrderListResponse>('/subscriptions/orders')
+  return response.data
+}
 
 export async function createSubscriptionOrder(planCode: string): Promise<CreateSubscriptionOrderResponse> {
   const response = await api.post<CreateSubscriptionOrderResponse>('/subscriptions/orders', {

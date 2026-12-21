@@ -2,13 +2,17 @@
 
 namespace App\Models;
 
+use App\Services\Plan\PlanService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
 
 class Plan extends Model
 {
     use HasFactory;
+
+    public const CODE_FREE = 'free';
 
     protected $table = 'plans';
 
@@ -45,6 +49,17 @@ class Plan extends Model
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::saved(fn () => Cache::forget(PlanService::ACTIVE_PLANS_CACHE_KEY));
+        static::deleted(fn () => Cache::forget(PlanService::ACTIVE_PLANS_CACHE_KEY));
+    }
+
+    public function isFreeDefault(): bool
+    {
+        return mb_strtolower((string) $this->code) === self::CODE_FREE;
     }
 
     public function userSubscriptions(): HasMany

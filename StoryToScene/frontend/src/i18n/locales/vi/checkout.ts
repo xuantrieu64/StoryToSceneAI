@@ -54,6 +54,9 @@ export const checkout = {
     expiresIn: 'Mã QR hết hạn sau',
     expired: 'Mã QR đã hết hạn',
     refresh: 'Tạo mã mới',
+    loadFailed: 'Không tải được ảnh QR',
+    loadFailedHint: 'Bấm tải lại hoặc chuyển khoản theo 5 thông tin ngân hàng bên cạnh.',
+    retryLoad: 'Tải lại ảnh QR',
   },
   status: {
     pendingTitle: 'Đang chờ thanh toán',

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Ai\AiQuotaService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -164,7 +165,30 @@ class User extends Authenticatable
 
         $plan = $quota?->currentPlan;
 
-        if ($plan) {
+        if ($quota !== null && $plan !== null) {
+            $today = now()->toDateString();
+            $cycleEnd = $quota->cycle_end_date?->toDateString();
+            $isPaidPlan = (float) $plan->price_vnd > 0;
+            $needsExpiryCheck = $cycleEnd === null || $cycleEnd < $today;
+
+            if (! $needsExpiryCheck && $isPaidPlan) {
+                $hasPaidSub = $this->userSubscriptions()
+                    ->where('payment_status', UserSubscription::STATUS_PAID)
+                    ->exists();
+                if ($hasPaidSub) {
+                    $hasActiveSub = $this->userSubscriptions()
+                        ->where('payment_status', UserSubscription::STATUS_PAID)
+                        ->whereNotNull('end_date')
+                        ->where('end_date', '>', now())
+                        ->exists();
+                    $needsExpiryCheck = ! $hasActiveSub;
+                }
+            }
+
+            if ($needsExpiryCheck) {
+                return app(AiQuotaService::class)->resolveQuota($this)['plan'];
+            }
+
             return $plan;
         }
 

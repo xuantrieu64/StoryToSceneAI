@@ -20,6 +20,4 @@ export const paths = {
   projectCharacters: (projectId: string) => `/projects/${projectId}/characters`,
   characterDetail: (projectId: string, characterId: string) =>
     `/projects/${projectId}/characters/${characterId}`,
-  createVisualStyle: '/visual-styles/create',
-  createStorytellingStyle: '/storytelling-styles/create',
 } as const

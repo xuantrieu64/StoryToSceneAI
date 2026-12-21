@@ -9,6 +9,7 @@ use App\Models\CreditWallet;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\UserQuota;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -192,6 +193,12 @@ class CreditWalletService
         }
 
         $addedPlanCredits = max(0, (int) $plan->included_video_credits);
+        $cycleStartImmutable = CarbonImmutable::instance($cycleStart);
+        $cycleEndImmutable = CarbonImmutable::instance($cycleEnd);
+        $maxVoiceCycleEnd = $cycleStartImmutable->addDays(30);
+        $voiceCycleEnd = $cycleEndImmutable->greaterThan($maxVoiceCycleEnd)
+            ? $maxVoiceCycleEnd
+            : $cycleEndImmutable;
 
         $wallet->update([
             'plan_credits' => (int) $wallet->plan_credits + $addedPlanCredits,
@@ -201,8 +208,8 @@ class CreditWalletService
             ['user_id' => $user->id],
             [
                 'current_plan_id' => $plan->id,
-                'cycle_start_date' => $cycleStart->toDateString(),
-                'cycle_end_date' => $cycleEnd->toDateString(),
+                'cycle_start_date' => $cycleStartImmutable->toDateString(),
+                'cycle_end_date' => $voiceCycleEnd->toDateString(),
                 'used_voice_chars' => 0,
                 'last_daily_reset' => now()->toDateString(),
             ]
@@ -211,6 +218,50 @@ class CreditWalletService
         $this->recordTransaction($wallet, [
             'type' => $transactionType,
             'plan_credits_change' => $addedPlanCredits,
+            'held_plan_credits_change' => 0,
+            'usable_credits_change' => 0,
+            'held_credits_change' => 0,
+            'unique_key' => $uniqueKey,
+        ]);
+
+        return $wallet->fresh();
+    }
+
+    /**
+     * Thu hồi toàn bộ `plan_credits` khi gói trả phí hết hạn, giữ nguyên `usable_credits` (điểm nạp lẻ).
+     */
+    public function expirePlanCredits(User $user, ?string $uniqueKey = null): CreditWallet
+    {
+        $resolvedKey = $uniqueKey ?: sprintf('plan_expired_user_%d_%s', $user->id, now()->toDateString());
+
+        return $this->withUserWalletLock($user->id, function () use ($user, $resolvedKey): CreditWallet {
+            return $this->expirePlanCreditsInTransaction($user, $resolvedKey);
+        });
+    }
+
+    /**
+     * Thu hồi `plan_credits` hết hạn bên trong transaction đã khóa ví (`withUserWalletLock`).
+     */
+    public function expirePlanCreditsInTransaction(User $user, string $uniqueKey): CreditWallet
+    {
+        $wallet = $this->lockOrCreateWalletForUser($user->id);
+
+        if (CreditTransaction::where('unique_key', $uniqueKey)->exists()) {
+            return $wallet;
+        }
+
+        $expiredPlanCredits = max(0, (int) $wallet->plan_credits);
+        if ($expiredPlanCredits === 0) {
+            return $wallet;
+        }
+
+        $wallet->update([
+            'plan_credits' => 0,
+        ]);
+
+        $this->recordTransaction($wallet, [
+            'type' => 'PLAN_EXPIRED',
+            'plan_credits_change' => -$expiredPlanCredits,
             'held_plan_credits_change' => 0,
             'usable_credits_change' => 0,
             'held_credits_change' => 0,

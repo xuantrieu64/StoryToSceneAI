@@ -54,6 +54,18 @@ export function PlanDetailDialog({ plan, onClose, onEdit }: PlanDetailDialogProp
                 <dt className="text-xs text-admin-muted">{p.createdAt}</dt>
                 <dd className="font-medium text-slate-800">{formatDateTime(plan.created_at)}</dd>
               </div>
+              {plan.user_quotas_count !== undefined && (
+                <div>
+                  <dt className="text-xs text-admin-muted">{p.activeUsers}</dt>
+                  <dd className="font-medium text-slate-800">{plan.user_quotas_count}</dd>
+                </div>
+              )}
+              {plan.user_subscriptions_count !== undefined && (
+                <div>
+                  <dt className="text-xs text-admin-muted">{p.totalOrders}</dt>
+                  <dd className="font-medium text-slate-800">{plan.user_subscriptions_count}</dd>
+                </div>
+              )}
             </dl>
           </AdminDialogBody>
           <AdminDialogFooter>

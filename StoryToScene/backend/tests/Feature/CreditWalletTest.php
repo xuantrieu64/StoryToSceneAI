@@ -207,4 +207,21 @@ class CreditWalletTest extends TestCase
         $this->assertSame(20, (int) $wallet->usable_credits);
         $this->assertSame(0, (int) $wallet->held_credits);
     }
+
+    public function test_me_endpoint_auto_creates_default_free_plan_when_plans_table_is_empty(): void
+    {
+        $this->assertSame(0, Plan::count());
+
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+
+        $this->getJson('/api/v1/me')
+            ->assertOk()
+            ->assertJsonPath('user.ai_quota.plan_code', 'free')
+            ->assertJsonPath('user.project_quota.plan_code', 'free')
+            ->assertJsonPath('user.project_quota.max_active_projects', 1);
+
+        $this->assertDatabaseHas('plans', ['code' => 'free']);
+        $this->assertDatabaseHas('user_quotas', ['user_id' => $user->id]);
+    }
 }

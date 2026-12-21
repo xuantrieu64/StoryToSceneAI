@@ -3,8 +3,6 @@ import { api } from "@/lib/api";
 import { getToken } from "@/lib/auth-token";
 import type {
     CreateProjectPayload,
-    CreateStorytellingStylePayload,
-    CreateVisualStylePayload,
     DeleteProjectResponse,
     Project,
     ProjectDetailResponse,
@@ -93,30 +91,4 @@ export const projectService = {
         return data;
     },
 
-}
-
-export async function createVisualStyle(
-    payload: CreateVisualStylePayload,
-) {
-    const formData = new FormData()
-
-    formData.append('name', payload.name)
-    formData.append('description', payload.description ?? '')
-    formData.append('image', payload.image)
-
-    const response = await api.post('/visual-styles', formData)
-
-    return response.data
-}
-export async function createStorytellingStyle(payload: CreateStorytellingStylePayload) {
-    const formData = new FormData()
-
-    formData.append('name', payload.name)
-    formData.append('description', payload.description ?? '')
-    formData.append('narration_prompt', payload.narration_prompt)
-    formData.append('image', payload.image)
-
-    const response = await api.post('/storytelling-styles', formData)
-
-    return response.data
 }
