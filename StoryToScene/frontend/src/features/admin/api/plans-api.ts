@@ -1,99 +1,78 @@
-/*
- * Quản trị – Gói cước (bảng `plans` / Model App\Models\Plan).
- *
- * ⚠ Backend CHƯA có API quản trị gói cước → các hàm dưới đây chạy trên MOCK DATA
- * trong bộ nhớ (mất khi tải lại trang), chỉ để demo giao diện.
- *
- * Khi backend có API (gợi ý: /admin/plans, middleware auth:sanctum + admin), chỉ cần
- * thay phần thân các hàm bằng lời gọi `rootApi` (xem admin-api.ts). Chữ ký hàm, kiểu
- * dữ liệu và dạng lỗi (ApiError 422 + fieldErrors) đã khớp kiểu Laravel nên giao diện
- * không phải sửa.
- */
-import { getT } from '@/i18n'
-import type { ApiError } from '@/types/auth'
-import { mockPlans } from '../data/plans.mock'
+import { rootApi as api } from '@/lib/api'
 
 export type AdminPlan = {
   id: number
   code: string
   name: string
-  /** decimal(12,2) – Laravel trả về chuỗi "99000.00"; khi nối API thật nhớ ép về number. */
   price_vnd: number
   duration_days: number
   max_active_projects: number
   max_story_words: number
-  max_ai_chats_per_cycle: number
+  max_script_chars: number
+  daily_ai_chats_limit: number
   daily_std_images_limit: number
   daily_prem_images_limit: number
-  monthly_voice_chars_limit: number
+  voice_chars_per_cycle: number
+  included_video_credits: number
   is_active: boolean
-  created_at: string
+  is_default_free?: boolean
+  user_subscriptions_count?: number
+  user_quotas_count?: number
+  created_at: string | null
+  updated_at?: string | null
 }
 
-export type PlanInput = Omit<AdminPlan, 'id' | 'created_at'>
+export type PlanInput = Omit<
+  AdminPlan,
+  'id' | 'created_at' | 'updated_at' | 'is_default_free' | 'user_subscriptions_count' | 'user_quotas_count'
+>
 
 export const planKeys = {
   all: ['admin', 'plans'] as const,
 }
 
-/* ------------------------------ Mock in-memory ------------------------------ */
-
-let store: AdminPlan[] = mockPlans.map((plan) => ({ ...plan }))
-let nextId = Math.max(0, ...store.map((plan) => plan.id)) + 1
-
-const LATENCY_MS = 450
-const delay = () => new Promise((resolve) => setTimeout(resolve, LATENCY_MS))
-
-function apiError(status: number, message: string, fieldErrors?: Record<string, string[]>): ApiError {
-  return { code: status === 422 ? 'validation_error' : 'not_found', status, message, fieldErrors }
-}
-
-function findOrFail(id: number): AdminPlan {
-  const plan = store.find((item) => item.id === id)
-  if (!plan) throw apiError(404, getT().admin.plans.api.notFound)
-  return plan
-}
-
-function assertUniqueCode(code: string, ignoreId?: number) {
-  if (store.some((plan) => plan.code === code && plan.id !== ignoreId)) {
-    throw apiError(422, getT().admin.plans.api.codeTaken, { code: [getT().admin.plans.api.codeTaken] })
+function normalizeAdminPlan(raw: AdminPlan): AdminPlan {
+  return {
+    ...raw,
+    id: Number(raw.id),
+    price_vnd: Number(raw.price_vnd) || 0,
+    duration_days: Number(raw.duration_days) || 0,
+    max_active_projects: Number(raw.max_active_projects) || 0,
+    max_story_words: Number(raw.max_story_words) || 0,
+    max_script_chars: Number(raw.max_script_chars) || 0,
+    daily_ai_chats_limit: Number(raw.daily_ai_chats_limit) || 0,
+    daily_std_images_limit: Number(raw.daily_std_images_limit) || 0,
+    daily_prem_images_limit: Number(raw.daily_prem_images_limit) || 0,
+    voice_chars_per_cycle: Number(raw.voice_chars_per_cycle) || 0,
+    included_video_credits: Number(raw.included_video_credits) || 0,
+    is_active: Boolean(raw.is_active),
+    is_default_free: Boolean(raw.is_default_free ?? raw.code?.toLowerCase() === 'free'),
+    user_subscriptions_count:
+      raw.user_subscriptions_count !== undefined ? Number(raw.user_subscriptions_count) : undefined,
+    user_quotas_count: raw.user_quotas_count !== undefined ? Number(raw.user_quotas_count) : undefined,
   }
 }
 
-/* --------------------------------- API ---------------------------------- */
-
 export async function fetchAdminPlans(): Promise<AdminPlan[]> {
-  await delay()
-  return store.map((plan) => ({ ...plan }))
+  const { data } = await api.get<{ data: AdminPlan[] }>('/admin/plans')
+  return (data.data ?? []).map(normalizeAdminPlan)
 }
 
 export async function createPlan(input: PlanInput): Promise<AdminPlan> {
-  await delay()
-  assertUniqueCode(input.code)
-  const plan: AdminPlan = { ...input, id: nextId++, created_at: new Date().toISOString() }
-  store = [...store, plan]
-  return { ...plan }
+  const { data } = await api.post<{ data: AdminPlan }>('/admin/plans', input)
+  return normalizeAdminPlan(data.data)
 }
 
 export async function updatePlan(id: number, input: PlanInput): Promise<AdminPlan> {
-  await delay()
-  const current = findOrFail(id)
-  assertUniqueCode(input.code, id)
-  const plan: AdminPlan = { ...current, ...input }
-  store = store.map((item) => (item.id === id ? plan : item))
-  return { ...plan }
+  const { data } = await api.put<{ data: AdminPlan }>(`/admin/plans/${id}`, input)
+  return normalizeAdminPlan(data.data)
 }
 
 export async function setPlanActive(id: number, isActive: boolean): Promise<AdminPlan> {
-  await delay()
-  const plan: AdminPlan = { ...findOrFail(id), is_active: isActive }
-  store = store.map((item) => (item.id === id ? plan : item))
-  return { ...plan }
+  const { data } = await api.patch<{ data: AdminPlan }>(`/admin/plans/${id}/toggle`, { is_active: isActive })
+  return normalizeAdminPlan(data.data)
 }
 
 export async function deletePlan(id: number): Promise<void> {
-  await delay()
-  findOrFail(id)
-  // Thực tế: gói đang có user_subscriptions / user_quotas tham chiếu (FK) sẽ không xóa được → backend nên trả 409/422.
-  store = store.filter((item) => item.id !== id)
+  await api.delete(`/admin/plans/${id}`)
 }

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\Admin\AdminPlanController;
 use App\Http\Controllers\Api\Admin\AdminSubscriptionController;
 use App\Http\Controllers\Api\Admin\AdminUserController;
 use App\Http\Controllers\Api\Admin\AdminVoiceController;
@@ -249,6 +250,20 @@ Route::prefix('admin/voices')
         Route::put('/{voice}', [AdminVoiceController::class, 'update'])->whereNumber('voice')->name('update');
         Route::patch('/{voice}/toggle', [AdminVoiceController::class, 'toggle'])->whereNumber('voice')->name('toggle');
         Route::delete('/{voice}', [AdminVoiceController::class, 'destroy'])->whereNumber('voice')->name('destroy');
+    });
+
+/* ---------------------- Gói cước – quản trị ------------------------------- */
+
+Route::prefix('admin/plans')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.plans.')
+    ->group(function () {
+        Route::get('/', [AdminPlanController::class, 'index'])->name('index');
+        Route::post('/', [AdminPlanController::class, 'store'])->name('store');
+        Route::get('/{plan}', [AdminPlanController::class, 'show'])->whereNumber('plan')->name('show');
+        Route::put('/{plan}', [AdminPlanController::class, 'update'])->whereNumber('plan')->name('update');
+        Route::patch('/{plan}/toggle', [AdminPlanController::class, 'toggle'])->whereNumber('plan')->name('toggle');
+        Route::delete('/{plan}', [AdminPlanController::class, 'destroy'])->whereNumber('plan')->name('destroy');
     });
 
 /* ---------------------- Đơn hàng & Webhook – quản trị --------------------- */

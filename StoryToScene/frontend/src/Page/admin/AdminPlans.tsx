@@ -8,7 +8,6 @@ import {
   CircleCheck,
   CirclePause,
   Eye,
-  FlaskConical,
   Gauge,
   LoaderCircle,
   Package,
@@ -79,6 +78,7 @@ function AdminPlans() {
     mutationFn: (plan: AdminPlan) => setPlanActive(plan.id, !plan.is_active),
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: planKeys.all })
+      queryClient.invalidateQueries({ queryKey: ['plans'] })
       toast.success(saved.is_active ? p.activated(saved.name) : p.deactivated(saved.name))
     },
     onError: (err) => toast.error(apiErrorMessage(err, p.toggleFailed)),
@@ -88,6 +88,7 @@ function AdminPlans() {
     mutationFn: (plan: AdminPlan) => deletePlan(plan.id),
     onSuccess: (_, plan) => {
       queryClient.invalidateQueries({ queryKey: planKeys.all })
+      queryClient.invalidateQueries({ queryKey: ['plans'] })
       toast.success(p.deleted(plan.name))
     },
     onError: (err) => toast.error(apiErrorMessage(err, p.deleteFailed)),
@@ -147,14 +148,6 @@ function AdminPlans() {
       description={p.description}
       actions={addButton}
     >
-      {/* Chưa có API quản trị gói cước → đang chạy dữ liệu mẫu */}
-      <p className="mb-4 flex items-start gap-2 rounded-xl bg-amber-50 px-3.5 py-2.5 text-[13px] leading-5 text-amber-800 ring-1 ring-amber-100">
-        <FlaskConical aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        <span>
-          <strong className="font-semibold">{p.demoLead}</strong> {p.demoBody}
-        </span>
-      </p>
-
       {/* Thẻ thống kê */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatCard icon={Package} label={p.statTotal} value={stats.total} loading={plans.isPending} tone="slate" />
@@ -451,7 +444,8 @@ type RowActionsProps = {
 
 function RowActions({ plan, toggling, className, onView, onEdit, onToggle, onDelete }: RowActionsProps) {
   const p = useT().admin.plans
-  const icon = 'inline-flex size-8 items-center justify-center rounded-lg text-admin-muted transition-colors hover:bg-slate-100 hover:text-admin-fg disabled:opacity-50'
+  const icon = 'inline-flex size-8 items-center justify-center rounded-lg text-admin-muted transition-colors hover:bg-slate-100 hover:text-admin-fg disabled:cursor-not-allowed disabled:opacity-40'
+  const isDefaultFree = Boolean(plan.is_default_free || plan.code.toLowerCase() === 'free')
   const toggleLabel = plan.is_active ? p.deactivate : p.activate
   return (
     <div className={cn('flex items-center justify-end gap-0.5', className)}>
@@ -464,14 +458,21 @@ function RowActions({ plan, toggling, className, onView, onEdit, onToggle, onDel
       <button
         type="button"
         onClick={() => onToggle(plan)}
-        disabled={toggling}
+        disabled={toggling || isDefaultFree}
         aria-label={`${toggleLabel} “${plan.name}”`}
-        title={toggleLabel}
+        title={isDefaultFree ? p.defaultFreeProtected : toggleLabel}
         className={cn(icon, plan.is_active ? 'hover:bg-amber-50 hover:text-amber-700' : 'text-admin-primary-strong hover:bg-admin-primary-light hover:text-admin-primary-strong')}
       >
         {toggling ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : plan.is_active ? <PowerOff aria-hidden="true" className="size-4" /> : <Power aria-hidden="true" className="size-4" />}
       </button>
-      <button type="button" onClick={() => onDelete(plan)} aria-label={p.deleteLabel(plan.name)} title={p.delete} className={cn(icon, 'hover:bg-red-50 hover:text-admin-danger')}>
+      <button
+        type="button"
+        onClick={() => onDelete(plan)}
+        disabled={isDefaultFree}
+        aria-label={p.deleteLabel(plan.name)}
+        title={isDefaultFree ? p.defaultFreeProtected : p.delete}
+        className={cn(icon, 'hover:bg-red-50 hover:text-admin-danger')}
+      >
         <Trash2 aria-hidden="true" className="size-4" />
       </button>
     </div>
