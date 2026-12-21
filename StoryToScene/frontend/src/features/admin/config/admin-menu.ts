@@ -102,7 +102,7 @@ export const adminMenu: readonly AdminMenuGroup[] = [
       { id: 'plans', path: '/admin/plans', icon: CreditCard, status: 'preview' },
       { id: 'credits', path: '/admin/credits', icon: Coins, status: 'planned' },
       { id: 'transactions', path: '/admin/transactions', icon: Receipt, status: 'planned' },
-      { id: 'subscriptions', path: '/admin/subscriptions', icon: RefreshCcw, status: 'planned' },
+      { id: 'subscriptions', path: '/admin/subscriptions', icon: RefreshCcw, status: 'live' },
     ],
   },
   {

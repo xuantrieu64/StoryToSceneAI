@@ -13,6 +13,7 @@ const AdminPosts = lazy(() => import('@/Page/admin/AdminPosts'))
 const AdminPostEditor = lazy(() => import('@/Page/admin/AdminPostEditor'))
 const AdminTaxonomies = lazy(() => import('@/Page/admin/AdminTaxonomies'))
 const AdminPlans = lazy(() => import('@/Page/admin/AdminPlans'))
+const AdminSubscriptions = lazy(() => import('@/Page/admin/AdminSubscriptions'))
 const AdminUsers = lazy(() => import('@/Page/admin/AdminUsers'))
 const AdminVoices = lazy(() => import('@/Page/admin/AdminVoices'))
 const AdminModulePlaceholder = lazy(() => import('@/Page/admin/AdminModulePlaceholder'))
@@ -28,6 +29,7 @@ const pages: Partial<Record<AdminMenuItemId, ComponentType>> = {
   users: AdminUsers,
   voices: AdminVoices,
   plans: AdminPlans,
+  subscriptions: AdminSubscriptions,
 }
 
 /** Route không có mục menu riêng (vẫn được gán vào mục menu qua `match` để active/breadcrumb). */

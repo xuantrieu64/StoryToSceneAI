@@ -23,6 +23,19 @@ class UserSubscription extends Model
 
     public const STATUS_MANUAL_REVIEW = 'manual_review';
 
+    public const STATUS_REFUNDED = 'refunded';
+
+    /** @var list<string> */
+    public const STATUSES = [
+        self::STATUS_PENDING,
+        self::STATUS_PAID,
+        self::STATUS_EXPIRED,
+        self::STATUS_UNDERPAID,
+        self::STATUS_CANCELLED,
+        self::STATUS_MANUAL_REVIEW,
+        self::STATUS_REFUNDED,
+    ];
+
     protected $table = 'user_subscriptions';
 
     protected $fillable = [

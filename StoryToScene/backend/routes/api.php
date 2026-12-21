@@ -1,7 +1,9 @@
 <?php
 
+use App\Http\Controllers\Api\Admin\AdminSubscriptionController;
 use App\Http\Controllers\Api\Admin\AdminUserController;
 use App\Http\Controllers\Api\Admin\AdminVoiceController;
+use App\Http\Controllers\Api\Admin\AdminWebhookLogController;
 use App\Http\Controllers\Api\Admin\BlogPostController;
 use App\Http\Controllers\Api\Admin\BlogTaxonomyController;
 use App\Http\Controllers\Api\Admin\BlogUploadController;
@@ -248,3 +250,20 @@ Route::prefix('admin/voices')
         Route::patch('/{voice}/toggle', [AdminVoiceController::class, 'toggle'])->whereNumber('voice')->name('toggle');
         Route::delete('/{voice}', [AdminVoiceController::class, 'destroy'])->whereNumber('voice')->name('destroy');
     });
+
+/* ---------------------- Đơn hàng & Webhook – quản trị --------------------- */
+
+Route::prefix('admin/subscriptions')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.subscriptions.')
+    ->group(function () {
+        Route::get('/stats', [AdminSubscriptionController::class, 'stats'])->name('stats');
+        Route::get('/', [AdminSubscriptionController::class, 'index'])->name('index');
+        Route::get('/{subscription}', [AdminSubscriptionController::class, 'show'])->whereNumber('subscription')->name('show');
+        Route::post('/{subscription}/manual-activate', [AdminSubscriptionController::class, 'manualActivate'])->whereNumber('subscription')->name('manual-activate');
+        Route::post('/{subscription}/refund', [AdminSubscriptionController::class, 'refund'])->whereNumber('subscription')->name('refund');
+    });
+
+Route::get('/admin/webhook-logs', [AdminWebhookLogController::class, 'index'])
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.webhook-logs.index');
