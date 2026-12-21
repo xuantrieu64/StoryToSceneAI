@@ -49,10 +49,8 @@ export const subscription = {
   },
   /** Huy hiệu Điểm sáng tạo ở góc trên các màn hình đã đăng nhập. */
   creditsBadge: {
-    label: (credits: string, shots: number, seconds: number) => `Điểm sáng tạo: ${credits} điểm, khoảng ${shots} cú máy hoặc ${seconds} giây phim`,
-    title: (shots: number, seconds: number, perShot: number) => `Khoảng ${shots} cú máy / ${seconds} giây phim · ${perShot} Điểm mỗi cú máy`,
+    label: (credits: string) => `Điểm sáng tạo: ${credits} điểm`,
     credits: (credits: string) => `${credits} Điểm sáng tạo`,
-    approx: (shots: number, seconds: number) => `(~${shots} cú máy / ${seconds}s)`,
   },
   devSampleNotice: 'Dev: gói hiện tại và mức sử dụng đang là dữ liệu mẫu (chưa nối backend).',
   choosePlan: 'Chọn gói nâng cấp',

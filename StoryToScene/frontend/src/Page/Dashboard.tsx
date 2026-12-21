@@ -8,7 +8,6 @@ import { siteLinks } from '@/config/site-links'
 import { apiErrorMessage } from '@/lib/api'
 import { projectService } from '@/services/projectService'
 import type { ProjectQuota } from '@/types/project'
-import { DashboardLanguageToggle } from '../features/Dashboard/LanguageToggle/DashboardLanguageToggle'
 import { FormCreateStory } from '../features/Dashboard/FormCreateStory/FormCreateStory'
 import { createProject, loadProjects, saveProjects, toProjectInput, updateProject } from '../features/Dashboard/lib/project-storage'
 import { toCreateProjectPayload, toDashboardProject, toDashboardSetting, toUpdateProjectPayload } from '../features/Dashboard/lib/project-api'
@@ -210,7 +209,6 @@ function Dashboard() {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-3 pt-1 max-[760px]:w-full max-[760px]:justify-between">
-            <DashboardLanguageToggle />
             <CreativeCreditsBadge />
             <span className="whitespace-nowrap text-xs leading-4 text-[#4b5563]">
               {projectLimit !== null ? p.count(usedProjectsCount, projectLimit) : p.countUnlimited(usedProjectsCount)}

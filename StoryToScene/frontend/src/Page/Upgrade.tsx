@@ -1,5 +1,4 @@
 import { Check, Crown, Minus } from 'lucide-react'
-import { CreativeCreditsBadge } from '@/components/CreativeCreditsBadge'
 import { Sidebar } from '@/features/Dashboard/Sidebar/Sidebar'
 import { PlanCTA } from '@/features/home/components/shared/PlanCTA'
 import { usePlans } from '@/hooks/usePlans'
@@ -26,7 +25,6 @@ function Upgrade() {
                 <p className="mt-1 mb-0 text-sm leading-5 text-slate-500">{t.header.description}</p>
               </div>
             </div>
-            <CreativeCreditsBadge />
           </header>
 
           <section aria-labelledby="choose-plan-title" className="rounded-2xl border border-slate-200/70 bg-white p-6 shadow-xs max-sm:p-4">

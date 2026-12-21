@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, CheckCircle2, KeyRound, ShieldCheck, ShieldOff, X } from 'lucide-react'
-import { CreativeCreditsBadge } from '@/components/CreativeCreditsBadge'
 import { Sidebar } from '@/features/Dashboard/Sidebar/Sidebar'
 import { FormNotice, PrimaryButton, TextField } from '@/features/auth/components/FormControls'
 import { OtpInput } from '@/features/auth/components/OtpInput'
@@ -190,7 +189,6 @@ function AccountSecurity() {
                 {sec.description(user?.email ?? '')}
               </p>
             </div>
-            <CreativeCreditsBadge />
           </header>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
