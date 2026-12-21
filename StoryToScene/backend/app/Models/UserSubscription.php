@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class UserSubscription extends Model
 {
@@ -68,5 +69,15 @@ class UserSubscription extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class, 'plan_id');
+    }
+
+    public function transactions(): HasMany
+    {
+        return $this->hasMany(SubscriptionTransaction::class, 'user_subscription_id');
+    }
+
+    public function webhookLogs(): HasMany
+    {
+        return $this->hasMany(PaymentWebhookLog::class, 'user_subscription_id');
     }
 }

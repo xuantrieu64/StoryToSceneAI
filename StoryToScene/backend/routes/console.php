@@ -11,3 +11,7 @@ Artisan::command('inspire', function () {
 Schedule::command('subscriptions:expire-pending')
     ->everyFiveMinutes()
     ->withoutOverlapping();
+
+Schedule::command('subscriptions:sync-expired')
+    ->everyFiveMinutes()
+    ->withoutOverlapping();

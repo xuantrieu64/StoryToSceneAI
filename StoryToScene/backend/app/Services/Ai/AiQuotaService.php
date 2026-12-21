@@ -3,17 +3,25 @@
 namespace App\Services\Ai;
 
 use App\Exceptions\QuotaExceededException;
+use App\Models\ActivityLog;
 use App\Models\Plan;
 use App\Models\UsageLog;
 use App\Models\User;
 use App\Models\UserQuota;
+use App\Models\UserSubscription;
+use App\Services\Billing\CreditWalletService;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class AiQuotaService
 {
+    public function __construct(
+        private readonly CreditWalletService $creditWalletService,
+    ) {}
+
     /**
-     * Lấy hoặc khởi tạo bản ghi hạn mức của người dùng và tự động reset theo ngày.
+     * Lấy hoặc khởi tạo bản ghi hạn mức của người dùng và tự động reset theo ngày / hạ gói khi hết hạn.
      */
     public function resolveQuota(User $user): array
     {
@@ -46,16 +54,18 @@ class AiQuotaService
 
         $plan = $quota->currentPlan ?? $this->resolveDefaultPlan();
         $cycleEnd = $quota->cycle_end_date?->toDateString();
+        $isPaidPlan = $plan !== null && (float) $plan->price_vnd > 0;
+        $hasActivePaidSubscription = $isPaidPlan ? $this->hasActivePaidSubscription($user->id) : false;
+        $hasExpiredPaidSubscriptionOnly = $isPaidPlan
+            && ! $hasActivePaidSubscription
+            && $this->hasAnyPaidSubscription($user->id);
 
-        if ($cycleEnd === null || $cycleEnd < $today) {
-            $durationDays = max(1, (int) ($plan?->duration_days ?: 30));
-            $quota->update([
-                'used_voice_chars' => 0,
-                'cycle_start_date' => $today,
-                'cycle_end_date' => now()->addDays($durationDays)->toDateString(),
-            ]);
-            $quota->refresh();
+        if ($cycleEnd === null || $cycleEnd < $today || $hasExpiredPaidSubscriptionOnly) {
+            $quota = $this->syncCycleOrDowngradeExpiredPlan($user, $quota, $today);
+            $plan = $quota->currentPlan ?? $this->resolveDefaultPlan();
         }
+
+        $user->setRelation('quota', $quota);
 
         $limit = $plan?->daily_ai_chats_limit ?? 10;
 
@@ -66,6 +76,96 @@ class AiQuotaService
             'used' => (int) $quota->used_ai_chats,
             'remaining' => max(0, (int) $limit - (int) $quota->used_ai_chats),
         ];
+    }
+
+    private function syncCycleOrDowngradeExpiredPlan(User $user, UserQuota $quota, string $today): UserQuota
+    {
+        return $this->creditWalletService->withUserWalletLock($user->id, function () use ($user, $quota, $today): UserQuota {
+            /** @var UserQuota $lockedQuota */
+            $lockedQuota = UserQuota::with('currentPlan')->where('id', $quota->id)->lockForUpdate()->firstOrFail();
+            $currentPlan = $lockedQuota->currentPlan ?? $this->resolveDefaultPlan();
+            $now = CarbonImmutable::now();
+
+            /** @var UserSubscription|null $activePaidSub */
+            $activePaidSub = UserSubscription::query()
+                ->with('plan')
+                ->where('user_id', $user->id)
+                ->where('payment_status', UserSubscription::STATUS_PAID)
+                ->whereNotNull('end_date')
+                ->where('end_date', '>', $now)
+                ->orderByDesc('end_date')
+                ->lockForUpdate()
+                ->first();
+
+            if ($activePaidSub !== null && $activePaidSub->plan !== null) {
+                $activePlan = $activePaidSub->plan;
+                $subEnd = CarbonImmutable::instance($activePaidSub->end_date);
+                $cycleDays = min(30, max(1, (int) ($activePlan->duration_days ?: 30)));
+                $nextCycleEnd = CarbonImmutable::parse($today)->addDays($cycleDays);
+                $cappedCycleEnd = $nextCycleEnd->greaterThan($subEnd) ? $subEnd : $nextCycleEnd;
+
+                $lockedQuota->update([
+                    'current_plan_id' => $activePlan->id,
+                    'used_voice_chars' => 0,
+                    'cycle_start_date' => $today,
+                    'cycle_end_date' => $cappedCycleEnd->toDateString(),
+                ]);
+
+                return $lockedQuota->fresh(['currentPlan']);
+            }
+
+            $freePlan = $this->resolveDefaultPlan();
+            $wasPaidPlan = $currentPlan !== null && (float) $currentPlan->price_vnd > 0;
+            $previousCycleEnd = $lockedQuota->cycle_end_date?->toDateString() ?? $today;
+
+            $lockedQuota->update([
+                'current_plan_id' => $freePlan?->id,
+                'used_voice_chars' => 0,
+                'cycle_start_date' => $today,
+                'cycle_end_date' => $now->addDays(30)->toDateString(),
+            ]);
+
+            if ($wasPaidPlan) {
+                $expiredUniqueKey = sprintf('plan_expired_user_%d_cycle_%s', $user->id, $previousCycleEnd);
+                $this->creditWalletService->expirePlanCreditsInTransaction($user, $expiredUniqueKey);
+
+                if ($user->relationLoaded('creditWallet')) {
+                    $user->creditWallet?->refresh();
+                }
+
+                ActivityLog::create([
+                    'user_id' => $user->id,
+                    'action' => 'subscription.plan_expired',
+                    'entity_name' => 'user_quotas',
+                    'entity_id' => (string) $lockedQuota->id,
+                    'meta_json' => [
+                        'previous_plan_code' => $currentPlan->code,
+                        'downgraded_to' => $freePlan?->code ?? 'free',
+                        'previous_cycle_end' => $previousCycleEnd,
+                    ],
+                ]);
+            }
+
+            return $lockedQuota->fresh(['currentPlan']);
+        });
+    }
+
+    private function hasActivePaidSubscription(int $userId): bool
+    {
+        return UserSubscription::query()
+            ->where('user_id', $userId)
+            ->where('payment_status', UserSubscription::STATUS_PAID)
+            ->whereNotNull('end_date')
+            ->where('end_date', '>', now())
+            ->exists();
+    }
+
+    private function hasAnyPaidSubscription(int $userId): bool
+    {
+        return UserSubscription::query()
+            ->where('user_id', $userId)
+            ->where('payment_status', UserSubscription::STATUS_PAID)
+            ->exists();
     }
 
     /**

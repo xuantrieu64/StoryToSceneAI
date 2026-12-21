@@ -16,6 +16,10 @@ class UserResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        // Tính toán & đồng bộ hạn mức/hết hạn gói trước khi đọc số dư ví để trả về nhất quán
+        $aiQuota = app(AiQuotaService::class)->formatQuotaSummary($this->resource);
+        $projectQuota = app(ProjectService::class)->getProjectQuota($this->resource);
+
         return [
             'id' => $this->id,
             'name' => $this->full_name,
@@ -30,8 +34,8 @@ class UserResource extends JsonResource
                     ? null
                     : new CreditWalletResource($this->creditWallet),
             ),
-            'ai_quota' => app(AiQuotaService::class)->formatQuotaSummary($this->resource),
-            'project_quota' => app(ProjectService::class)->getProjectQuota($this->resource),
+            'ai_quota' => $aiQuota,
+            'project_quota' => $projectQuota,
             'last_login_at' => $this->last_login_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];
