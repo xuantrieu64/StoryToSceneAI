@@ -20,6 +20,7 @@ use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\ResonaService;
 use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -203,42 +204,61 @@ class VoiceService
             throw new \RuntimeException('Hệ thống chưa có danh mục giọng đọc khả dụng.');
         }
 
-        $existingJob = AiJob::query()
-            ->where('project_id', $project->id)
-            ->where('job_type', 'generate_voices')
-            ->where('subject_type', 'episode')
-            ->where('subject_id', $episode->id)
-            ->whereIn('status', ['QUEUED', 'RUNNING'])
-            ->latest('created_at')
-            ->first();
+        return Cache::lock("dispatch:generate_voices:ep:{$episode->id}", 10)->block(5, function () use ($user, $project, $episode, $targets) {
+            $activeJobs = AiJob::query()
+                ->where('project_id', $project->id)
+                ->where('job_type', 'generate_voices')
+                ->where('subject_type', 'episode')
+                ->where('subject_id', $episode->id)
+                ->whereIn('status', ['QUEUED', 'RUNNING'])
+                ->latest('created_at')
+                ->get();
 
-        if ($existingJob) {
-            return $existingJob;
-        }
+            $coveredShotNumbers = [];
+            $coveringJob = null;
+            foreach ($activeJobs as $job) {
+                $jobShots = array_map('intval', (array) ($job->payload_json['shot_numbers'] ?? []));
+                if (empty($jobShots)) {
+                    return $job;
+                }
+                $coveredShotNumbers = array_merge($coveredShotNumbers, $jobShots);
+                $coveringJob ??= $job;
+            }
+            $coveredShotNumbers = array_values(array_unique($coveredShotNumbers));
 
-        $this->aiQuotaService->ensureCanGenerateVoice($user, 1);
+            $uncoveredTargets = $targets->filter(
+                fn (Shot $s) => ! in_array((int) $s->shot_number, $coveredShotNumbers, true)
+            )->values();
 
-        $model = $this->resolveResonaModel();
+            if ($uncoveredTargets->isEmpty() && $coveringJob !== null) {
+                return $coveringJob;
+            }
 
-        return DB::transaction(function () use ($user, $project, $episode, $model, $normalizedShotNumbers) {
-            $aiJob = AiJob::create([
-                'user_id' => $user->id,
-                'project_id' => $project->id,
-                'ai_model_id' => $model->id,
-                'job_type' => 'generate_voices',
-                'subject_type' => 'episode',
-                'subject_id' => $episode->id,
-                'status' => 'QUEUED',
-                'progress' => 0,
-                'payload_json' => [
-                    'episode_id' => $episode->id,
-                    'shot_numbers' => $normalizedShotNumbers,
-                ],
-            ]);
+            $this->aiQuotaService->ensureCanGenerateVoice($user, 1);
 
-            GenerateShotVoicesJob::dispatch($aiJob->id)->afterCommit();
+            $model = $this->resolveResonaModel();
+            $targetShotNumbers = $uncoveredTargets->pluck('shot_number')->map(fn ($n) => (int) $n)->values()->all();
 
-            return $aiJob;
+            return DB::transaction(function () use ($user, $project, $episode, $model, $targetShotNumbers) {
+                $aiJob = AiJob::create([
+                    'user_id' => $user->id,
+                    'project_id' => $project->id,
+                    'ai_model_id' => $model->id,
+                    'job_type' => 'generate_voices',
+                    'subject_type' => 'episode',
+                    'subject_id' => $episode->id,
+                    'status' => 'QUEUED',
+                    'progress' => 0,
+                    'payload_json' => [
+                        'episode_id' => $episode->id,
+                        'shot_numbers' => $targetShotNumbers,
+                    ],
+                ]);
+
+                GenerateShotVoicesJob::dispatch($aiJob->id)->afterCommit();
+
+                return $aiJob;
+            });
         });
     }
 
@@ -391,7 +411,8 @@ class VoiceService
                 $ttsResult = $this->resonaService->synthesize(
                     $voice->provider_voice_id,
                     $text,
-                    $project->target_language ?: 'vi'
+                    $project->target_language ?: 'vi',
+                    $speedRate
                 );
 
                 $stored = $this->storeAudioFile(
@@ -413,50 +434,55 @@ class VoiceService
 
                 $previousAudio = $shot->activeAudio;
 
-                $shotAudio = DB::transaction(function () use (
-                    $aiJob,
-                    $user,
-                    $project,
-                    $shot,
-                    $stored,
-                    $voice,
-                    $speedRate,
-                    $sourceTextHash,
-                    $charCount,
-                    $ttsResult
-                ) {
-                    $audio = ShotAudio::create([
-                        'shot_id' => $shot->id,
-                        'audio_url' => $stored['url'],
-                        'cloudinary_public_id' => $stored['public_id'],
-                        'tts_voice_id' => $voice->id,
-                        'speed_rate' => $speedRate,
-                        'source_text_hash' => $sourceTextHash,
-                        'char_count' => $charCount,
-                        'audio_duration_seconds' => $ttsResult['duration_seconds'],
-                        'ai_job_id' => $aiJob->id,
-                    ]);
-
-                    $syncedDuration = min(
-                        60.0,
-                        max((float) $shot->duration_seconds, (float) ceil((float) $ttsResult['duration_seconds'] + 0.4))
-                    );
-
-                    $shot->update([
-                        'active_audio_id' => $audio->id,
-                        'duration_seconds' => $syncedDuration,
-                    ]);
-
-                    $this->aiQuotaService->consumeVoiceChars(
+                try {
+                    $shotAudio = DB::transaction(function () use (
+                        $aiJob,
                         $user,
+                        $project,
+                        $shot,
+                        $stored,
+                        $voice,
+                        $speedRate,
+                        $sourceTextHash,
                         $charCount,
-                        $project->id,
-                        "tts_shot_audio_{$audio->id}",
-                        $aiJob->id
-                    );
+                        $ttsResult
+                    ) {
+                        $audio = ShotAudio::create([
+                            'shot_id' => $shot->id,
+                            'audio_url' => $stored['url'],
+                            'cloudinary_public_id' => $stored['public_id'],
+                            'tts_voice_id' => $voice->id,
+                            'speed_rate' => $speedRate,
+                            'source_text_hash' => $sourceTextHash,
+                            'char_count' => $charCount,
+                            'audio_duration_seconds' => $ttsResult['duration_seconds'],
+                            'ai_job_id' => $aiJob->id,
+                        ]);
 
-                    return $audio;
-                });
+                        $syncedDuration = min(
+                            60.0,
+                            max((float) $shot->duration_seconds, (float) ceil((float) $ttsResult['duration_seconds'] + 0.4))
+                        );
+
+                        $shot->update([
+                            'active_audio_id' => $audio->id,
+                            'duration_seconds' => $syncedDuration,
+                        ]);
+
+                        $this->aiQuotaService->consumeVoiceChars(
+                            $user,
+                            $charCount,
+                            $project->id,
+                            "tts_shot_audio_{$audio->id}",
+                            $aiJob->id
+                        );
+
+                        return $audio;
+                    });
+                } catch (\Throwable $persistError) {
+                    $this->cleanupStoredAudio($stored['public_id'] ?? null);
+                    throw $persistError;
+                }
 
                 if ($previousAudio && $previousAudio->id !== $shotAudio->id) {
                     if ($previousAudio->cloudinary_public_id && ! str_starts_with($previousAudio->cloudinary_public_id, 'local:')) {
@@ -553,6 +579,25 @@ class VoiceService
             ]),
             'created_at' => now(),
         ]);
+    }
+
+    private function cleanupStoredAudio(?string $publicId): void
+    {
+        if (! is_string($publicId) || trim($publicId) === '') {
+            return;
+        }
+
+        try {
+            if (str_starts_with($publicId, 'local:')) {
+                Storage::disk('public')->delete(substr($publicId, strlen('local:')));
+            } elseif (str_starts_with($publicId, 'local/')) {
+                Storage::disk('public')->delete(substr($publicId, strlen('local/')));
+            } else {
+                $this->cloudinaryService->deleteAudio($publicId);
+            }
+        } catch (\Throwable) {
+            // Bỏ qua lỗi dọn file mồ côi để không che khuất lỗi gốc
+        }
     }
 
     private function resolveResonaModel(): AiModel

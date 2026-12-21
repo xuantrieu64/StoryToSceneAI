@@ -15,6 +15,7 @@ use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\GeminiService;
 use App\Services\Storyboard\CascadeCleanupService;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class ScriptAssistantService
@@ -93,68 +94,70 @@ class ScriptAssistantService
     {
         $this->authorizeProject($user, $project);
 
-        // Kiểm tra hạn mức AI Chat theo gói (plans.daily_ai_chats_limit) trước khi gọi Gemini
-        $this->aiQuotaService->ensureCanChat($user);
+        return Cache::lock("ai_chat:user:{$user->id}", 30)->block(10, function () use ($user, $project, $messageText) {
+            // Kiểm tra hạn mức AI Chat theo gói (plans.daily_ai_chats_limit) trước khi gọi Gemini
+            $this->aiQuotaService->ensureCanChat($user);
 
-        $conversation = $this->getOrCreateConversation($user, $project);
+            $conversation = $this->getOrCreateConversation($user, $project);
 
-        $history = $conversation->messages()
-            ->orderByDesc('id')
-            ->limit(16)
-            ->get()
-            ->reverse()
-            ->map(fn (AiMessage $msg) => [
-                'role' => $msg->sender === 'assistant' ? 'assistant' : 'user',
-                'text' => $msg->message_text,
-            ])
-            ->values()
-            ->all();
+            $history = $conversation->messages()
+                ->orderByDesc('id')
+                ->limit(16)
+                ->get()
+                ->reverse()
+                ->map(fn (AiMessage $msg) => [
+                    'role' => $msg->sender === 'assistant' ? 'assistant' : 'user',
+                    'text' => $msg->message_text,
+                ])
+                ->values()
+                ->all();
 
-        $history[] = ['role' => 'user', 'text' => $messageText];
+            $history[] = ['role' => 'user', 'text' => $messageText];
 
-        $systemPrompt = $this->buildSystemPrompt($project);
+            $systemPrompt = $this->buildSystemPrompt($project);
 
-        // Gọi Gemini API trước; nếu lỗi thì không trừ lượt AI Chat của người dùng
-        $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, $history);
+            // Gọi Gemini API trước; nếu lỗi thì không trừ lượt AI Chat của người dùng
+            $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, $history);
 
-        $reply = trim((string) ($aiPayload['reply'] ?? 'Đã cập nhật nội dung kịch bản theo yêu cầu của bạn.'));
+            $reply = trim((string) ($aiPayload['reply'] ?? 'Đã cập nhật nội dung kịch bản theo yêu cầu của bạn.'));
 
-        DB::transaction(function () use ($user, $project, $conversation, $messageText, $aiPayload, $reply) {
-            AiMessage::create([
-                'conversation_id' => $conversation->id,
-                'sender' => 'user',
-                'message_text' => $messageText,
-                'status' => 'completed',
-            ]);
+            DB::transaction(function () use ($user, $project, $conversation, $messageText, $aiPayload, $reply) {
+                AiMessage::create([
+                    'conversation_id' => $conversation->id,
+                    'sender' => 'user',
+                    'message_text' => $messageText,
+                    'status' => 'completed',
+                ]);
 
-            if (! empty($aiPayload['outline']) && is_array($aiPayload['outline'])) {
-                $this->persistOutline($project, $aiPayload['outline']);
-            }
+                if (! empty($aiPayload['outline']) && is_array($aiPayload['outline'])) {
+                    $this->persistOutline($project, $aiPayload['outline']);
+                }
 
-            if (! empty($aiPayload['strategy']) && is_array($aiPayload['strategy'])) {
-                $this->persistStrategy($project, $aiPayload['strategy']);
-            }
+                if (! empty($aiPayload['strategy']) && is_array($aiPayload['strategy'])) {
+                    $this->persistStrategy($project, $aiPayload['strategy']);
+                }
 
-            if (! empty($aiPayload['scripts']) && is_array($aiPayload['scripts'])) {
-                $this->persistScripts($user, $project, $aiPayload['scripts']);
-            }
+                if (! empty($aiPayload['scripts']) && is_array($aiPayload['scripts'])) {
+                    $this->persistScripts($user, $project, $aiPayload['scripts']);
+                }
 
-            AiMessage::create([
-                'conversation_id' => $conversation->id,
-                'sender' => 'assistant',
-                'message_text' => $reply,
-                'structured_data_json' => array_intersect_key($aiPayload, array_flip(['outline', 'strategy', 'scripts'])),
-                'status' => 'completed',
-            ]);
+                AiMessage::create([
+                    'conversation_id' => $conversation->id,
+                    'sender' => 'assistant',
+                    'message_text' => $reply,
+                    'structured_data_json' => array_intersect_key($aiPayload, array_flip(['outline', 'strategy', 'scripts'])),
+                    'status' => 'completed',
+                ]);
 
-            // Trừ 1 lượt AI Chat vào user_quotas.used_ai_chats và ghi usage_logs
-            $this->aiQuotaService->consumeChatTurn($user, $project->id, [
-                'model' => config('services.gemini.model'),
-                'conversation_id' => $conversation->id,
-            ]);
+                // Trừ 1 lượt AI Chat vào user_quotas.used_ai_chats và ghi usage_logs
+                $this->aiQuotaService->consumeChatTurn($user, $project->id, [
+                    'model' => config('services.gemini.model'),
+                    'conversation_id' => $conversation->id,
+                ]);
+            });
+
+            return $this->getWorkspaceState($user, $project);
         });
-
-        return $this->getWorkspaceState($user, $project);
     }
 
     public function updateOutline(User $user, Project $project, array $data): array
@@ -386,11 +389,11 @@ class ScriptAssistantService
                         : 'action';
 
                     $speaker = isset($lineData['speaker_name']) && trim((string) $lineData['speaker_name']) !== ''
-                        ? mb_substr(trim((string) $lineData['speaker_name']), 0, 120)
+                        ? mb_substr(trim((string) $lineData['speaker_name']), 0, 100)
                         : null;
 
                     $delivery = isset($lineData['delivery']) && trim((string) $lineData['delivery']) !== ''
-                        ? mb_substr(trim((string) $lineData['delivery']), 0, 120)
+                        ? mb_substr(trim((string) $lineData['delivery']), 0, 100)
                         : null;
 
                     ScriptLine::create([

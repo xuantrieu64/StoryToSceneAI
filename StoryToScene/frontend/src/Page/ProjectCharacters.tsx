@@ -16,9 +16,10 @@ import { characterSuggestions } from '@/features/characters/lib/character-sugges
 import { loadSelectedTier, saveSelectedTier } from '@/features/characters/lib/generation-usage'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import { ProjectLayout } from '@/features/project/components/ProjectLayout'
-import { loadScripts } from '@/features/script/lib/script-storage'
+import { saveScripts, type Script } from '@/features/script/lib/script-storage'
 import { isApiError } from '@/lib/api'
 import { characterService, type ImageQuotaSummary } from '@/services/characterService'
+import { scriptService } from '@/services/scriptService'
 import { getT, useT } from '@/i18n'
 
 /**
@@ -32,6 +33,7 @@ function ProjectCharacters() {
   const [episodeId, setEpisodeId] = useState<string | null>(null)
   const [tier, setTier] = useState<GenerationTierId>(loadSelectedTier)
   const [allCharacters, setAllCharacters] = useState<Character[]>([])
+  const [scripts, setScripts] = useState<Script[]>([])
   const [quota, setQuota] = useState<ImageQuotaSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [form, setForm] = useState<{ open: boolean; key: number; name: string }>({ open: false, key: 0, name: '' })
@@ -40,13 +42,17 @@ function ProjectCharacters() {
     if (!projectId) return
     let cancelled = false
     setLoading(true)
-    characterService
-      .list(projectId)
-      .then((res) => {
+    Promise.all([
+      characterService.list(projectId),
+      scriptService.list(projectId).catch(() => [] as Script[]),
+    ])
+      .then(([res, fetchedScripts]) => {
         if (cancelled) return
         setAllCharacters(res.characters)
         setQuota(res.quota)
         saveCharacters(projectId, res.characters)
+        setScripts(fetchedScripts)
+        saveScripts(projectId, fetchedScripts)
       })
       .catch((error) => {
         if (cancelled) return
@@ -60,7 +66,6 @@ function ProjectCharacters() {
     }
   }, [projectId])
 
-  const scripts = projectId ? loadScripts(projectId) : []
   const episode = scripts.find((script) => script.id === episodeId) ?? scripts[0]
   const characters = allCharacters.filter(
     (character) =>

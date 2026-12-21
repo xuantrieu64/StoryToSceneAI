@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Project;
 
+use App\Exceptions\QuotaExceededException;
 use App\Http\Controllers\Controller;
 use App\Models\Episode;
 use App\Models\Project;
@@ -74,6 +75,7 @@ class ScriptController extends Controller
 
             $content = trim((string) ($validated['content'] ?? ''));
             if ($content !== '') {
+                $this->enforceScriptCharLimit($request->user(), $content);
                 $this->createManualVersion($request->user()->id, $episode, $content);
             }
 
@@ -109,6 +111,9 @@ class ScriptController extends Controller
             }
 
             if (array_key_exists('blocks', $validated) && is_array($validated['blocks'])) {
+                $blocksChars = collect($validated['blocks'])->sum(fn (array $b) => mb_strlen((string) ($b['text'] ?? '')));
+                $rawChars = max(mb_strlen((string) ($validated['content'] ?? '')), $blocksChars);
+                $this->enforceScriptCharLimit($request->user(), null, $rawChars);
                 $this->createManualVersionFromBlocks(
                     $request->user()->id,
                     $episode,
@@ -116,10 +121,12 @@ class ScriptController extends Controller
                     (string) ($validated['content'] ?? '')
                 );
             } elseif (array_key_exists('content', $validated)) {
+                $content = (string) ($validated['content'] ?? '');
+                $this->enforceScriptCharLimit($request->user(), $content);
                 $this->createManualVersion(
                     $request->user()->id,
                     $episode,
-                    (string) ($validated['content'] ?? '')
+                    $content
                 );
             }
 
@@ -266,7 +273,7 @@ class ScriptController extends Controller
             }
 
             if ($block['type'] === 'dialogue') {
-                $speaker = $block['character'] !== '' ? mb_substr($block['character'], 0, 120) : 'Nhân vật';
+                $speaker = $block['character'] !== '' ? mb_substr($block['character'], 0, 100) : 'Nhân vật';
                 $lineType = mb_strtolower($speaker) === 'lời dẫn' ? 'narration' : 'dialogue';
                 ScriptLine::create([
                     'scene_id' => $currentScene->id,
@@ -360,7 +367,7 @@ class ScriptController extends Controller
                     'scene_id' => $currentScene->id,
                     'line_order' => $lineOrder++,
                     'line_type' => $isNarration ? 'narration' : 'dialogue',
-                    'speaker_name' => $isNarration ? null : mb_substr($speaker, 0, 120),
+                    'speaker_name' => $isNarration ? null : mb_substr($speaker, 0, 100),
                     'content' => trim($dm[2]),
                 ]);
             } else {
@@ -460,6 +467,19 @@ class ScriptController extends Controller
         $this->authorizeProject($userId, $project);
         if ($episode->project_id !== $project->id) {
             throw new AuthorizationException('Tập kịch bản không thuộc dự án này.');
+        }
+    }
+
+    private function enforceScriptCharLimit($user, ?string $content, ?int $explicitChars = null): void
+    {
+        $plan = $user->currentPlan();
+        $maxChars = (int) ($plan?->max_script_chars ?? 0);
+        $actualChars = $explicitChars ?? mb_strlen((string) $content);
+
+        if ($maxChars > 0 && $actualChars > $maxChars) {
+            throw new QuotaExceededException(
+                "Kịch bản ({$actualChars} ký tự) vượt quá giới hạn {$maxChars} ký tự của gói {$plan?->name}. Vui lòng nâng cấp gói hoặc rút gọn nội dung."
+            );
         }
     }
 }

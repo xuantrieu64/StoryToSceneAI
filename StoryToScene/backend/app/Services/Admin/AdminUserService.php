@@ -238,7 +238,13 @@ class AdminUserService
             if ($plan !== null) {
                 $this->assignPlanQuota($user, $plan);
                 if ((int) ($plan->included_video_credits ?? 0) > 0) {
-                    $wallet->update(['plan_credits' => (int) $plan->included_video_credits]);
+                    $wallet = $this->creditWalletService->grantPlanCredits(
+                        $user,
+                        $plan,
+                        'ADMIN_GRANT',
+                        "admin_create_user_{$user->id}_plan_{$plan->id}",
+                        false
+                    );
                 }
             }
 
@@ -456,32 +462,34 @@ class AdminUserService
 
     public function adjustCredits(User $user, int $amount, ?string $reason, User $actor, ?string $ip = null): User
     {
-        return DB::transaction(function () use ($user, $amount, $reason, $actor, $ip): User {
-            $wallet = CreditWallet::query()->where('user_id', $user->id)->lockForUpdate()->first();
-            if ($wallet === null) {
-                $wallet = $this->creditWalletService->getOrCreateWallet($user);
-                $wallet = CreditWallet::query()->where('id', $wallet->id)->lockForUpdate()->firstOrFail();
-            }
+        return $this->creditWalletService->withUserWalletLock($user->id, function () use ($user, $amount, $reason, $actor, $ip): User {
+            return DB::transaction(function () use ($user, $amount, $reason, $actor, $ip): User {
+                $wallet = CreditWallet::query()->where('user_id', $user->id)->lockForUpdate()->first();
+                if ($wallet === null) {
+                    $wallet = $this->creditWalletService->getOrCreateWallet($user);
+                    $wallet = CreditWallet::query()->where('id', $wallet->id)->lockForUpdate()->firstOrFail();
+                }
 
-            $newUsable = (int) $wallet->usable_credits + $amount;
-            if ($newUsable < 0) {
-                throw ValidationException::withMessages([
-                    'amount' => __('Số dư credit nạp lẻ sau điều chỉnh không thể nhỏ hơn 0 (hiện có :current).', [
-                        'current' => (int) $wallet->usable_credits,
-                    ]),
+                $newUsable = (int) $wallet->usable_credits + $amount;
+                if ($newUsable < 0) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('Số dư credit nạp lẻ sau điều chỉnh không thể nhỏ hơn 0 (hiện có :current).', [
+                            'current' => (int) $wallet->usable_credits,
+                        ]),
+                    ]);
+                }
+
+                $this->applyWalletCreditDelta($wallet, $amount, 'ADMIN_ADJUST');
+
+                $this->recordAudit($actor, $user, 'ADMIN_ADJUST_CREDITS', $ip, [
+                    'amount' => $amount,
+                    'reason' => $reason,
+                    'usable_credits_after' => $newUsable,
                 ]);
-            }
 
-            $this->applyWalletCreditDelta($wallet, $amount, 'ADMIN_ADJUST');
-
-            $this->recordAudit($actor, $user, 'ADMIN_ADJUST_CREDITS', $ip, [
-                'amount' => $amount,
-                'reason' => $reason,
-                'usable_credits_after' => $newUsable,
-            ]);
-
-            return $user->fresh(['quota.currentPlan', 'creditWallet'])
-                ->loadCount(['projects', 'activeAccessTokens as active_tokens_count']);
+                return $user->fresh(['quota.currentPlan', 'creditWallet'])
+                    ->loadCount(['projects', 'activeAccessTokens as active_tokens_count']);
+            });
         });
     }
 

@@ -19,6 +19,7 @@ class UpdateShotRequest extends FormRequest
             'motion_prompt' => ['nullable', 'string', 'max:2000'],
             'shot_size' => ['nullable', 'string', 'max:30'],
             'camera_movement' => ['nullable', 'string', 'max:100'],
+            'transition' => ['nullable', 'string', 'max:100'],
             'dialogue_kind' => ['nullable', 'string', 'in:dialogue,narration'],
             'speaker_name' => ['nullable', 'string', 'max:100'],
             'dialogue_text' => ['nullable', 'string', 'max:2000'],
@@ -27,6 +28,8 @@ class UpdateShotRequest extends FormRequest
             'duration_seconds' => ['sometimes', 'numeric', 'min:1', 'max:60'],
             'character_names' => ['nullable', 'array'],
             'character_names.*' => ['string', 'max:100'],
+            'image_data_url' => ['nullable', 'string', 'max:10000000'],
+            'remove_image' => ['sometimes', 'boolean'],
         ];
     }
 }

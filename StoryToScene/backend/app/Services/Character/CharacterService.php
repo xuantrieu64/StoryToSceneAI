@@ -12,6 +12,7 @@ use App\Services\Ai\GeminiService;
 use App\Services\Media\CloudinaryService;
 use App\Services\Storyboard\CascadeCleanupService;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -172,63 +173,87 @@ class CharacterService
 
         $tier = $data['tier'];
 
-        // Kiểm tra hạn mức tạo ảnh theo gói (plans.daily_std_images_limit / daily_prem_images_limit)
-        $this->aiQuotaService->ensureCanGenerateImage($user, $tier);
+        return Cache::lock("char_image:user:{$user->id}", 30)->block(10, function () use ($user, $project, $asset, $data, $tier) {
+            // Kiểm tra hạn mức tạo ảnh theo gói (plans.daily_std_images_limit / daily_prem_images_limit)
+            $this->aiQuotaService->ensureCanGenerateImage($user, $tier);
 
-        $promptUsed = $this->buildCharacterPrompt($project, $asset, $data['prompt'] ?? null);
+            $promptUsed = $this->buildCharacterPrompt($project, $asset, $data['prompt'] ?? null);
 
-        // Gọi Cloudflare Workers AI tạo ảnh (nếu lỗi thì không trừ lượt của user)
-        $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier);
-        $stored = $this->storeGeneratedImage($project, $asset, $generated['base64'], $generated['mime_type']);
+            // Gọi Cloudflare Workers AI tạo ảnh (nếu lỗi thì không trừ lượt của user)
+            $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier);
+            $stored = $this->storeGeneratedImage($project, $asset, $generated['base64'], $generated['mime_type']);
 
-        $result = DB::transaction(function () use ($user, $project, $asset, $stored, $promptUsed, $tier) {
-            $nextVersion = ((int) $asset->images()->max('version_number')) + 1;
+            try {
+                $result = DB::transaction(function () use ($user, $project, $asset, $stored, $promptUsed, $tier) {
+                    $nextVersion = ((int) $asset->images()->max('version_number')) + 1;
 
-            $image = ProjectAssetImage::create([
-                'asset_id' => $asset->id,
-                'version_number' => $nextVersion,
-                'image_url' => $stored['url'],
-                'cloudinary_public_id' => $stored['public_id'],
-                'prompt_used' => $promptUsed,
-                'tier' => $tier,
-                'ai_job_id' => null,
-            ]);
+                    $image = ProjectAssetImage::create([
+                        'asset_id' => $asset->id,
+                        'version_number' => $nextVersion,
+                        'image_url' => $stored['url'],
+                        'cloudinary_public_id' => $stored['public_id'],
+                        'prompt_used' => $promptUsed,
+                        'tier' => $tier,
+                        'ai_job_id' => null,
+                    ]);
 
-            $asset->update(['visual_prompt' => $promptUsed]);
+                    $asset->update(['visual_prompt' => $promptUsed]);
 
-            $quota = $this->aiQuotaService->consumeImageTurn($user, $tier, $project->id, [
-                'asset_id' => $asset->id,
-                'image_id' => $image->id,
-                'version_number' => $nextVersion,
-                'model' => config('services.cloudflare.image_model') ?: '@cf/black-forest-labs/flux-1-schnell',
-            ]);
+                    $quota = $this->aiQuotaService->consumeImageTurn($user, $tier, $project->id, [
+                        'asset_id' => $asset->id,
+                        'image_id' => $image->id,
+                        'version_number' => $nextVersion,
+                        'model' => config('services.cloudflare.image_model') ?: '@cf/black-forest-labs/flux-1-schnell',
+                    ]);
 
-            DB::table('activity_logs')->insert([
-                'user_id' => $user->id,
-                'project_id' => $project->id,
-                'action' => 'GENERATE_CHARACTER_IMAGE',
-                'entity_name' => 'project_asset_images',
-                'entity_id' => (string) $image->id,
-                'meta_json' => json_encode(['version_number' => $nextVersion, 'tier' => $tier]),
-                'created_at' => now(),
+                    DB::table('activity_logs')->insert([
+                        'user_id' => $user->id,
+                        'project_id' => $project->id,
+                        'action' => 'GENERATE_CHARACTER_IMAGE',
+                        'entity_name' => 'project_asset_images',
+                        'entity_id' => (string) $image->id,
+                        'meta_json' => json_encode(['version_number' => $nextVersion, 'tier' => $tier]),
+                        'created_at' => now(),
+                    ]);
+
+                    return [
+                        'image' => $image,
+                        'quota' => $quota,
+                    ];
+                });
+            } catch (\Throwable $persistError) {
+                $this->cleanupStoredImage($stored['public_id'] ?? null);
+                throw $persistError;
+            }
+
+            $asset->refresh()->load([
+                'approvedImage',
+                'images' => fn ($q) => $q->orderBy('version_number'),
             ]);
 
             return [
-                'image' => $image,
-                'quota' => $quota,
+                'character' => $asset,
+                'image' => $result['image'],
+                'quota' => $result['quota'],
             ];
         });
+    }
 
-        $asset->refresh()->load([
-            'approvedImage',
-            'images' => fn ($q) => $q->orderBy('version_number'),
-        ]);
+    private function cleanupStoredImage(?string $publicId): void
+    {
+        if (! is_string($publicId) || trim($publicId) === '') {
+            return;
+        }
 
-        return [
-            'character' => $asset,
-            'image' => $result['image'],
-            'quota' => $result['quota'],
-        ];
+        try {
+            if (str_starts_with($publicId, 'local/')) {
+                Storage::disk('public')->delete(substr($publicId, strlen('local/')));
+            } else {
+                $this->cloudinaryService->deleteImage($publicId);
+            }
+        } catch (\Throwable) {
+            // Bỏ qua lỗi dọn file mồ côi
+        }
     }
 
     public function approveImage(User $user, Project $project, ProjectAsset $asset, int $imageId): ProjectAsset

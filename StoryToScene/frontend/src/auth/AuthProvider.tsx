@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { authService } from '@/services/authService'
 import { getToken } from '@/lib/auth-token'
 import { clearAiChatQuota, publishAiChatQuota } from '@/lib/ai-quota-store'
+import { clearUserLocalCaches, syncCacheOwner } from '@/lib/clear-user-caches'
 
 import type {
   DisableTwoFactorResponse,
@@ -27,6 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true
     const handleSessionExpired = () => {
       clearAiChatQuota()
+      clearUserLocalCaches()
       setUser(null)
     }
     window.addEventListener('auth:session-expired', handleSessionExpired)
@@ -40,6 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         const current = await authService.getCurrentUser()
         if (active) {
+          syncCacheOwner(current.user.id)
           setUser(current.user)
           publishAiChatQuota(current.user.ai_quota)
         }
@@ -83,6 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const result = await authService.login(payload)
     if ('requires_2fa' in result) return result
 
+    syncCacheOwner(result.user.id)
     setUser(result.user)
     publishAiChatQuota(result.user.ai_quota)
     return result
@@ -93,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function acceptSession(session: SessionResponse): void {
+    syncCacheOwner(session.user.id)
     setUser(session.user)
     publishAiChatQuota(session.user.ai_quota)
   }
@@ -160,6 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await authService.logout()
     } finally {
       clearAiChatQuota()
+      clearUserLocalCaches()
       setUser(null)
     }
   }

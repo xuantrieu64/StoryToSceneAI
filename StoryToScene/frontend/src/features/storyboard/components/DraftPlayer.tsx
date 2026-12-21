@@ -144,16 +144,32 @@ export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: Dra
       {/* Trình phát */}
       <div className={cn('relative overflow-hidden rounded-xl bg-black text-white', fullscreen && 'grid place-items-center rounded-none')} ref={containerRef}>
         <div className={cn('relative w-full overflow-hidden', fullscreen && 'max-h-screen max-w-[calc(100vh*16/9)]')}>
-          <div className="origin-center will-change-transform" style={{ transform: status === 'ready' ? cameraTransform(current.movement, local / current.duration, current.number) : 'none' }}>
-            <ShotFrame className="rounded-none [&>span]:hidden" heading={scene?.heading ?? ''} shot={current} />
-          </div>
+          {current.clip?.videoUrl && status === 'ready' ? (
+            <video
+              autoPlay={playing}
+              className="aspect-video w-full bg-black object-cover"
+              key={current.clip.videoUrl}
+              loop
+              muted
+              playsInline
+              src={current.clip.videoUrl}
+            />
+          ) : (
+            <div className="origin-center will-change-transform" style={{ transform: status === 'ready' ? cameraTransform(current.movement, local / current.duration, current.number) : 'none' }}>
+              <ShotFrame className="rounded-none [&>span]:hidden" heading={scene?.heading ?? ''} shot={current} />
+            </div>
+          )}
 
           {/* Nhãn trên cùng */}
           <div className="absolute left-3 top-3 flex flex-wrap gap-1.5 text-[11px] font-semibold">
             <span className="rounded bg-black/65 px-2 py-0.5">
               {dp.position(currentIndex + 1, shots.length)}
             </span>
-            {current.clip && status === 'ready' && <span className="rounded bg-[#39b536] px-2 py-0.5">{videoModelById(current.clip.model).label}</span>}
+            {current.clip && status === 'ready' && (
+              <span className="rounded bg-[#39b536] px-2 py-0.5">
+                {current.clip.modelDisplayName || videoModelById(current.clip.model).label}
+              </span>
+            )}
           </div>
 
           {/* Cú máy chưa có clip */}

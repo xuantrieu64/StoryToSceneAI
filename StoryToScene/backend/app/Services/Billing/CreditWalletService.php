@@ -3,6 +3,7 @@
 namespace App\Services\Billing;
 
 use App\Exceptions\QuotaExceededException;
+use App\Models\AiJob;
 use App\Models\AiModel;
 use App\Models\CreditReservation;
 use App\Models\CreditTransaction;
@@ -274,6 +275,38 @@ class CreditWalletService
     }
 
     /**
+     * Cộng thêm Điểm tạo video định kỳ 30 ngày cho gói nhiều tháng đang còn hiệu lực (idempotent theo unique_key).
+     */
+    public function grantCycleRolloverCreditsInTransaction(User $user, Plan $plan, string $uniqueKey): CreditWallet
+    {
+        $wallet = $this->lockOrCreateWalletForUser($user->id);
+
+        if (CreditTransaction::where('unique_key', $uniqueKey)->exists()) {
+            return $wallet;
+        }
+
+        $addedPlanCredits = max(0, (int) $plan->included_video_credits);
+        if ($addedPlanCredits <= 0) {
+            return $wallet;
+        }
+
+        $wallet->update([
+            'plan_credits' => (int) $wallet->plan_credits + $addedPlanCredits,
+        ]);
+
+        $this->recordTransaction($wallet, [
+            'type' => 'PLAN_RENEW',
+            'plan_credits_change' => $addedPlanCredits,
+            'held_plan_credits_change' => 0,
+            'usable_credits_change' => 0,
+            'held_credits_change' => 0,
+            'unique_key' => $uniqueKey,
+        ]);
+
+        return $wallet->fresh();
+    }
+
+    /**
      * Tính toán số cú máy tối đa có thể tạo video trong batch dựa trên số dư khả dụng (Tình huống 3).
      *
      * @return array{available_credits: int, allowed_shots: int, skipped_shots: int, required_credits: int, credits_per_shot: int}
@@ -367,6 +400,107 @@ class CreditWalletService
         }
 
         return $reservation->fresh() ?? $reservation;
+    }
+
+    /**
+     * Đảm bảo phiếu đặt cọc đang ở trạng thái `holding` và đủ Điểm trước khi gọi API tạo video bên ngoài.
+     * Nếu phiếu đã bị `credits:reconcile-expired` thu hồi (`released`) do hàng đợi quá 60 phút,
+     * thực hiện giữ lại Điểm trong lock trước khi tốn chi phí gọi API & upload file.
+     */
+    public function ensureActiveHoldingReservation(
+        User $user,
+        AiJob $aiJob,
+        ?CreditReservation $reservation,
+        int $requiredShotCost,
+        int $preferredTotalCost,
+        string $attemptSuffix
+    ): CreditReservation {
+        if ($requiredShotCost <= 0) {
+            throw new \InvalidArgumentException('Số điểm tối thiểu cần giữ phải lớn hơn 0.');
+        }
+
+        if ($reservation === null) {
+            throw new \RuntimeException('Không tìm thấy phiếu đặt cọc Điểm cho tác vụ tạo video.');
+        }
+
+        return $this->withUserWalletLock($user->id, function () use (
+            $user,
+            $aiJob,
+            $reservation,
+            $requiredShotCost,
+            $preferredTotalCost,
+            $attemptSuffix
+        ): CreditReservation {
+            /** @var CreditReservation $lockedReservation */
+            $lockedReservation = CreditReservation::where('id', $reservation->id)->lockForUpdate()->firstOrFail();
+            /** @var CreditWallet $wallet */
+            $wallet = $this->lockOrCreateWalletForUser($user->id);
+
+            $nextExpiry = now()->addMinutes(self::RESERVATION_TTL_MINUTES);
+
+            if ($lockedReservation->status === 'holding') {
+                if ((int) $lockedReservation->held_amount < $requiredShotCost) {
+                    throw new QuotaExceededException(
+                        "Số điểm đang tạm giữ không đủ để tạo tiếp cú máy (cần {$requiredShotCost} Điểm, còn {$lockedReservation->held_amount} Điểm)."
+                    );
+                }
+
+                if ($lockedReservation->expires_at === null || $lockedReservation->expires_at->lessThan($nextExpiry)) {
+                    $lockedReservation->update(['expires_at' => $nextExpiry]);
+                }
+
+                return $lockedReservation->fresh();
+            }
+
+            if ($lockedReservation->status !== 'released') {
+                throw new \RuntimeException('Phiếu tạm giữ Điểm không còn khả dụng để tiếp tục tạo video.');
+            }
+
+            $planAvailable = (int) $wallet->plan_credits;
+            $purchasedAvailable = (int) $wallet->usable_credits;
+            $totalAvailable = $planAvailable + $purchasedAvailable;
+
+            if ($totalAvailable < $requiredShotCost) {
+                throw new QuotaExceededException(
+                    "Phiếu đặt cọc đã hết hạn khi chờ hàng đợi và số dư hiện tại không đủ để giữ lại ({$requiredShotCost} Điểm, hiện còn {$totalAvailable} Điểm)."
+                );
+            }
+
+            $reholdAmount = min(max($requiredShotCost, $preferredTotalCost), $totalAvailable);
+            $fromPlan = min($reholdAmount, $planAvailable);
+            $fromPurchased = $reholdAmount - $fromPlan;
+
+            $wallet->update([
+                'plan_credits' => $planAvailable - $fromPlan,
+                'held_plan_credits' => (int) $wallet->held_plan_credits + $fromPlan,
+                'usable_credits' => $purchasedAvailable - $fromPurchased,
+                'held_credits' => (int) $wallet->held_credits + $fromPurchased,
+            ]);
+
+            $lockedReservation->update([
+                'held_amount' => $reholdAmount,
+                'held_plan_amount' => $fromPlan,
+                'held_purchased_amount' => $fromPurchased,
+                'status' => 'holding',
+                'expires_at' => $nextExpiry,
+                'finished_at' => null,
+            ]);
+
+            $resolvedKey = "rehold_job_{$aiJob->id}_res_{$lockedReservation->id}_{$attemptSuffix}";
+            if (! CreditTransaction::where('unique_key', $resolvedKey)->exists()) {
+                $this->recordTransaction($wallet, [
+                    'reservation_id' => $lockedReservation->id,
+                    'type' => 'HOLD',
+                    'plan_credits_change' => -$fromPlan,
+                    'held_plan_credits_change' => $fromPlan,
+                    'usable_credits_change' => -$fromPurchased,
+                    'held_credits_change' => $fromPurchased,
+                    'unique_key' => $resolvedKey,
+                ]);
+            }
+
+            return $lockedReservation->fresh();
+        });
     }
 
     /**

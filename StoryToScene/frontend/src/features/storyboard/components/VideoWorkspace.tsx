@@ -24,8 +24,7 @@ import {
 } from '../lib/clips'
 import { hasFrameImage } from '../lib/frames'
 import { allShots, CLIP_LENGTHS, formatClock, sceneCharacters, sceneTitle, type ExportSettings, type Shot, type Storyboard, type VideoSettings } from '../lib/storyboard-storage'
-import { voiceLines, voiceStatus } from '../lib/voice'
-import { loadVoiceSettings } from '../lib/voice-settings'
+import { voiceLines, voiceStatusFromBackend } from '../lib/voice'
 import { ClipPreviewDialog } from './ClipPreviewDialog'
 import { DraftPlayer } from './DraftPlayer'
 import { ExportDialog } from './ExportDialog'
@@ -78,7 +77,7 @@ const slug = (value: string) =>
  * tổng quan clip · bản dựng 3 làn · danh sách cú máy theo cảnh · xem thử · xuất phim. Chỉ mô phỏng.
  */
 export function VideoWorkspace({
-  projectId,
+  projectId: _projectId,
   storyboard,
   episodeLabel,
   now,
@@ -102,14 +101,13 @@ export function VideoWorkspace({
   const [recording, setRecording] = useState<Set<number>>(new Set())
   const [confirmAll, setConfirmAll] = useState(false)
   const [confirmRegenShot, setConfirmRegenShot] = useState<number | null>(null)
-  const voiceSettings = loadVoiceSettings(projectId)
   const stats = clipStats(storyboard, now)
   const missing = shotsMissingClips(storyboard, now)
   const shots = allShots(storyboard)
   const missingWithFrame = missing.filter((num) => Boolean(shots.find((shot) => shot.number === num)?.image))
   const jobPercent = progress !== null ? Math.min(100, Math.max(0, progress)) : null
   const lines = voiceLines(storyboard)
-  const voiceReady = lines.filter((line) => voiceStatus(line, voiceSettings, now) === 'ready').length
+  const voiceReady = lines.filter((line) => voiceStatusFromBackend(line) === 'ready').length
   const settings = defaultExportSettings(storyboard)
   const exporting = activeExport
     ? activeExport.render_status === 'PENDING' || activeExport.render_status === 'RENDERING'
@@ -356,7 +354,7 @@ export function VideoWorkspace({
 
       <DraftPlayer now={now} onSelectShot={select} selectedShot={selected} storyboard={storyboard} />
 
-      <VideoTimeline now={now} onSelectShot={select} selectedShot={selected} storyboard={storyboard} voiceSettings={voiceSettings} />
+      <VideoTimeline now={now} onSelectShot={select} selectedShot={selected} storyboard={storyboard} />
 
       {/* Danh sách cú máy theo cảnh */}
       {storyboard.scenes.map((scene) => {

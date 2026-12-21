@@ -223,6 +223,29 @@ class AdminSubscriptionService
             $now = CarbonImmutable::now();
             $durationDays = max(1, (int) ($plan->duration_days ?: 30));
 
+            $activeHigherSub = UserSubscription::query()
+                ->with('plan')
+                ->where('user_id', $user->id)
+                ->where('id', '!=', $order->id)
+                ->where('payment_status', UserSubscription::STATUS_PAID)
+                ->whereNotNull('end_date')
+                ->where('end_date', '>', $now)
+                ->orderByDesc('end_date')
+                ->lockForUpdate()
+                ->get()
+                ->first(fn (UserSubscription $sub) => $sub->plan !== null && (float) $sub->plan->price_vnd > (float) $plan->price_vnd);
+
+            if ($activeHigherSub !== null) {
+                throw new SubscriptionOrderException(
+                    'plan_downgrade_blocked',
+                    __('Tài khoản đang có gói cao hơn (:current, hạn đến :date). Không thể kích hoạt đơn gói thấp hơn gây ghi đè hạ cấp.', [
+                        'current' => $activeHigherSub->plan?->name ?? 'cao hơn',
+                        'date' => $activeHigherSub->end_date?->format('d/m/Y') ?? '',
+                    ]),
+                    422
+                );
+            }
+
             /** @var UserSubscription|null $activePaidSamePlan */
             $activePaidSamePlan = UserSubscription::query()
                 ->where('user_id', $user->id)

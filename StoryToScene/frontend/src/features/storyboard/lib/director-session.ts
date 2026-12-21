@@ -47,6 +47,27 @@ export function pushMessage(projectId: string, role: DirectorMessage['role'], te
   }))
 }
 
+export function hydrateMessages(
+  projectId: string,
+  serverMessages: Array<{ sender: string; message_text: string }>,
+) {
+  if (!Array.isArray(serverMessages) || serverMessages.length === 0) return
+
+  updateSession(projectId, (session) => {
+    let nextId = session.nextId
+    const mapped: DirectorMessage[] = [
+      { id: 0, role: 'assistant', text: DIRECTOR_GREETING },
+      ...serverMessages.map((msg) => ({
+        id: nextId++,
+        role: (msg.sender === 'user' ? 'user' : 'assistant') as DirectorMessage['role'],
+        text: msg.message_text,
+      })),
+    ]
+
+    return { messages: mapped, nextId }
+  })
+}
+
 export function resetConversation(projectId: string) {
   updateSession(projectId, (session) => ({ messages: [{ id: session.nextId, role: 'assistant', text: DIRECTOR_GREETING }], nextId: session.nextId + 1 }))
 }

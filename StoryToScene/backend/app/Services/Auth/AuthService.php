@@ -27,13 +27,12 @@ class AuthService
         $email = mb_strtolower(trim($data['email']));
 
         $user = DB::transaction(function () use ($data, $email): User {
-            $verifiedUser = User::query()
+            $existingUser = User::withTrashed()
                 ->where('email', $email)
-                ->whereNotNull('email_verified_at')
                 ->lockForUpdate()
                 ->first();
 
-            if ($verifiedUser !== null) {
+            if ($existingUser !== null && ($existingUser->trashed() || $existingUser->email_verified_at !== null)) {
                 throw new AuthException(
                     AuthErrorCode::EMAIL_ALREADY_REGISTERED,
                     __('Không thể đăng ký bằng email này.'),
@@ -41,11 +40,7 @@ class AuthService
                 );
             }
 
-            $user = User::query()
-                ->where('email', $email)
-                ->whereNull('email_verified_at')
-                ->lockForUpdate()
-                ->first();
+            $user = $existingUser;
 
             if ($user === null) {
                 $user = new User;

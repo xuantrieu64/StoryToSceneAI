@@ -24,7 +24,7 @@ import { scriptHeading, loadScripts, saveScripts, type Script } from '@/features
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
 import { hasScriptContent } from '../lib/build-storyboard'
 import { parseDirectorCommand } from '../lib/director-commands'
-import { pushMessage, resetConversation, updateSession, useDirectorSession } from '../lib/director-session'
+import { hydrateMessages, pushMessage, resetConversation, updateSession, useDirectorSession } from '../lib/director-session'
 import { framesDeadline, pendingShots, shotsMissingFrames } from '../lib/frames'
 import { allShots, formatDuration, loadStoryboards, replaceStoryboards, saveStoryboard, totalDuration, updateShot, type ExportSettings, type ShotPatch, type Storyboard, type VideoSettings } from '../lib/storyboard-storage'
 import {
@@ -157,6 +157,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
         replaceStoryboards(projectId, nextBoards)
         saveScripts(projectId, syncedScripts)
+        hydrateMessages(projectId, data.messages)
         setVersion((v) => v + 1)
       })
       .catch(() => {
@@ -348,11 +349,18 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       return false
     }
     persistChange()
-    void storyboardService.updateShot(projectId, episode.id, shotNumber, patch).catch((error) => {
-      if (isApiError(error)) {
-        toast.error(error.message)
-      }
-    })
+    void storyboardService
+      .updateShot(projectId, episode.id, shotNumber, patch)
+      .then((apiBoard) => {
+        const latest = loadStoryboards(projectId)[episode.id] ?? updated
+        saveStoryboard(projectId, mapApiStoryboardToFrontend(apiBoard, latest.aspectRatio, latest))
+        persistChange()
+      })
+      .catch((error) => {
+        if (isApiError(error)) {
+          toast.error(error.message)
+        }
+      })
     toast.success(dir.shotSaved(shotNumber))
     return true
   }
@@ -447,6 +455,16 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     const updated = board ? updateShot(board, shotNumber, { characters: names }) : null
     if (!updated || !saveStoryboard(projectId, updated)) return false
     persistChange()
+    void storyboardService
+      .updateShot(projectId, episode.id, shotNumber, { characters: names })
+      .then((apiBoard) => {
+        const latest = loadStoryboards(projectId)[episode.id] ?? updated
+        saveStoryboard(projectId, mapApiStoryboardToFrontend(apiBoard, latest.aspectRatio, latest))
+        persistChange()
+      })
+      .catch((error) => {
+        if (isApiError(error)) toast.error(error.message)
+      })
     return true
   }
 
@@ -814,8 +832,11 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
         }
       }
       persistChange()
-      const lastAssistant = [...res.messages].reverse().find((m) => m.sender === 'assistant')
-      say(lastAssistant?.message_text ?? dir.boardUpdated)
+      if (res.messages.length > 0) {
+        hydrateMessages(projectId, res.messages)
+      } else {
+        say(dir.boardUpdated)
+      }
     } catch (error) {
       const msg = isApiError(error) ? error.message : dir.connectFailed
       say(msg, 'error')

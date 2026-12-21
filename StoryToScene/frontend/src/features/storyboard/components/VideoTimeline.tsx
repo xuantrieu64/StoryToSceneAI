@@ -3,14 +3,13 @@ import { Mic, Pause, Play, SkipBack, Video, Volume2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { clipProgress, clipStatus, type ClipStatus } from '../lib/clips'
 import { formatClock, sceneTitle, shotSizeLabel, totalDuration, type Storyboard } from '../lib/storyboard-storage'
-import { sceneVoiceLines, voiceStatus } from '../lib/voice'
-import { speakerLabel, type VoiceSetting } from '../lib/voice-settings'
+import { sceneVoiceLines, voiceStatusFromBackend } from '../lib/voice'
+import { speakerLabel } from '../lib/voice-settings'
 import { useT } from '@/i18n'
 
 type VideoTimelineProps = {
   storyboard: Storyboard
   now: number
-  voiceSettings: Record<string, VoiceSetting>
   selectedShot: number | null
   onSelectShot: (shotNumber: number) => void
 }
@@ -39,7 +38,7 @@ const CLIP_BLOCK: Record<ClipStatus, string> = {
  * Vị trí / độ rộng theo % tổng thời lượng nên tự cập nhật khi thời lượng cú máy đổi. Vạch phát kéo được,
  * phát / tạm dừng chạy vạch theo thời gian thực và chọn cú máy dưới vạch.
  */
-export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, onSelectShot }: VideoTimelineProps) {
+export function VideoTimeline({ storyboard, now, selectedShot, onSelectShot }: VideoTimelineProps) {
   const tr = useT()
   const v = tr.storyboard.videoTimeline
   const total = Math.max(1, totalDuration(storyboard))
@@ -254,7 +253,7 @@ export function VideoTimeline({ storyboard, now, voiceSettings, selectedShot, on
                       const shotLines = lines.filter((line) => line.shot.id === shot.id)
                       if (shotLines.length === 0) return null
                       const start = placed.find((item) => item.shot.id === shot.id)?.start ?? 0
-                      const ready = shotLines.every((line) => voiceStatus(line, voiceSettings, now) === 'ready')
+                      const ready = shotLines.every((line) => voiceStatusFromBackend(line) === 'ready')
                       return (
                         <button
                           className={cn(

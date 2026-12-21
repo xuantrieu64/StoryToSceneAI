@@ -9,13 +9,17 @@ use App\Models\Project;
 use App\Models\ProjectAsset;
 use App\Models\Scene;
 use App\Models\Shot;
+use App\Models\ShotImageVariant;
 use App\Models\Storyboard;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\GeminiService;
+use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class StoryboardService
@@ -291,13 +295,14 @@ class StoryboardService
             ->get()
             ->keyBy(fn (ProjectAsset $asset) => mb_strtolower(trim($asset->name)));
 
-        DB::transaction(function () use ($storyboard, $shot, $data, $characterAssets) {
+        DB::transaction(function () use ($project, $storyboard, $shot, $data, $characterAssets) {
             $updates = array_intersect_key($data, array_flip([
                 'description',
                 'visual_prompt',
                 'motion_prompt',
                 'shot_size',
                 'camera_movement',
+                'transition',
                 'dialogue_kind',
                 'speaker_name',
                 'dialogue_text',
@@ -312,6 +317,15 @@ class StoryboardService
                 $updates['speaker_asset_id'] = $speaker
                     ? $characterAssets->get(mb_strtolower($speaker))?->id
                     : null;
+            }
+
+            if (! empty($data['remove_image'])) {
+                $updates['active_image_variant_id'] = null;
+            } elseif (! empty($data['image_data_url']) && is_string($data['image_data_url'])) {
+                $uploadedVariant = $this->storeUploadedShotImage($project, $shot, $data['image_data_url']);
+                if ($uploadedVariant !== null) {
+                    $updates['active_image_variant_id'] = $uploadedVariant->id;
+                }
             }
 
             if (! empty($updates)) {
@@ -376,6 +390,10 @@ class StoryboardService
             ]);
 
             if ($storyboard && ! empty($shotUpdates)) {
+                $characterAssets = $project->assets()
+                    ->get(['id', 'name'])
+                    ->keyBy(fn ($a) => mb_strtolower(trim((string) $a->name)));
+
                 foreach ($shotUpdates as $update) {
                     if (! is_array($update) || empty($update['shot_number'])) {
                         continue;
@@ -390,6 +408,7 @@ class StoryboardService
                         'motion_prompt',
                         'shot_size',
                         'camera_movement',
+                        'transition',
                         'dialogue_kind',
                         'speaker_name',
                         'dialogue_text',
@@ -397,6 +416,8 @@ class StoryboardService
                         'sound_fx_description',
                         'duration_seconds',
                     ]));
+
+                    $fields = $this->sanitizeShotUpdateFields($fields, $characterAssets);
                     if (! empty($fields)) {
                         $shot->update($fields);
                     }
@@ -616,5 +637,116 @@ PROMPT;
         if ($episode->project_id !== $project->id) {
             throw new AuthorizationException('Tập kịch bản không thuộc dự án này.');
         }
+    }
+
+    /**
+     * Làm sạch và giới hạn độ dài các trường `shot_updates` từ Gemini AI trước khi ghi xuống DB.
+     *
+     * @param  array<string, mixed>  $fields
+     * @param  \Illuminate\Support\Collection<string, \App\Models\ProjectAsset>  $characterAssets
+     * @return array<string, mixed>
+     */
+    private function sanitizeShotUpdateFields(array $fields, $characterAssets): array
+    {
+        $sanitized = [];
+
+        foreach (['description', 'visual_prompt', 'motion_prompt', 'dialogue_text'] as $textCol) {
+            if (array_key_exists($textCol, $fields) && $fields[$textCol] !== null) {
+                $sanitized[$textCol] = trim((string) $fields[$textCol]);
+            }
+        }
+
+        if (array_key_exists('shot_size', $fields) && $fields['shot_size'] !== null) {
+            $sanitized['shot_size'] = mb_substr(trim((string) $fields['shot_size']), 0, 30);
+        }
+
+        if (array_key_exists('camera_movement', $fields) && $fields['camera_movement'] !== null) {
+            $sanitized['camera_movement'] = mb_substr(trim((string) $fields['camera_movement']), 0, 100);
+        }
+
+        if (array_key_exists('transition', $fields)) {
+            $val = trim((string) ($fields['transition'] ?? ''));
+            $sanitized['transition'] = $val !== '' ? mb_substr($val, 0, 100) : null;
+        }
+
+        if (array_key_exists('delivery', $fields)) {
+            $val = trim((string) ($fields['delivery'] ?? ''));
+            $sanitized['delivery'] = $val !== '' ? mb_substr($val, 0, 100) : null;
+        }
+
+        if (array_key_exists('sound_fx_description', $fields)) {
+            $val = trim((string) ($fields['sound_fx_description'] ?? ''));
+            $sanitized['sound_fx_description'] = $val !== '' ? mb_substr($val, 0, 500) : null;
+        }
+
+        if (array_key_exists('dialogue_kind', $fields)) {
+            $kind = strtolower(trim((string) $fields['dialogue_kind']));
+            if (in_array($kind, ['none', 'dialogue', 'narration'], true)) {
+                $sanitized['dialogue_kind'] = $kind;
+            }
+        }
+
+        if (array_key_exists('speaker_name', $fields)) {
+            $speaker = trim((string) ($fields['speaker_name'] ?? ''));
+            $speaker = $speaker !== '' ? mb_substr($speaker, 0, 100) : null;
+            $sanitized['speaker_name'] = $speaker;
+            $matched = $speaker !== null ? $characterAssets->get(mb_strtolower($speaker)) : null;
+            $sanitized['speaker_asset_id'] = $matched?->id;
+        }
+
+        if (array_key_exists('duration_seconds', $fields) && is_numeric($fields['duration_seconds'])) {
+            $sanitized['duration_seconds'] = round(max(1.0, min(60.0, (float) $fields['duration_seconds'])), 2);
+        }
+
+        return $sanitized;
+    }
+
+    private function storeUploadedShotImage(Project $project, Shot $shot, string $dataUrl): ?ShotImageVariant
+    {
+        if (! preg_match('/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/is', trim($dataUrl), $matches)) {
+            throw ValidationException::withMessages([
+                'image_data_url' => ['Định dạng ảnh tải lên không hợp lệ (chỉ hỗ trợ PNG, JPG, WEBP).'],
+            ]);
+        }
+
+        $mimeType = strtolower($matches[1]);
+        $base64 = $matches[2];
+        $cloudinary = app(CloudinaryService::class);
+
+        if ($cloudinary->isConfigured()) {
+            $stored = $cloudinary->uploadBase64Image(
+                $base64,
+                $mimeType,
+                "storytoscene/projects/{$project->id}/frames/shot-{$shot->id}"
+            );
+        } else {
+            $ext = match ($mimeType) {
+                'image/jpeg', 'image/jpg' => 'jpg',
+                'image/webp' => 'webp',
+                default => 'png',
+            };
+            $relativePath = "frame-images/project-{$project->id}/shot-{$shot->id}-".Str::uuid().".{$ext}";
+            $binary = base64_decode($base64, true);
+            if ($binary === false) {
+                throw ValidationException::withMessages([
+                    'image_data_url' => ['Dữ liệu ảnh base64 không hợp lệ.'],
+                ]);
+            }
+            Storage::disk('public')->put($relativePath, $binary);
+            $stored = [
+                'url' => Storage::disk('public')->url($relativePath),
+                'public_id' => 'local/'.$relativePath,
+            ];
+        }
+
+        return ShotImageVariant::create([
+            'shot_id' => $shot->id,
+            'image_url' => $stored['url'],
+            'cloudinary_public_id' => $stored['public_id'],
+            'prompt_used' => 'Tải lên thủ công bởi người dùng',
+            'tier' => 'manual',
+            'reference_image_ids_json' => [],
+            'ai_job_id' => null,
+        ]);
     }
 }

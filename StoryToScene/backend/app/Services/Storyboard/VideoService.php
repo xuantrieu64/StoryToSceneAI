@@ -20,6 +20,7 @@ use App\Services\Billing\CreditWalletService;
 use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -132,140 +133,176 @@ class VideoService
             throw new \RuntimeException('Không tìm thấy cú máy phù hợp trong bảng phân cảnh của tập này.');
         }
 
-        $existingJob = AiJob::query()
-            ->where('project_id', $project->id)
-            ->where('job_type', 'generate_videos')
-            ->where('subject_type', 'episode')
-            ->where('subject_id', $episode->id)
-            ->whereIn('status', ['QUEUED', 'RUNNING'])
-            ->latest('created_at')
-            ->first();
-
-        if ($existingJob) {
-            return [
-                'ai_job' => $existingJob,
-                'already_up_to_date' => false,
-                'allowed_shots' => count($existingJob->payload_json['shot_numbers'] ?? []),
-                'skipped_due_to_credits' => 0,
-                'skipped_missing_frame' => [],
-                'skipped_up_to_date' => [],
-                'reserved_credits' => (int) ($existingJob->payload_json['reserved_credits'] ?? 0),
-                'warnings' => [],
-            ];
-        }
-
-        $project->loadMissing('context');
-        $defaultModel = $this->resolveVideoModel($modelCode);
-        $resolvedShotModels = $this->resolvePerShotModels($targets, $defaultModel, $shotModels);
-
-        $preFlight = $this->runPerShotPreFlight(
-            $project,
-            $storyboard,
-            $targets,
-            $isExplicitSelection,
-            $resolvedShotModels
-        );
-
-        $eligible = $preFlight['eligible'];
-
-        if ($eligible->isEmpty()) {
-            if (! empty($preFlight['skipped_up_to_date']) && empty($preFlight['skipped_missing_frame'])) {
-                return [
-                    'ai_job' => null,
-                    'already_up_to_date' => true,
-                    'allowed_shots' => 0,
-                    'skipped_due_to_credits' => 0,
-                    'skipped_missing_frame' => [],
-                    'skipped_up_to_date' => $preFlight['skipped_up_to_date'],
-                    'reserved_credits' => 0,
-                    'warnings' => $preFlight['warnings'],
-                ];
-            }
-
-            throw new \RuntimeException('Cú máy chưa có khung hình ở Bước 6. Vui lòng tạo hoặc chọn khung hình trước khi tạo video.');
-        }
-
-        $shotCosts = $eligible->map(fn (array $item) => (int) $item['cost'])->all();
-        $allowance = $this->creditWalletService->calculateDynamicBatchAllowance($user, $shotCosts);
-
-        if ($allowance['allowed_count'] <= 0) {
-            $firstCost = (int) ($shotCosts[0] ?? 1);
-            throw new QuotaExceededException(
-                "Không đủ Điểm tạo video (cần {$firstCost} Điểm cho cú máy đầu tiên, hiện còn {$allowance['available_credits']} Điểm). Bạn có thể chuyển sang model Economy / Free Test hoặc nâng cấp gói."
-            );
-        }
-
-        $plannedItems = $eligible->take($allowance['allowed_count'])->values();
-        $plannedShotNumbers = $plannedItems->map(fn (array $item) => (int) $item['shot']->shot_number)->values()->all();
-        $shotPlans = [];
-        foreach ($plannedItems as $item) {
-            $shotNum = (int) $item['shot']->shot_number;
-            $shotPlans[$shotNum] = [
-                'model_id' => (int) $item['model']->id,
-                'model_code' => $item['model']->model_code,
-                'cost' => (int) $item['cost'],
-            ];
-        }
-
-        $reservedCredits = (int) $allowance['required_credits'];
-
-        $aiJob = DB::transaction(function () use (
+        return Cache::lock("dispatch:generate_videos:ep:{$episode->id}", 10)->block(5, function () use (
             $user,
             $project,
             $episode,
-            $defaultModel,
-            $plannedShotNumbers,
-            $shotPlans,
-            $reservedCredits,
-            $preFlight,
-            $allowance
+            $storyboard,
+            $targets,
+            $isExplicitSelection,
+            $modelCode,
+            $shotModels
         ) {
-            $aiJob = AiJob::create([
-                'user_id' => $user->id,
-                'project_id' => $project->id,
-                'ai_model_id' => $defaultModel->id,
-                'job_type' => 'generate_videos',
-                'subject_type' => 'episode',
-                'subject_id' => $episode->id,
-                'status' => 'QUEUED',
-                'progress' => 0,
-                'payload_json' => [
-                    'episode_id' => $episode->id,
-                    'shot_numbers' => $plannedShotNumbers,
-                    'shot_plans' => $shotPlans,
-                    'unit_cost' => (int) $defaultModel->credits_per_unit,
-                    'reserved_credits' => $reservedCredits,
-                    'skipped_due_to_credits' => $allowance['skipped_count'],
-                    'skipped_missing_frame' => $preFlight['skipped_missing_frame'],
-                    'skipped_up_to_date' => $preFlight['skipped_up_to_date'],
-                    'warnings' => $preFlight['warnings'],
-                ],
-            ]);
+            $activeJobs = AiJob::query()
+                ->where('project_id', $project->id)
+                ->where('job_type', 'generate_videos')
+                ->where('subject_type', 'episode')
+                ->where('subject_id', $episode->id)
+                ->whereIn('status', ['QUEUED', 'RUNNING'])
+                ->latest('created_at')
+                ->get();
 
-            if ($reservedCredits > 0) {
-                $this->creditWalletService->reserveVideoCredits(
-                    $user,
-                    $aiJob->id,
-                    $reservedCredits,
-                    "reserve_video_job_{$aiJob->id}"
+            $coveredShotNumbers = [];
+            $coveringJob = null;
+            foreach ($activeJobs as $job) {
+                $jobShots = array_map('intval', (array) ($job->payload_json['shot_numbers'] ?? []));
+                if (empty($jobShots)) {
+                    return [
+                        'ai_job' => $job,
+                        'already_up_to_date' => false,
+                        'allowed_shots' => count($job->payload_json['shot_numbers'] ?? []),
+                        'skipped_due_to_credits' => 0,
+                        'skipped_missing_frame' => [],
+                        'skipped_up_to_date' => [],
+                        'reserved_credits' => (int) ($job->payload_json['reserved_credits'] ?? 0),
+                        'warnings' => [],
+                    ];
+                }
+                $coveredShotNumbers = array_merge($coveredShotNumbers, $jobShots);
+                $coveringJob ??= $job;
+            }
+            $coveredShotNumbers = array_values(array_unique($coveredShotNumbers));
+
+            $uncoveredTargets = $targets->filter(
+                fn (Shot $s) => ! in_array((int) $s->shot_number, $coveredShotNumbers, true)
+            )->values();
+
+            if ($uncoveredTargets->isEmpty() && $coveringJob !== null) {
+                return [
+                    'ai_job' => $coveringJob,
+                    'already_up_to_date' => false,
+                    'allowed_shots' => count($coveringJob->payload_json['shot_numbers'] ?? []),
+                    'skipped_due_to_credits' => 0,
+                    'skipped_missing_frame' => [],
+                    'skipped_up_to_date' => [],
+                    'reserved_credits' => (int) ($coveringJob->payload_json['reserved_credits'] ?? 0),
+                    'warnings' => [],
+                ];
+            }
+
+            $project->loadMissing('context');
+            $defaultModel = $this->resolveVideoModel($modelCode);
+            $resolvedShotModels = $this->resolvePerShotModels($uncoveredTargets, $defaultModel, $shotModels);
+
+            $preFlight = $this->runPerShotPreFlight(
+                $project,
+                $storyboard,
+                $uncoveredTargets,
+                $isExplicitSelection,
+                $resolvedShotModels
+            );
+
+            $eligible = $preFlight['eligible'];
+
+            if ($eligible->isEmpty()) {
+                if (! empty($preFlight['skipped_up_to_date']) && empty($preFlight['skipped_missing_frame'])) {
+                    return [
+                        'ai_job' => null,
+                        'already_up_to_date' => true,
+                        'allowed_shots' => 0,
+                        'skipped_due_to_credits' => 0,
+                        'skipped_missing_frame' => [],
+                        'skipped_up_to_date' => $preFlight['skipped_up_to_date'],
+                        'reserved_credits' => 0,
+                        'warnings' => $preFlight['warnings'],
+                    ];
+                }
+
+                throw new \RuntimeException('Cú máy chưa có khung hình ở Bước 6. Vui lòng tạo hoặc chọn khung hình trước khi tạo video.');
+            }
+
+            $shotCosts = $eligible->map(fn (array $item) => (int) $item['cost'])->all();
+            $allowance = $this->creditWalletService->calculateDynamicBatchAllowance($user, $shotCosts);
+
+            if ($allowance['allowed_count'] <= 0) {
+                $firstCost = (int) ($shotCosts[0] ?? 1);
+                throw new QuotaExceededException(
+                    "Không đủ Điểm tạo video (cần {$firstCost} Điểm cho cú máy đầu tiên, hiện còn {$allowance['available_credits']} Điểm). Bạn có thể chuyển sang model Economy / Free Test hoặc nâng cấp gói."
                 );
             }
 
-            GenerateShotVideosJob::dispatch($aiJob->id)->afterCommit();
+            $plannedItems = $eligible->take($allowance['allowed_count'])->values();
+            $plannedShotNumbers = $plannedItems->map(fn (array $item) => (int) $item['shot']->shot_number)->values()->all();
+            $shotPlans = [];
+            foreach ($plannedItems as $item) {
+                $shotNum = (int) $item['shot']->shot_number;
+                $shotPlans[$shotNum] = [
+                    'model_id' => (int) $item['model']->id,
+                    'model_code' => $item['model']->model_code,
+                    'cost' => (int) $item['cost'],
+                ];
+            }
 
-            return $aiJob;
+            $reservedCredits = (int) $allowance['required_credits'];
+
+            $aiJob = DB::transaction(function () use (
+                $user,
+                $project,
+                $episode,
+                $defaultModel,
+                $plannedShotNumbers,
+                $shotPlans,
+                $reservedCredits,
+                $preFlight,
+                $allowance
+            ) {
+                $aiJob = AiJob::create([
+                    'user_id' => $user->id,
+                    'project_id' => $project->id,
+                    'ai_model_id' => $defaultModel->id,
+                    'job_type' => 'generate_videos',
+                    'subject_type' => 'episode',
+                    'subject_id' => $episode->id,
+                    'status' => 'QUEUED',
+                    'progress' => 0,
+                    'payload_json' => [
+                        'episode_id' => $episode->id,
+                        'shot_numbers' => $plannedShotNumbers,
+                        'shot_plans' => $shotPlans,
+                        'unit_cost' => (int) $defaultModel->credits_per_unit,
+                        'reserved_credits' => $reservedCredits,
+                        'skipped_due_to_credits' => $allowance['skipped_count'],
+                        'skipped_missing_frame' => $preFlight['skipped_missing_frame'],
+                        'skipped_up_to_date' => $preFlight['skipped_up_to_date'],
+                        'warnings' => $preFlight['warnings'],
+                    ],
+                ]);
+
+                if ($reservedCredits > 0) {
+                    $this->creditWalletService->reserveVideoCredits(
+                        $user,
+                        $aiJob->id,
+                        $reservedCredits,
+                        "reserve_video_job_{$aiJob->id}"
+                    );
+                }
+
+                GenerateShotVideosJob::dispatch($aiJob->id)->afterCommit();
+
+                return $aiJob;
+            });
+
+            return [
+                'ai_job' => $aiJob,
+                'already_up_to_date' => false,
+                'allowed_shots' => count($plannedShotNumbers),
+                'skipped_due_to_credits' => $allowance['skipped_count'],
+                'skipped_missing_frame' => $preFlight['skipped_missing_frame'],
+                'skipped_up_to_date' => $preFlight['skipped_up_to_date'],
+                'reserved_credits' => $reservedCredits,
+                'warnings' => $preFlight['warnings'],
+            ];
         });
-
-        return [
-            'ai_job' => $aiJob,
-            'already_up_to_date' => false,
-            'allowed_shots' => count($plannedShotNumbers),
-            'skipped_due_to_credits' => $allowance['skipped_count'],
-            'skipped_missing_frame' => $preFlight['skipped_missing_frame'],
-            'skipped_up_to_date' => $preFlight['skipped_up_to_date'],
-            'reserved_credits' => $reservedCredits,
-            'warnings' => $preFlight['warnings'],
-        ];
     }
 
     /**
@@ -428,14 +465,28 @@ class VideoService
                     $lipSync ? $shot->active_audio_id : null
                 );
 
-                if ($reservation && $reservation->status === 'holding') {
-                    $reservation = $this->creditWalletService->extendReservationExpiry($reservation, 60);
-                }
-
                 $attemptNumber++;
                 $startedAtHr = hrtime(true);
 
                 try {
+                    if ($shotCost > 0) {
+                        $remainingPreferredCost = $shotCost;
+                        foreach ($targets->slice($processedCount + 1) as $remShot) {
+                            $remPlan = $shotPlans[(string) $remShot->shot_number] ?? $shotPlans[(int) $remShot->shot_number] ?? null;
+                            $remainingPreferredCost += is_array($remPlan) && array_key_exists('cost', $remPlan)
+                                ? max(0, (int) $remPlan['cost'])
+                                : $shotCost;
+                        }
+                        $reservation = $this->creditWalletService->ensureActiveHoldingReservation(
+                            $user,
+                            $aiJob,
+                            $reservation,
+                            $shotCost,
+                            $remainingPreferredCost,
+                            "shot_{$shot->id}_att_{$attemptNumber}"
+                        );
+                    }
+
                     $driver = $this->videoProviderFactory->resolveDriver($shotModel);
                     $videoResult = $driver->generateShotVideo(
                         $shot->activeImageVariant->image_url,
@@ -464,45 +515,50 @@ class VideoService
                         'execution_time_ms' => $elapsedMs,
                     ]);
 
-                    $variant = DB::transaction(function () use (
-                        $aiJob,
-                        $shot,
-                        $shotModel,
-                        $stored,
-                        $motionPrompt,
-                        $clipDuration,
-                        $videoResult,
-                        $shotCost,
-                        $clipKey,
-                        $reservation
-                    ) {
-                        if ($reservation && $shotCost > 0) {
-                            $this->creditWalletService->commitVideoShot(
-                                $reservation,
-                                $shotCost,
-                                "video_commit_{$aiJob->id}_shot_{$shot->id}"
-                            );
-                        }
+                    try {
+                        $variant = DB::transaction(function () use (
+                            $aiJob,
+                            $shot,
+                            $shotModel,
+                            $stored,
+                            $motionPrompt,
+                            $clipDuration,
+                            $videoResult,
+                            $shotCost,
+                            $clipKey,
+                            $reservation
+                        ) {
+                            if ($reservation && $shotCost > 0) {
+                                $this->creditWalletService->commitVideoShot(
+                                    $reservation,
+                                    $shotCost,
+                                    "video_commit_{$aiJob->id}_shot_{$shot->id}"
+                                );
+                            }
 
-                        $variant = ShotVideoVariant::create([
-                            'shot_id' => $shot->id,
-                            'source_image_variant_id' => $shot->active_image_variant_id,
-                            'ai_model_id' => $shotModel->id,
-                            'video_url' => $stored['url'],
-                            'cloudinary_public_id' => $stored['public_id'],
-                            'motion_prompt_used' => $motionPrompt,
-                            'duration_seconds' => (float) ($videoResult['duration_seconds'] ?? $clipDuration),
-                            'credits_consumed' => $shotCost,
-                            'clip_key' => $clipKey,
-                            'ai_job_id' => $aiJob->id,
-                        ]);
+                            $variant = ShotVideoVariant::create([
+                                'shot_id' => $shot->id,
+                                'source_image_variant_id' => $shot->active_image_variant_id,
+                                'ai_model_id' => $shotModel->id,
+                                'video_url' => $stored['url'],
+                                'cloudinary_public_id' => $stored['public_id'],
+                                'motion_prompt_used' => $motionPrompt,
+                                'duration_seconds' => (float) ($videoResult['duration_seconds'] ?? $clipDuration),
+                                'credits_consumed' => $shotCost,
+                                'clip_key' => $clipKey,
+                                'ai_job_id' => $aiJob->id,
+                            ]);
 
-                        $shot->update([
-                            'active_video_variant_id' => $variant->id,
-                        ]);
+                            $shot->update([
+                                'active_video_variant_id' => $variant->id,
+                            ]);
 
-                        return $variant;
-                    });
+                            return $variant;
+                        });
+                    } catch (\Throwable $persistError) {
+                        $this->cleanupStoredVideo($stored['public_id'] ?? null);
+                        throw $persistError;
+                    }
 
                     $creditsCommitted += $shotCost;
                     $generatedVariantIds[] = $variant->id;
@@ -716,19 +772,39 @@ class VideoService
         ];
     }
 
+    private function cleanupStoredVideo(?string $publicId): void
+    {
+        if (! is_string($publicId) || trim($publicId) === '') {
+            return;
+        }
+
+        try {
+            if (str_starts_with($publicId, 'local:')) {
+                Storage::disk('public')->delete(substr($publicId, strlen('local:')));
+            } else {
+                $this->cloudinaryService->deleteAudio($publicId);
+            }
+        } catch (\Throwable) {
+            // Bỏ qua lỗi dọn file mồ côi
+        }
+    }
+
     private function resolveVideoModel(?string $requestedCode): AiModel
     {
         $code = is_string($requestedCode) && trim($requestedCode) !== '' ? trim($requestedCode) : null;
 
         if ($code !== null) {
-            $found = AiModel::with('provider')
+            $existing = AiModel::with('provider')
                 ->where('model_code', $code)
                 ->where('model_type', 'video')
-                ->where('is_active', true)
                 ->first();
 
-            if ($found) {
-                return $found;
+            if ($existing) {
+                if (! $existing->is_active || ($existing->provider && ! $existing->provider->is_active)) {
+                    throw new \RuntimeException("Model video '{$code}' đã bị vô hiệu hóa bởi quản trị viên.");
+                }
+
+                return $existing;
             }
 
             if ($code !== 'heygen-v2' && $code !== self::DEFAULT_MODEL_CODE && $code !== 'wan-2.1-i2v-free') {
@@ -741,7 +817,9 @@ class VideoService
             ->where('is_active', true)
             ->orderBy('sort_order')
             ->orderBy('id')
-            ->get();
+            ->get()
+            ->filter(fn (AiModel $m) => $m->provider === null || (bool) $m->provider->is_active)
+            ->values();
 
         if ($code === null && $allActive->isNotEmpty()) {
             foreach ($allActive as $candidate) {

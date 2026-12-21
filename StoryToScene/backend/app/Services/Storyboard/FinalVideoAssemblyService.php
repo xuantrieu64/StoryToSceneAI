@@ -116,7 +116,25 @@ class FinalVideoAssemblyService
             $json2VideoQuality
         );
 
+        $burnSubtitles = (bool) ($settings['burn_subtitles'] ?? false);
         $srtUrl = $this->storeSrtSubtitleFile($project, $storyboard, $built['srt_content']);
+        $moviePayload = $built['movie_payload'];
+        if ($burnSubtitles && is_string($srtUrl) && trim($srtUrl) !== '' && trim($built['srt_content']) !== '') {
+            $moviePayload['elements'] = [
+                [
+                    'type' => 'subtitles',
+                    'captions' => $srtUrl,
+                    'settings' => [
+                        'style' => 'classic',
+                        'font-family' => 'Inter',
+                        'font-size' => 42,
+                        'word-color' => '#FFFFFF',
+                        'line-color' => '#FACC15',
+                    ],
+                ],
+            ];
+        }
+
         $assembleModel = $this->resolveAssembleModel();
 
         // Hiện giai đoạn test: ghép nối FinalVideoRender để 0 điểm (hoặc cấu hình trong ai_models)
@@ -135,9 +153,9 @@ class FinalVideoAssemblyService
                     'aspect' => $aspectRatio,
                     'resolution' => $resolution,
                     'quality' => $rawQuality,
-                    'burn_subtitles' => (bool) ($settings['burn_subtitles'] ?? false),
+                    'burn_subtitles' => $burnSubtitles,
                 ],
-                'movie' => $built['movie_payload'],
+                'movie' => $moviePayload,
                 'stats' => $built['stats'],
             ],
             'render_status' => 'PENDING',
@@ -368,6 +386,15 @@ class FinalVideoAssemblyService
      */
     private function assertManifestUrlsPublic(array $moviePayload): void
     {
+        foreach ($moviePayload['elements'] ?? [] as $element) {
+            foreach (['src', 'captions'] as $urlKey) {
+                $url = $element[$urlKey] ?? null;
+                if (is_string($url) && $url !== '') {
+                    $this->json2VideoService->assertPublicAssetUrl($url);
+                }
+            }
+        }
+
         foreach ($moviePayload['scenes'] ?? [] as $scene) {
             foreach ($scene['elements'] ?? [] as $element) {
                 $src = $element['src'] ?? null;

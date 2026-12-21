@@ -172,6 +172,7 @@ export type ApiShot = {
   motion_prompt?: string | null
   shot_size: string | null
   camera_movement: string | null
+  transition?: string | null
   dialogue_kind: 'dialogue' | 'narration' | null
   speaker_asset_id: string | null
   speaker_name: string | null
@@ -343,7 +344,7 @@ export function mapApiStoryboardToFrontend(
       duration: Math.max(1, Math.round(apiShot.duration_seconds)),
       ...(apiShot.active_image_variant?.image_url
         ? { image: apiShot.active_image_variant.image_url }
-        : prev?.image
+        : apiShot.active_image_variant === undefined && prev?.image
           ? { image: prev.image }
           : {}),
       ...(prev?.frame ? { frame: prev.frame } : {}),
@@ -415,7 +416,11 @@ export function mapApiStoryboardToFrontend(
             })),
           }
         : {}),
-      ...(prev?.transition ? { transition: prev.transition } : {}),
+      ...(apiShot.transition
+        ? { transition: apiShot.transition }
+        : prev?.transition
+          ? { transition: prev.transition }
+          : {}),
     }
 
     sceneGroups.get(sceneId)!.shots.push(mappedShot)
@@ -445,7 +450,15 @@ export function mapShotPatchToApiPayload(patch: ShotPatch): Record<string, unkno
   if (patch.duration !== undefined) payload.duration_seconds = patch.duration
   if (patch.sound !== undefined) payload.sound_fx_description = patch.sound
   if (patch.delivery !== undefined) payload.delivery = patch.delivery || null
+  if (patch.transition !== undefined) payload.transition = patch.transition.trim() || null
   if (patch.characters !== undefined) payload.character_names = patch.characters
+  if (patch.image !== undefined) {
+    if (patch.image.startsWith('data:image/')) {
+      payload.image_data_url = patch.image
+    } else if (patch.image === '') {
+      payload.remove_image = true
+    }
+  }
 
   if (patch.narration !== undefined && patch.narration.trim() !== '') {
     payload.dialogue_kind = 'narration'

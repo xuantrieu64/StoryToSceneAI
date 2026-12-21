@@ -99,6 +99,7 @@ class AiQuotaService
 
             if ($activePaidSub !== null && $activePaidSub->plan !== null) {
                 $activePlan = $activePaidSub->plan;
+                $previousCycleEnd = $lockedQuota->cycle_end_date?->toDateString() ?? $today;
                 $subEnd = CarbonImmutable::instance($activePaidSub->end_date);
                 $cycleDays = min(30, max(1, (int) ($activePlan->duration_days ?: 30)));
                 $nextCycleEnd = CarbonImmutable::parse($today)->addDays($cycleDays);
@@ -110,6 +111,15 @@ class AiQuotaService
                     'cycle_start_date' => $today,
                     'cycle_end_date' => $cappedCycleEnd->toDateString(),
                 ]);
+
+                if ((int) $activePlan->included_video_credits > 0) {
+                    $rolloverKey = sprintf('plan_cycle_rollover_sub_%d_prev_%s', $activePaidSub->id, $previousCycleEnd);
+                    $this->creditWalletService->grantCycleRolloverCreditsInTransaction($user, $activePlan, $rolloverKey);
+
+                    if ($user->relationLoaded('creditWallet')) {
+                        $user->creditWallet?->refresh();
+                    }
+                }
 
                 return $lockedQuota->fresh(['currentPlan']);
             }

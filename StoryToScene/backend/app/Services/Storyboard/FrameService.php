@@ -19,6 +19,7 @@ use App\Services\Ai\CloudflareImageService;
 use App\Services\Ai\GeminiService;
 use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -68,44 +69,65 @@ class FrameService
             throw new \RuntimeException('Không tìm thấy cú máy phù hợp trong bảng phân cảnh của tập này. Vui lòng tải lại trang hoặc lập lại bảng phân cảnh.');
         }
 
-        $existingJob = AiJob::query()
-            ->where('project_id', $project->id)
-            ->where('job_type', 'generate_frames')
-            ->where('subject_type', 'episode')
-            ->where('subject_id', $episode->id)
-            ->whereIn('status', ['QUEUED', 'RUNNING'])
-            ->latest('created_at')
-            ->first();
+        return Cache::lock("dispatch:generate_frames:ep:{$episode->id}", 10)->block(5, function () use ($user, $project, $episode, $targets, $tier) {
+            $activeJobs = AiJob::query()
+                ->where('project_id', $project->id)
+                ->where('job_type', 'generate_frames')
+                ->where('subject_type', 'episode')
+                ->where('subject_id', $episode->id)
+                ->whereIn('status', ['QUEUED', 'RUNNING'])
+                ->latest('created_at')
+                ->get();
 
-        if ($existingJob) {
-            return $existingJob;
-        }
+            $coveredShotNumbers = [];
+            $coveringJob = null;
+            foreach ($activeJobs as $job) {
+                if ((string) ($job->payload_json['tier'] ?? 'standard') !== $tier) {
+                    continue;
+                }
+                $jobShots = array_map('intval', (array) ($job->payload_json['shot_numbers'] ?? []));
+                if (empty($jobShots)) {
+                    return $job;
+                }
+                $coveredShotNumbers = array_merge($coveredShotNumbers, $jobShots);
+                $coveringJob ??= $job;
+            }
+            $coveredShotNumbers = array_values(array_unique($coveredShotNumbers));
 
-        $this->aiQuotaService->ensureCanGenerateImage($user, $tier);
+            $uncoveredTargets = $targets->filter(
+                fn (Shot $s) => ! in_array((int) $s->shot_number, $coveredShotNumbers, true)
+            )->values();
 
-        $model = $this->resolveCloudflareModel($tier);
-        $targetShotNumbers = $targets->pluck('shot_number')->map(fn ($n) => (int) $n)->values()->all();
+            if ($uncoveredTargets->isEmpty() && $coveringJob !== null) {
+                return $coveringJob;
+            }
 
-        return DB::transaction(function () use ($user, $project, $episode, $model, $targetShotNumbers, $tier) {
-            $aiJob = AiJob::create([
-                'user_id' => $user->id,
-                'project_id' => $project->id,
-                'ai_model_id' => $model->id,
-                'job_type' => 'generate_frames',
-                'subject_type' => 'episode',
-                'subject_id' => $episode->id,
-                'status' => 'QUEUED',
-                'progress' => 0,
-                'payload_json' => [
-                    'episode_id' => $episode->id,
-                    'shot_numbers' => $targetShotNumbers,
-                    'tier' => $tier,
-                ],
-            ]);
+            $this->aiQuotaService->ensureCanGenerateImage($user, $tier);
 
-            GenerateShotFramesJob::dispatch($aiJob->id)->afterCommit();
+            $model = $this->resolveCloudflareModel($tier);
+            $targetShotNumbers = $uncoveredTargets->pluck('shot_number')->map(fn ($n) => (int) $n)->values()->all();
 
-            return $aiJob;
+            return DB::transaction(function () use ($user, $project, $episode, $model, $targetShotNumbers, $tier) {
+                $aiJob = AiJob::create([
+                    'user_id' => $user->id,
+                    'project_id' => $project->id,
+                    'ai_model_id' => $model->id,
+                    'job_type' => 'generate_frames',
+                    'subject_type' => 'episode',
+                    'subject_id' => $episode->id,
+                    'status' => 'QUEUED',
+                    'progress' => 0,
+                    'payload_json' => [
+                        'episode_id' => $episode->id,
+                        'shot_numbers' => $targetShotNumbers,
+                        'tier' => $tier,
+                    ],
+                ]);
+
+                GenerateShotFramesJob::dispatch($aiJob->id)->afterCommit();
+
+                return $aiJob;
+            });
         });
     }
 
@@ -265,39 +287,44 @@ class FrameService
                     'execution_time_ms' => $elapsedMs,
                 ]);
 
-                $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds, $usedProviderId, $geminiProvider) {
-                    $variant = ShotImageVariant::create([
-                        'shot_id' => $shot->id,
-                        'image_url' => $stored['url'],
-                        'cloudinary_public_id' => $stored['public_id'],
-                        'prompt_used' => $promptUsed,
-                        'tier' => $tier,
-                        'reference_image_ids_json' => $referenceImageIds,
-                        'ai_job_id' => $aiJob->id,
-                    ]);
-
-                    $shot->update([
-                        'active_image_variant_id' => $variant->id,
-                    ]);
-
-                    $this->aiQuotaService->consumeImageTurn(
-                        $user,
-                        $tier,
-                        $project->id,
-                        [
-                            'feature' => 'shot_frame',
+                try {
+                    $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds, $usedProviderId, $geminiProvider) {
+                        $variant = ShotImageVariant::create([
                             'shot_id' => $shot->id,
-                            'variant_id' => $variant->id,
-                            'model' => $usedProviderId === $geminiProvider?->id
-                                ? (string) config('services.gemini.image_model', 'gemini-3.1-flash-image')
-                                : (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE),
-                        ],
-                        "frame_job_{$aiJob->id}_shot_{$shot->id}",
-                        $aiJob->id
-                    );
+                            'image_url' => $stored['url'],
+                            'cloudinary_public_id' => $stored['public_id'],
+                            'prompt_used' => $promptUsed,
+                            'tier' => $tier,
+                            'reference_image_ids_json' => $referenceImageIds,
+                            'ai_job_id' => $aiJob->id,
+                        ]);
 
-                    return $variant;
-                });
+                        $shot->update([
+                            'active_image_variant_id' => $variant->id,
+                        ]);
+
+                        $this->aiQuotaService->consumeImageTurn(
+                            $user,
+                            $tier,
+                            $project->id,
+                            [
+                                'feature' => 'shot_frame',
+                                'shot_id' => $shot->id,
+                                'variant_id' => $variant->id,
+                                'model' => $usedProviderId === $geminiProvider?->id
+                                    ? (string) config('services.gemini.image_model', 'gemini-3.1-flash-image')
+                                    : (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE),
+                            ],
+                            "frame_job_{$aiJob->id}_shot_{$shot->id}",
+                            $aiJob->id
+                        );
+
+                        return $variant;
+                    });
+                } catch (\Throwable $persistError) {
+                    $this->cleanupStoredImage($stored['public_id'] ?? null);
+                    throw $persistError;
+                }
 
                 $generatedVariantIds[] = $variant->id;
             } catch (QuotaExceededException $e) {
@@ -569,6 +596,23 @@ class FrameService
             'url' => Storage::disk('public')->url($relativePath),
             'public_id' => 'local/'.$relativePath,
         ];
+    }
+
+    private function cleanupStoredImage(?string $publicId): void
+    {
+        if (! is_string($publicId) || trim($publicId) === '') {
+            return;
+        }
+
+        try {
+            if (str_starts_with($publicId, 'local/')) {
+                Storage::disk('public')->delete(substr($publicId, strlen('local/')));
+            } else {
+                $this->cloudinaryService->deleteImage($publicId);
+            }
+        } catch (\Throwable) {
+            // Bỏ qua lỗi dọn file mồ côi để không che khuất lỗi gốc
+        }
     }
 
     private function authorizeEpisode(User $user, Project $project, Episode $episode): void

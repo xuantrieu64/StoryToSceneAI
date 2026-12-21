@@ -20,6 +20,7 @@ class ShotResource extends JsonResource
             'motion_prompt' => $this->motion_prompt,
             'shot_size' => $this->shot_size,
             'camera_movement' => $this->camera_movement,
+            'transition' => $this->transition,
             'dialogue_kind' => $this->dialogue_kind,
             'speaker_asset_id' => $this->speaker_asset_id !== null ? (string) $this->speaker_asset_id : null,
             'speaker_name' => $this->speaker_name,

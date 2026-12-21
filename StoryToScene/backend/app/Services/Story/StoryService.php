@@ -2,6 +2,7 @@
 
 namespace App\Services\Story;
 
+use App\Exceptions\QuotaExceededException;
 use App\Models\Chapter;
 use App\Models\Event;
 use App\Models\Project;
@@ -60,6 +61,7 @@ class StoryService
 
         $rawContent = $this->normalizeText((string) $data['source']);
         $wordCount = $this->countWords($rawContent);
+        $this->enforceStoryWordLimit($user, $wordCount);
 
         return DB::transaction(function () use ($user, $project, $data, $rawContent, $wordCount) {
             $storySource = StorySource::updateOrCreate(
@@ -119,6 +121,8 @@ class StoryService
                 'chapters' => ['Tổng số chữ vượt quá giới hạn '.number_format(self::MAX_IMPORT_WORDS).' chữ.'],
             ]);
         }
+
+        $this->enforceStoryWordLimit($user, $totalWords);
 
         return DB::transaction(function () use ($user, $project, $data, $preparedChapters, $totalWords) {
             if (isset($data['source']) && trim((string) $data['source']) !== '') {
@@ -276,6 +280,18 @@ class StoryService
 
         if ($chapter->project_id !== $project->id) {
             throw new AuthorizationException('Chương không thuộc dự án này.');
+        }
+    }
+
+    private function enforceStoryWordLimit(User $user, int $wordCount): void
+    {
+        $plan = $user->currentPlan();
+        $maxWords = (int) ($plan?->max_story_words ?? 0);
+
+        if ($maxWords > 0 && $wordCount > $maxWords) {
+            throw new QuotaExceededException(
+                "Nội dung truyện ({$wordCount} từ) vượt quá giới hạn {$maxWords} từ của gói {$plan?->name}. Vui lòng nâng cấp gói hoặc rút gọn nội dung."
+            );
         }
     }
 }
