@@ -9,6 +9,7 @@ use App\Models\CreditWallet;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\UserQuota;
+use App\Models\UserSubscription;
 use App\Services\Auth\TokenService;
 use App\Services\Billing\CreditWalletService;
 use App\Services\UserPresenceService;
@@ -513,15 +514,66 @@ class AdminUserService
 
     private function assignPlanQuota(User $user, Plan $plan): void
     {
-        $today = now()->toDateString();
+        $now = now();
+        $today = $now->toDateString();
         $durationDays = max(1, (int) ($plan->duration_days ?: 30));
+        $cycleDays = min(30, $durationDays);
+        $isPaidPlan = (float) $plan->price_vnd > 0;
+        $previousPlanId = UserQuota::query()->where('user_id', $user->id)->value('current_plan_id');
+
+        if ($isPaidPlan) {
+            $hasSameActiveSub = UserSubscription::query()
+                ->where('user_id', $user->id)
+                ->where('plan_id', $plan->id)
+                ->where('payment_status', UserSubscription::STATUS_PAID)
+                ->whereNotNull('end_date')
+                ->where('end_date', '>', $now)
+                ->exists();
+
+            if (! $hasSameActiveSub || (int) $previousPlanId !== (int) $plan->id) {
+                UserSubscription::query()
+                    ->where('user_id', $user->id)
+                    ->where('payment_status', UserSubscription::STATUS_PAID)
+                    ->where('end_date', '>', $now)
+                    ->update([
+                        'payment_status' => UserSubscription::STATUS_EXPIRED,
+                        'end_date' => $now,
+                    ]);
+
+                UserSubscription::query()->create([
+                    'order_code' => 'ADM'.strtoupper(Str::random(10)),
+                    'user_id' => $user->id,
+                    'plan_id' => $plan->id,
+                    'amount_paid' => 0,
+                    'received_amount' => 0,
+                    'payment_method' => 'admin_grant',
+                    'payment_status' => UserSubscription::STATUS_PAID,
+                    'start_date' => $now,
+                    'end_date' => $now->copy()->addDays($durationDays),
+                ]);
+
+                if ((int) $previousPlanId !== (int) $plan->id && (int) ($plan->included_video_credits ?? 0) > 0) {
+                    $wallet = $this->creditWalletService->getOrCreateWallet($user);
+                    $wallet->update(['plan_credits' => (int) $plan->included_video_credits]);
+                }
+            }
+        } else {
+            UserSubscription::query()
+                ->where('user_id', $user->id)
+                ->where('payment_status', UserSubscription::STATUS_PAID)
+                ->where('end_date', '>', $now)
+                ->update([
+                    'payment_status' => UserSubscription::STATUS_EXPIRED,
+                    'end_date' => $now,
+                ]);
+        }
 
         UserQuota::query()->updateOrCreate(
             ['user_id' => $user->id],
             [
                 'current_plan_id' => $plan->id,
                 'cycle_start_date' => $today,
-                'cycle_end_date' => now()->addDays($durationDays)->toDateString(),
+                'cycle_end_date' => $now->copy()->addDays($cycleDays)->toDateString(),
                 'last_daily_reset' => $today,
             ]
         );

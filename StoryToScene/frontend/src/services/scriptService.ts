@@ -1,10 +1,30 @@
 import { api } from '@/lib/api'
 import type { Script } from '@/features/script/lib/script-storage'
+import type { ScriptBlock } from '@/features/script/lib/script-blocks'
 
 export const scriptService = {
   async list(projectId: string | number): Promise<Script[]> {
     const { data } = await api.get<{ data: Script[] }>(
       `/projects/${encodeURIComponent(String(projectId))}/scripts`,
+    )
+    return data.data
+  },
+
+  async get(projectId: string | number, episodeId: string | number): Promise<Script> {
+    const { data } = await api.get<{ data: Script }>(
+      `/projects/${encodeURIComponent(String(projectId))}/scripts/${encodeURIComponent(String(episodeId))}`,
+    )
+    return data.data
+  },
+
+  async update(
+    projectId: string | number,
+    episodeId: string | number,
+    payload: { title?: string; content?: string; blocks?: ScriptBlock[] },
+  ): Promise<Script> {
+    const { data } = await api.put<{ message: string; data: Script }>(
+      `/projects/${encodeURIComponent(String(projectId))}/scripts/${encodeURIComponent(String(episodeId))}`,
+      payload,
     )
     return data.data
   },

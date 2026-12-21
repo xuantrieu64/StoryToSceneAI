@@ -10,6 +10,7 @@ use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\CloudflareImageService;
 use App\Services\Ai\GeminiService;
 use App\Services\Media\CloudinaryService;
+use App\Services\Storyboard\CascadeCleanupService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -23,6 +24,7 @@ class CharacterService
         private AiQuotaService $aiQuotaService,
         private CloudinaryService $cloudinaryService,
         private ?GeminiService $geminiService = null,
+        private ?CascadeCleanupService $cascadeCleanup = null,
     ) {}
 
     public function listCharacters(User $user, Project $project): array
@@ -255,6 +257,7 @@ class CharacterService
         $images = $asset->images()->get();
 
         DB::transaction(function () use ($user, $project, $asset) {
+            ($this->cascadeCleanup ?? app(CascadeCleanupService::class))->deleteAssetReferences($asset->id);
             $asset->update(['approved_image_id' => null]);
             $asset->images()->delete();
             $asset->delete();

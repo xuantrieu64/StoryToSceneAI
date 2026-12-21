@@ -13,6 +13,7 @@ use App\Models\ScriptVersion;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\GeminiService;
+use App\Services\Storyboard\CascadeCleanupService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 
@@ -21,6 +22,7 @@ class ScriptAssistantService
     public function __construct(
         private GeminiService $geminiService,
         private AiQuotaService $aiQuotaService,
+        private ?CascadeCleanupService $cascadeCleanup = null,
     ) {}
 
     public function getWorkspaceState(User $user, Project $project): array
@@ -204,19 +206,7 @@ class ScriptAssistantService
         $this->authorizeEpisode($user, $project, $episode);
 
         DB::transaction(function () use ($episode) {
-            $episode->update(['active_script_version_id' => null]);
-
-            $versionIds = $episode->scriptVersions()->pluck('id');
-            if ($versionIds->isNotEmpty()) {
-                $sceneIds = Scene::whereIn('script_version_id', $versionIds)->pluck('id');
-                if ($sceneIds->isNotEmpty()) {
-                    ScriptLine::whereIn('scene_id', $sceneIds)->delete();
-                    Scene::whereIn('id', $sceneIds)->delete();
-                }
-                ScriptVersion::whereIn('id', $versionIds)->delete();
-            }
-
-            $episode->delete();
+            ($this->cascadeCleanup ?? app(CascadeCleanupService::class))->deleteEpisode($episode);
         });
 
         return $this->getWorkspaceState($user, $project);
@@ -239,18 +229,9 @@ class ScriptAssistantService
             }
 
             if ($action === 'clearAll') {
+                $cleanup = $this->cascadeCleanup ?? app(CascadeCleanupService::class);
                 foreach ($project->episodes()->get() as $episode) {
-                    $episode->update(['active_script_version_id' => null]);
-                    $versionIds = $episode->scriptVersions()->pluck('id');
-                    if ($versionIds->isNotEmpty()) {
-                        $sceneIds = Scene::whereIn('script_version_id', $versionIds)->pluck('id');
-                        if ($sceneIds->isNotEmpty()) {
-                            ScriptLine::whereIn('scene_id', $sceneIds)->delete();
-                            Scene::whereIn('id', $sceneIds)->delete();
-                        }
-                        ScriptVersion::whereIn('id', $versionIds)->delete();
-                    }
-                    $episode->delete();
+                    $cleanup->deleteEpisode($episode);
                 }
             }
         });

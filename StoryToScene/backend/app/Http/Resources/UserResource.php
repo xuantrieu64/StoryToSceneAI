@@ -36,6 +36,7 @@ class UserResource extends JsonResource
             'email' => $this->email,
             'avatar_url' => $this->avatar_url,
             'role' => $this->role,
+            'has_password' => is_string($this->password) && $this->password !== '',
             'two_factor_enabled' => $this->hasTwoFactorEnabled(),
             'two_factor_recovery_codes_remaining' => count($this->two_factor_recovery_codes ?? []),
             'wallet' => $this->whenLoaded(

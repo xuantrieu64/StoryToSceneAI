@@ -41,7 +41,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:auth-login');
         Route::post('/google', [AuthController::class, 'googleLogin'])->middleware('throttle:auth-google');
 
-        // 2FA challenge (dùng challenge token)
+        // 2FA challenge (chỉ cho token challenge truy cập 3 route verify/resend/cancel + logout)
         Route::middleware('auth:sanctum')->group(function () {
             Route::post('/2fa/verify', [AuthController::class, 'verifyTwoFactor'])
                 ->middleware('throttle:auth-two-factor-verify');
@@ -49,7 +49,12 @@ Route::prefix('v1')->group(function () {
                 ->middleware('throttle:auth-two-factor-resend');
             Route::post('/2fa/cancel', [AuthController::class, 'cancelTwoFactor'])
                 ->middleware('throttle:auth-two-factor-verify');
+            Route::post('/logout', [AuthController::class, 'logout'])
+                ->middleware('throttle:auth-logout');
+        });
 
+        // Các route quản lý 2FA & heartbeat bắt buộc phiên đăng nhập đầy đủ (chặn challenge token)
+        Route::middleware(['auth:sanctum', 'full_session'])->group(function () {
             Route::post('/2fa/enable/request', [AuthController::class, 'requestEnableTwoFactor'])
                 ->middleware('throttle:auth-two-factor-enable');
             Route::post('/2fa/enable/confirm', [AuthController::class, 'confirmEnableTwoFactor'])
@@ -61,19 +66,17 @@ Route::prefix('v1')->group(function () {
             Route::post('/2fa/recovery-codes/regenerate', [AuthController::class, 'regenerateRecoveryCodes'])
                 ->middleware('throttle:auth-two-factor-recovery-codes');
 
-            Route::post('/logout', [AuthController::class, 'logout'])
-                ->middleware('throttle:auth-logout');
             Route::post('/heartbeat', [AuthController::class, 'heartbeat'])
                 ->middleware('throttle:60,1');
         });
     });
 
     Route::get('/me', [AuthController::class, 'me'])
-        ->middleware(['auth:sanctum', 'throttle:auth-me']);
+        ->middleware(['auth:sanctum', 'full_session', 'throttle:auth-me']);
 
     Route::get('/plans', [PlanController::class, 'index']);
 
-    Route::prefix('subscriptions')->middleware('auth:sanctum')->group(function () {
+    Route::prefix('subscriptions')->middleware(['auth:sanctum', 'full_session'])->group(function () {
         Route::get('/orders', [SubscriptionController::class, 'index'])
             ->middleware('throttle:subscription-poll');
         Route::post('/orders', [SubscriptionController::class, 'store'])
@@ -89,7 +92,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/webhooks/vietqr', [VietQrWebhookController::class, 'handle'])
         ->middleware('throttle:vietqr-webhook');
 
-    Route::prefix('projects')->middleware('auth:sanctum')->group(function () {
+    Route::prefix('projects')->middleware(['auth:sanctum', 'full_session'])->group(function () {
         Route::get('/', [ProjectController::class, 'index']);
         Route::post('/', [ProjectController::class, 'store']);
         Route::get('/{project}', [ProjectController::class, 'show']);
@@ -116,6 +119,8 @@ Route::prefix('v1')->group(function () {
 
         Route::get('/{project}/scripts', [ScriptController::class, 'index']);
         Route::post('/{project}/scripts', [ScriptController::class, 'store']);
+        Route::get('/{project}/scripts/{episode}', [ScriptController::class, 'show']);
+        Route::match(['put', 'patch'], '/{project}/scripts/{episode}', [ScriptController::class, 'update']);
         Route::post('/{project}/scripts/bulk', [ScriptController::class, 'bulkStore']);
         Route::post('/{project}/scripts/bulk-delete', [ScriptController::class, 'bulkDestroy']);
         Route::delete('/{project}/scripts/{episode}', [ScriptController::class, 'destroy']);
@@ -150,7 +155,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/{project}/ai-jobs/{aiJob}', [AiJobController::class, 'show'])->whereUuid('aiJob');
     });
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'full_session'])->group(function () {
         Route::get('/video-models', [VideoController::class, 'models']);
         Route::get('/visual-styles', [VisualStyleController::class, 'index']);
         Route::get('/storytelling-styles', [StorytellingStyleController::class, 'index']);
@@ -171,8 +176,11 @@ Route::get('/health', function () {
 Route::prefix('auth')->group(function () {
     Route::post('/login', [AdminAuthController::class, 'login'])->middleware('throttle:20,1');
     Route::middleware('auth:sanctum')->group(function () {
-        Route::get('/me', [AdminAuthController::class, 'me']);
+        Route::post('/2fa/verify', [AdminAuthController::class, 'verifyTwoFactor'])->middleware('throttle:auth-two-factor-verify');
         Route::post('/logout', [AdminAuthController::class, 'logout']);
+    });
+    Route::middleware(['auth:sanctum', 'full_session', 'admin'])->group(function () {
+        Route::get('/me', [AdminAuthController::class, 'me']);
         Route::post('/heartbeat', [AdminAuthController::class, 'heartbeat'])->middleware('throttle:60,1');
     });
 });

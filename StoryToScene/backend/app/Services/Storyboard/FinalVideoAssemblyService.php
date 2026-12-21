@@ -284,7 +284,7 @@ class FinalVideoAssemblyService
                 continue;
             }
 
-            $audioDuration = $audio !== null ? (float) $audio->duration_seconds : 0.0;
+            $audioDuration = $audio !== null ? (float) $audio->audio_duration_seconds : 0.0;
             $shotDuration = max((float) $shot->duration_seconds, $audioDuration > 0 ? $audioDuration + 0.35 : 0.0, 2.0);
             $sceneDuration = round($shotDuration, 2);
 

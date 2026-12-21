@@ -5,8 +5,38 @@ import type { TocItem } from '@/features/blog/api/blog-api'
 
 export type AuthUser = { id: number; name: string; email: string; role: string; is_admin: boolean }
 
-export async function login(email: string, password: string): Promise<AuthUser> {
-  const { data } = await api.post<{ token: string; user: AuthUser }>('/auth/login', { email, password })
+export type AdminLoginResult =
+  | { requires2fa: false; user: AuthUser }
+  | { requires2fa: true; challengeToken: string }
+
+export async function login(email: string, password: string): Promise<AdminLoginResult> {
+  const { data, status } = await api.post<{
+    requires_2fa?: boolean
+    challenge_token?: string
+    token?: string
+    user?: AuthUser
+  }>('/auth/login', { email, password })
+
+  if (status === 202 || (data.requires_2fa && data.challenge_token)) {
+    return {
+      requires2fa: true,
+      challengeToken: String(data.challenge_token ?? ''),
+    }
+  }
+
+  if (data.token) {
+    setAuthToken(data.token)
+  }
+  return { requires2fa: false, user: data.user! }
+}
+
+export async function verifyAdminTwoFactor(
+  challengeToken: string,
+  payload: { otp?: string; recovery_code?: string },
+): Promise<AuthUser> {
+  const { data } = await api.post<{ token: string; user: AuthUser }>('/auth/2fa/verify', payload, {
+    headers: { Authorization: `Bearer ${challengeToken}` },
+  })
   setAuthToken(data.token)
   return data.user
 }

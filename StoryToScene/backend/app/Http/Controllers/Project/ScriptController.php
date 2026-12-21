@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\Scene;
 use App\Models\ScriptLine;
 use App\Models\ScriptVersion;
+use App\Services\Storyboard\CascadeCleanupService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,6 +16,10 @@ use Illuminate\Support\Facades\DB;
 
 class ScriptController extends Controller
 {
+    public function __construct(
+        private CascadeCleanupService $cascadeCleanup,
+    ) {}
+
     public function index(Request $request, Project $project): JsonResponse
     {
         $this->authorizeProject($request->user()->id, $project);
@@ -29,6 +34,20 @@ class ScriptController extends Controller
 
         return response()->json([
             'data' => $episodes->map(fn (Episode $ep) => $this->formatEpisode($ep))->values(),
+        ]);
+    }
+
+    public function show(Request $request, Project $project, Episode $episode): JsonResponse
+    {
+        $this->authorizeEpisode($request->user()->id, $project, $episode);
+
+        $episode->load([
+            'activeScriptVersion.scenes' => fn ($q) => $q->orderBy('scene_order'),
+            'activeScriptVersion.scenes.lines' => fn ($q) => $q->orderBy('line_order'),
+        ]);
+
+        return response()->json([
+            'data' => $this->formatEpisode($episode),
         ]);
     }
 
@@ -70,6 +89,52 @@ class ScriptController extends Controller
         ], 201);
     }
 
+    public function update(Request $request, Project $project, Episode $episode): JsonResponse
+    {
+        $this->authorizeEpisode($request->user()->id, $project, $episode);
+
+        $validated = $request->validate([
+            'title' => ['nullable', 'string', 'max:255'],
+            'content' => ['nullable', 'string', 'max:60000'],
+            'blocks' => ['nullable', 'array'],
+            'blocks.*.id' => ['nullable', 'string', 'max:100'],
+            'blocks.*.type' => ['required_with:blocks', 'string', 'in:scene,action,dialogue,transition'],
+            'blocks.*.text' => ['nullable', 'string', 'max:10000'],
+            'blocks.*.character' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        $updated = DB::transaction(function () use ($request, $episode, $validated) {
+            if (isset($validated['title']) && trim((string) $validated['title']) !== '') {
+                $episode->update(['title' => trim((string) $validated['title'])]);
+            }
+
+            if (array_key_exists('blocks', $validated) && is_array($validated['blocks'])) {
+                $this->createManualVersionFromBlocks(
+                    $request->user()->id,
+                    $episode,
+                    $validated['blocks'],
+                    (string) ($validated['content'] ?? '')
+                );
+            } elseif (array_key_exists('content', $validated)) {
+                $this->createManualVersion(
+                    $request->user()->id,
+                    $episode,
+                    (string) ($validated['content'] ?? '')
+                );
+            }
+
+            return $episode->fresh([
+                'activeScriptVersion.scenes' => fn ($q) => $q->orderBy('scene_order'),
+                'activeScriptVersion.scenes.lines' => fn ($q) => $q->orderBy('line_order'),
+            ]);
+        });
+
+        return response()->json([
+            'message' => 'Đã lưu nội dung kịch bản.',
+            'data' => $this->formatEpisode($updated),
+        ]);
+    }
+
     public function bulkStore(Request $request, Project $project): JsonResponse
     {
         $this->authorizeProject($request->user()->id, $project);
@@ -103,10 +168,7 @@ class ScriptController extends Controller
 
     public function destroy(Request $request, Project $project, Episode $episode): JsonResponse
     {
-        $this->authorizeProject($request->user()->id, $project);
-        if ($episode->project_id !== $project->id) {
-            throw new AuthorizationException('Tập kịch bản không thuộc dự án này.');
-        }
+        $this->authorizeEpisode($request->user()->id, $project, $episode);
 
         $this->deleteEpisodes([$episode->id], $project);
 
@@ -135,33 +197,102 @@ class ScriptController extends Controller
         return DB::transaction(function () use ($episodeIds, $project) {
             $episodes = $project->episodes()->whereIn('id', $episodeIds)->get();
             foreach ($episodes as $ep) {
-                $storyboard = $ep->storyboard()->first();
-                if ($storyboard) {
-                    $shotIds = $storyboard->shots()->pluck('id');
-                    if ($shotIds->isNotEmpty()) {
-                        DB::table('shot_assets')->whereIn('shot_id', $shotIds)->delete();
-                        DB::table('shot_image_variants')->whereIn('shot_id', $shotIds)->delete();
-                        $storyboard->shots()->delete();
-                    }
-                    $storyboard->delete();
-                }
-
-                $ep->update(['active_script_version_id' => null]);
-                $versionIds = $ep->scriptVersions()->pluck('id');
-                if ($versionIds->isNotEmpty()) {
-                    $sceneIds = Scene::whereIn('script_version_id', $versionIds)->pluck('id');
-                    if ($sceneIds->isNotEmpty()) {
-                        ScriptLine::whereIn('scene_id', $sceneIds)->delete();
-                        Scene::whereIn('id', $sceneIds)->delete();
-                    }
-                    ScriptVersion::whereIn('id', $versionIds)->delete();
-                }
-
-                $ep->delete();
+                $this->cascadeCleanup->deleteEpisode($ep);
             }
 
             return $episodes->count();
         });
+    }
+
+    /**
+     * @param  array<int, array{id?: string|null, type: string, text?: string|null, character?: string|null}>  $blocks
+     */
+    private function createManualVersionFromBlocks(int $userId, Episode $episode, array $blocks, string $fallbackContent = ''): void
+    {
+        $cleanBlocks = [];
+        foreach ($blocks as $block) {
+            $type = (string) ($block['type'] ?? 'action');
+            $text = trim((string) ($block['text'] ?? ''));
+            $character = trim((string) ($block['character'] ?? ''));
+            if ($text === '' && $character === '') {
+                continue;
+            }
+            $cleanBlocks[] = [
+                'type' => $type,
+                'text' => $text,
+                'character' => $character,
+            ];
+        }
+
+        $totalChars = $fallbackContent !== '' ? mb_strlen($fallbackContent) : mb_strlen(
+            collect($cleanBlocks)->map(fn (array $b) => $b['text'])->implode("\n")
+        );
+
+        $nextVersion = ((int) $episode->scriptVersions()->max('version_number')) + 1;
+        $version = ScriptVersion::create([
+            'episode_id' => $episode->id,
+            'version_number' => $nextVersion,
+            'source' => 'manual',
+            'note' => 'Cập nhật từ Trình biên tập',
+            'total_char_count' => $totalChars,
+            'created_by' => $userId,
+        ]);
+
+        $currentScene = null;
+        $sceneOrder = 0;
+        $lineOrder = 1;
+
+        foreach ($cleanBlocks as $block) {
+            if ($block['type'] === 'scene') {
+                $sceneOrder++;
+                $currentScene = Scene::create([
+                    'script_version_id' => $version->id,
+                    'scene_order' => $sceneOrder,
+                    'title' => mb_substr($block['text'] !== '' ? $block['text'] : "Cảnh {$sceneOrder}", 0, 255),
+                ]);
+                $lineOrder = 1;
+
+                continue;
+            }
+
+            if ($currentScene === null) {
+                $sceneOrder++;
+                $currentScene = Scene::create([
+                    'script_version_id' => $version->id,
+                    'scene_order' => $sceneOrder,
+                    'title' => "Cảnh {$sceneOrder}",
+                ]);
+                $lineOrder = 1;
+            }
+
+            if ($block['type'] === 'dialogue') {
+                $speaker = $block['character'] !== '' ? mb_substr($block['character'], 0, 120) : 'Nhân vật';
+                $lineType = mb_strtolower($speaker) === 'lời dẫn' ? 'narration' : 'dialogue';
+                ScriptLine::create([
+                    'scene_id' => $currentScene->id,
+                    'line_order' => $lineOrder++,
+                    'line_type' => $lineType,
+                    'speaker_name' => $lineType === 'dialogue' ? $speaker : null,
+                    'content' => $block['text'],
+                ]);
+            } elseif ($block['type'] === 'transition') {
+                ScriptLine::create([
+                    'scene_id' => $currentScene->id,
+                    'line_order' => $lineOrder++,
+                    'line_type' => 'transition',
+                    'content' => $block['text'],
+                ]);
+            } else {
+                ScriptLine::create([
+                    'scene_id' => $currentScene->id,
+                    'line_order' => $lineOrder++,
+                    'line_type' => 'action',
+                    'content' => $block['text'],
+                ]);
+            }
+        }
+
+        $episode->update(['active_script_version_id' => $version->id]);
     }
 
     private function createManualVersion(int $userId, Episode $episode, string $content): void
@@ -177,12 +308,8 @@ class ScriptController extends Controller
         ]);
 
         $lines = preg_split('/\r\n?|\n/', $content) ?: [];
-        $currentScene = Scene::create([
-            'script_version_id' => $version->id,
-            'scene_order' => 1,
-            'title' => 'Cảnh 1',
-        ]);
-        $sceneOrder = 1;
+        $currentScene = null;
+        $sceneOrder = 0;
         $lineOrder = 1;
 
         foreach ($lines as $rawLine) {
@@ -190,7 +317,7 @@ class ScriptController extends Controller
             if ($line === '') {
                 continue;
             }
-            if (preg_match('/^Cảnh\s+\d+\s*[.:]\s*(.+)$/iu', $line, $m)) {
+            if (preg_match('/^(?:Cảnh|Canh|Scene)\s*\d*\s*[.:\-–—]?\s*(.+)$/iu', $line, $m)) {
                 $sceneOrder++;
                 $currentScene = Scene::create([
                     'script_version_id' => $version->id,
@@ -202,19 +329,38 @@ class ScriptController extends Controller
                 continue;
             }
 
-            if (str_starts_with($line, '△')) {
+            if ($currentScene === null) {
+                $sceneOrder++;
+                $currentScene = Scene::create([
+                    'script_version_id' => $version->id,
+                    'scene_order' => $sceneOrder,
+                    'title' => "Cảnh {$sceneOrder}",
+                ]);
+                $lineOrder = 1;
+            }
+
+            if (preg_match('/^(?:chuyển cảnh|cắt sang|cắt cảnh|mờ dần|mờ vào|cut to|fade (?:in|out|to)|dissolve to)(?=[\s:.]|$)/iu', $line)) {
+                ScriptLine::create([
+                    'scene_id' => $currentScene->id,
+                    'line_order' => $lineOrder++,
+                    'line_type' => 'transition',
+                    'content' => $line,
+                ]);
+            } elseif (str_starts_with($line, '△')) {
                 ScriptLine::create([
                     'scene_id' => $currentScene->id,
                     'line_order' => $lineOrder++,
                     'line_type' => 'action',
                     'content' => trim(mb_substr($line, 1)),
                 ]);
-            } elseif (preg_match('/^([^:]{1,40}):\s*(.+)$/u', $line, $dm)) {
+            } elseif (preg_match('/^([^:：]{1,40})[:：]\s*(.+)$/u', $line, $dm)) {
+                $speaker = trim($dm[1]);
+                $isNarration = mb_strtolower($speaker) === 'lời dẫn';
                 ScriptLine::create([
                     'scene_id' => $currentScene->id,
                     'line_order' => $lineOrder++,
-                    'line_type' => 'dialogue',
-                    'speaker_name' => mb_substr(trim($dm[1]), 0, 120),
+                    'line_type' => $isNarration ? 'narration' : 'dialogue',
+                    'speaker_name' => $isNarration ? null : mb_substr($speaker, 0, 120),
                     'content' => trim($dm[2]),
                 ]);
             } else {
@@ -234,25 +380,57 @@ class ScriptController extends Controller
     {
         $version = $episode->activeScriptVersion;
         $scenes = $version ? $version->scenes : collect();
-        $blocks = [];
+        $contentLines = [];
+        $blocksPayload = [];
 
-        $mappedScenes = $scenes->map(function (Scene $scene) use (&$blocks) {
-            $blocks[] = "Cảnh {$scene->scene_order}. {$scene->title}";
+        $mappedScenes = $scenes->map(function (Scene $scene) use (&$contentLines, &$blocksPayload) {
+            $sceneTitle = trim((string) $scene->title);
+            $contentLines[] = "Cảnh {$scene->scene_order}. {$sceneTitle}";
+            $blocksPayload[] = [
+                'id' => "scene-{$scene->id}",
+                'type' => 'scene',
+                'text' => $sceneTitle,
+            ];
+
             foreach ($scene->lines as $line) {
                 if ($line->line_type === 'dialogue' && $line->speaker_name) {
-                    $blocks[] = "{$line->speaker_name}: {$line->content}";
+                    $contentLines[] = "{$line->speaker_name}: {$line->content}";
+                    $blocksPayload[] = [
+                        'id' => "line-{$line->id}",
+                        'type' => 'dialogue',
+                        'character' => $line->speaker_name,
+                        'text' => $line->content,
+                    ];
                 } elseif ($line->line_type === 'narration') {
-                    $blocks[] = "Lời dẫn: {$line->content}";
+                    $contentLines[] = "Lời dẫn: {$line->content}";
+                    $blocksPayload[] = [
+                        'id' => "line-{$line->id}",
+                        'type' => 'dialogue',
+                        'character' => 'Lời dẫn',
+                        'text' => $line->content,
+                    ];
+                } elseif ($line->line_type === 'transition') {
+                    $contentLines[] = $line->content;
+                    $blocksPayload[] = [
+                        'id' => "line-{$line->id}",
+                        'type' => 'transition',
+                        'text' => $line->content,
+                    ];
                 } else {
-                    $blocks[] = "△ {$line->content}";
+                    $contentLines[] = "△ {$line->content}";
+                    $blocksPayload[] = [
+                        'id' => "line-{$line->id}",
+                        'type' => 'action',
+                        'text' => $line->content,
+                    ];
                 }
             }
 
-            $parts = explode('·', (string) $scene->title);
+            $parts = explode('·', $sceneTitle);
 
             return [
                 'id' => (string) $scene->id,
-                'location' => trim($parts[0] ?? $scene->title),
+                'location' => trim($parts[0] ?? $sceneTitle),
                 'time' => trim($parts[1] ?? ''),
                 'summary' => $scene->description ?? '',
             ];
@@ -262,7 +440,8 @@ class ScriptController extends Controller
             'id' => (string) $episode->id,
             'episode' => (int) $episode->episode_number,
             'title' => $episode->title,
-            'content' => implode("\n", $blocks),
+            'content' => implode("\n", $contentLines),
+            'blocks' => $blocksPayload,
             'scenes' => $mappedScenes,
             'createdAt' => $episode->created_at?->toIso8601String() ?? now()->toIso8601String(),
             'updatedAt' => $episode->updated_at?->toIso8601String() ?? now()->toIso8601String(),
@@ -273,6 +452,14 @@ class ScriptController extends Controller
     {
         if ($project->user_id !== $userId) {
             throw new AuthorizationException('Bạn không có quyền truy cập dự án này.');
+        }
+    }
+
+    private function authorizeEpisode(int $userId, Project $project, Episode $episode): void
+    {
+        $this->authorizeProject($userId, $project);
+        if ($episode->project_id !== $project->id) {
+            throw new AuthorizationException('Tập kịch bản không thuộc dự án này.');
         }
     }
 }

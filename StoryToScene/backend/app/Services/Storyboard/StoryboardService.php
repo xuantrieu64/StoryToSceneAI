@@ -23,6 +23,7 @@ class StoryboardService
     public function __construct(
         private GeminiService $geminiService,
         private AiQuotaService $aiQuotaService,
+        private CascadeCleanupService $cascadeCleanup,
     ) {}
 
     public function getWorkspaceData(User $user, Project $project): array
@@ -149,8 +150,7 @@ class StoryboardService
 
             $oldShotIds = $storyboard->shots()->pluck('id');
             if ($oldShotIds->isNotEmpty()) {
-                DB::table('shot_assets')->whereIn('shot_id', $oldShotIds)->delete();
-                $storyboard->shots()->delete();
+                $this->cascadeCleanup->deleteShots($oldShotIds);
             }
 
             $totalDuration = 0.0;
