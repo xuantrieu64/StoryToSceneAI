@@ -50,10 +50,44 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
         int $durationSeconds,
         string $aspectRatio
     ): array {
-        $spaceUrl = $this->spaceUrl();
         $token = $this->apiToken();
         $headers = $token !== '' ? ['Authorization' => "Bearer {$token}"] : [];
+        $candidates = $this->candidateSpaceUrls();
+        $lastError = null;
 
+        foreach ($candidates as $spaceUrl) {
+            try {
+                return $this->generateViaGradioSpace(
+                    $spaceUrl,
+                    $headers,
+                    $imageBinary,
+                    $motionPrompt,
+                    $durationSeconds,
+                    $aspectRatio
+                );
+            } catch (RuntimeException $e) {
+                $lastError = $e;
+            }
+        }
+
+        throw $lastError ?? new RuntimeException('Không có Hugging Face Space nào khả dụng để tạo video.');
+    }
+
+    /**
+     * Gọi một Hugging Face Gradio Space cụ thể: upload ảnh -> đọc schema /gradio_api/info -> gọi SSE.
+     *
+     * @param  array<string, string>  $headers
+     * @param  array{bytes: string, filename: string, mime_type: string}  $imageBinary
+     * @return array{video_bytes: string, mime_type: string, extension: string, duration_seconds: float, external_video_id: string, source_video_url: string}
+     */
+    private function generateViaGradioSpace(
+        string $spaceUrl,
+        array $headers,
+        array $imageBinary,
+        string $motionPrompt,
+        int $durationSeconds,
+        string $aspectRatio
+    ): array {
         // 1. Upload ảnh khung hình Bước 6 lên Space
         $uploadResp = Http::withHeaders($headers)
             ->timeout(60)
@@ -61,7 +95,8 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
             ->post("{$spaceUrl}/gradio_api/upload");
 
         if ($uploadResp->failed()) {
-            throw new RuntimeException("Hugging Face Space upload ảnh thất bại ({$uploadResp->status()}): {$uploadResp->body()}");
+            $summary = $this->summarizeHttpFailure($uploadResp->body());
+            throw new RuntimeException("Hugging Face Space ({$spaceUrl}) upload ảnh thất bại ({$uploadResp->status()}): {$summary}");
         }
 
         $uploadedPath = trim((string) ($uploadResp->json('0') ?? ''));
@@ -69,10 +104,10 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
             $uploadedPath = trim((string) ($uploadResp->json('0.path') ?? ''));
         }
         if ($uploadedPath === '') {
-            throw new RuntimeException('Hugging Face Space không trả về đường dẫn file ảnh đã tải lên.');
+            throw new RuntimeException("Hugging Face Space ({$spaceUrl}) không trả về đường dẫn file ảnh đã tải lên.");
         }
 
-        // 2. Đọc schema /gradio_api/info (có cache) để tự ghép tham số phù hợp Space Wan 2.1
+        // 2. Đọc schema /gradio_api/info (chỉ cache khi schema hợp lệ)
         $endpointSpec = $this->discoverSpaceI2vEndpoint($spaceUrl, $headers);
         $apiName = ltrim($endpointSpec['api_name'], '/');
         $fileData = [
@@ -96,12 +131,13 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
             ]);
 
         if ($callResp->failed()) {
-            throw new RuntimeException("Hugging Face Space từ chối job Wan 2.1 ({$callResp->status()}): {$callResp->body()}");
+            $summary = $this->summarizeHttpFailure($callResp->body());
+            throw new RuntimeException("Hugging Face Space ({$spaceUrl}) từ chối job Wan I2V ({$callResp->status()}): {$summary}");
         }
 
         $eventId = trim((string) $callResp->json('event_id', ''));
         if ($eventId === '') {
-            throw new RuntimeException('Hugging Face Space không trả về event_id theo dõi tiến trình.');
+            throw new RuntimeException("Hugging Face Space ({$spaceUrl}) không trả về event_id theo dõi tiến trình.");
         }
 
         // 3. Chờ kết quả qua SSE /gradio_api/call/{apiName}/{eventId}
@@ -110,7 +146,7 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
 
         $downloadResp = Http::withHeaders($headers)->timeout(180)->get($videoUrl);
         if (! $downloadResp->successful() || $downloadResp->body() === '') {
-            throw new RuntimeException('Không thể tải file video MP4 từ Hugging Face Space về hệ thống.');
+            throw new RuntimeException("Không thể tải file video MP4 từ Hugging Face Space ({$spaceUrl}) về hệ thống.");
         }
 
         return [
@@ -165,7 +201,7 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
         if ($response === null || $response->failed()) {
             $status = $response ? $response->status() : 500;
             $body = $response ? $response->body() : '';
-            throw new RuntimeException("Hugging Face Inference lỗi ({$status}): {$body}");
+            throw new RuntimeException("Hugging Face Inference lỗi ({$status}): ".$this->summarizeHttpFailure($body));
         }
 
         $contentType = strtolower((string) $response->header('Content-Type'));
@@ -207,31 +243,40 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
      */
     private function discoverSpaceI2vEndpoint(string $spaceUrl, array $headers): array
     {
-        return Cache::remember('hf_wan_info_'.sha1($spaceUrl), now()->addMinutes(30), function () use ($spaceUrl, $headers): array {
-            $resp = Http::withHeaders($headers)->timeout(20)->get("{$spaceUrl}/gradio_api/info");
-            if ($resp->successful()) {
-                $named = $resp->json('named_endpoints', []);
-                if (is_array($named)) {
-                    // Ưu tiên endpoint có từ khóa i2v / generate / predict nhận đầu vào ảnh
-                    foreach ($named as $name => $meta) {
-                        $params = $meta['parameters'] ?? [];
-                        if (! is_array($params)) {
-                            continue;
-                        }
-                        foreach ($params as $p) {
-                            $component = strtolower((string) ($p['component'] ?? ''));
-                            if (str_contains($component, 'image')) {
-                                return [
-                                    'api_name' => (string) $name,
-                                    'parameters' => $params,
-                                ];
-                            }
+        $cacheKey = 'hf_wan_info_'.sha1($spaceUrl);
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached) && isset($cached['api_name'], $cached['parameters'])) {
+            return $cached;
+        }
+
+        $resp = Http::withHeaders($headers)->timeout(20)->get("{$spaceUrl}/gradio_api/info");
+        if ($resp->successful()) {
+            $named = $resp->json('named_endpoints', []);
+            if (is_array($named) && $named !== []) {
+                $resolved = null;
+
+                // Ưu tiên endpoint có tham số nhận đầu vào ảnh
+                foreach ($named as $name => $meta) {
+                    $params = $meta['parameters'] ?? [];
+                    if (! is_array($params)) {
+                        continue;
+                    }
+                    foreach ($params as $p) {
+                        $component = strtolower((string) ($p['component'] ?? ''));
+                        if (str_contains($component, 'image')) {
+                            $resolved = [
+                                'api_name' => (string) $name,
+                                'parameters' => $params,
+                            ];
+                            break 2;
                         }
                     }
+                }
 
+                if ($resolved === null) {
                     $firstName = array_key_first($named);
                     if ($firstName !== null) {
-                        return [
+                        $resolved = [
                             'api_name' => (string) $firstName,
                             'parameters' => is_array($named[$firstName]['parameters'] ?? null)
                                 ? $named[$firstName]['parameters']
@@ -239,13 +284,19 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
                         ];
                     }
                 }
-            }
 
-            return [
-                'api_name' => 'predict',
-                'parameters' => [],
-            ];
-        });
+                if ($resolved !== null) {
+                    Cache::put($cacheKey, $resolved, now()->addMinutes(30));
+
+                    return $resolved;
+                }
+            }
+        }
+
+        return [
+            'api_name' => 'predict',
+            'parameters' => [],
+        ];
     }
 
     /**
@@ -283,17 +334,20 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
             if (! $imageInjected && str_contains($component, 'image')) {
                 $args[] = $fileData;
                 $imageInjected = true;
+
                 continue;
             }
 
             if (! $promptInjected && (str_contains($component, 'textbox') || str_contains($paramName, 'prompt')) && ! str_contains($paramName, 'negative')) {
                 $args[] = $motionPrompt;
                 $promptInjected = true;
+
                 continue;
             }
 
             if (str_contains($paramName, 'duration')) {
                 $args[] = $durationSeconds;
+
                 continue;
             }
 
@@ -303,6 +357,7 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
                 } else {
                     $args[] = $aspectRatio === '9:16' ? '480*832' : '832*480';
                 }
+
                 continue;
             }
 
@@ -322,7 +377,8 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
             ->get($sseUrl);
 
         if ($response->failed()) {
-            throw new RuntimeException("Lỗi theo dõi tiến trình Hugging Face Space ({$response->status()}): {$response->body()}");
+            $summary = $this->summarizeHttpFailure($response->body());
+            throw new RuntimeException("Lỗi theo dõi tiến trình Hugging Face Space ({$response->status()}): {$summary}");
         }
 
         $body = $response->body();
@@ -333,6 +389,7 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
             $trimmed = trim($line);
             if (str_starts_with($trimmed, 'event:')) {
                 $currentEvent = trim(substr($trimmed, 6));
+
                 continue;
             }
 
@@ -447,9 +504,58 @@ class HuggingFaceWanService implements VideoProviderDriverInterface
         return trim((string) config('services.huggingface.api_token', ''));
     }
 
+    /**
+     * Tóm tắt lỗi HTTP từ Hugging Face để không ghi cả trang HTML 404/503 vào DB log.
+     */
+    private function summarizeHttpFailure(string $body): string
+    {
+        $trimmed = trim($body);
+        if ($trimmed === '') {
+            return 'Phản hồi rỗng từ máy chủ.';
+        }
+
+        $lower = strtolower($trimmed);
+        if (str_contains($lower, '<!doctype html') || str_contains($lower, '<html')) {
+            if (preg_match('/<title[^>]*>(.*?)<\/title>/is', $trimmed, $m) === 1) {
+                $title = html_entity_decode(trim(strip_tags($m[1])), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+                return "Space trả về trang lỗi HTML ({$title}) — Space không tồn tại hoặc đang tạm dừng.";
+            }
+
+            return 'Space trả về trang lỗi HTML (không tồn tại hoặc đang tạm dừng).';
+        }
+
+        $collapsed = preg_replace('/\s+/', ' ', $trimmed) ?? $trimmed;
+
+        return mb_strlen($collapsed) > 300 ? mb_substr($collapsed, 0, 300).'...' : $collapsed;
+    }
+
+    /**
+     * Danh sách Space ưu tiên: Space chính trong cấu hình trước, sau đó các Space dự phòng còn sống.
+     *
+     * @return array<int, string>
+     */
+    private function candidateSpaceUrls(): array
+    {
+        $raw = array_merge(
+            [$this->spaceUrl()],
+            (array) config('services.huggingface.wan_fallback_space_urls', [])
+        );
+
+        $unique = [];
+        foreach ($raw as $url) {
+            $normalized = rtrim(trim((string) $url), '/');
+            if ($normalized !== '' && ! in_array($normalized, $unique, true)) {
+                $unique[] = $normalized;
+            }
+        }
+
+        return $unique;
+    }
+
     private function spaceUrl(): string
     {
-        return rtrim((string) config('services.huggingface.wan_space_url', 'https://wan-ai-wan2-1-i2v-14b-480p.hf.space'), '/');
+        return rtrim((string) config('services.huggingface.wan_space_url', 'https://saravutw-wan2-2-i2v-lightning-4-8step-custom.hf.space'), '/');
     }
 
     private function driver(): string

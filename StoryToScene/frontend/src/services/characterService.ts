@@ -178,13 +178,35 @@ export const characterService = {
   async generateImage(
     projectId: string | number,
     assetId: string | number,
-    payload: { tier: GenerationTierId; prompt?: string },
+    payload: {
+      tier: GenerationTierId
+      prompt?: string
+      reference_image?: File | null
+      reference_image_id?: string | number | null
+    },
   ): Promise<{
     character: Character
     rawAsset: ApiProjectAsset
     image: ApiProjectAssetImage
     quota: ImageQuotaSummary
   }> {
+    let body: FormData | { tier: GenerationTierId; prompt?: string; reference_image_id?: number }
+    if (payload.reference_image) {
+      const formData = new FormData()
+      formData.append('tier', payload.tier)
+      if (payload.prompt?.trim()) {
+        formData.append('prompt', payload.prompt.trim())
+      }
+      formData.append('reference_image', payload.reference_image)
+      body = formData
+    } else {
+      body = {
+        tier: payload.tier,
+        ...(payload.prompt?.trim() ? { prompt: payload.prompt.trim() } : {}),
+        ...(payload.reference_image_id ? { reference_image_id: Number(payload.reference_image_id) } : {}),
+      }
+    }
+
     const { data } = await api.post<{
       message: string
       data: {
@@ -194,8 +216,8 @@ export const characterService = {
       }
     }>(
       `/projects/${encodeURIComponent(String(projectId))}/characters/${encodeURIComponent(String(assetId))}/generate-image`,
-      payload,
-      { timeout: 95_000 },
+      body,
+      { timeout: 125_000 },
     )
     return {
       rawAsset: data.data.character,

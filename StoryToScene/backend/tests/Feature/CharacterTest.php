@@ -8,7 +8,9 @@ use App\Models\StorytellingStyle;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VisualStyle;
+use Database\Seeders\PromptTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
@@ -154,5 +156,91 @@ class CharacterTest extends TestCase
 
         $this->assertDatabaseCount('project_assets', 0);
         $this->assertDatabaseCount('project_asset_images', 0);
+    }
+
+    public function test_flux2_dev_multipart_with_uploaded_reference_image_and_prompt_templates(): void
+    {
+        $this->seed(PromptTemplateSeeder::class);
+        $this->assertDatabaseHas('prompt_templates', [
+            'template_code' => 'character_portrait_reference',
+            'is_active' => true,
+        ]);
+
+        Storage::fake('public');
+        config([
+            'services.image.provider' => 'cloudflare',
+            'services.cloudflare.account_id' => 'test-cf-account',
+            'services.cloudflare.api_token' => 'test-cf-token',
+            'services.cloudflare.image_model' => '@cf/black-forest-labs/flux-2-dev',
+            'services.gemini.api_key' => '',
+            'cloudinary.url' => '',
+        ]);
+
+        $plan = $this->seedPlan(1, 0);
+        $user = User::factory()->create();
+        UserQuota::create([
+            'user_id' => $user->id,
+            'current_plan_id' => $plan->id,
+            'cycle_start_date' => now()->toDateString(),
+            'cycle_end_date' => now()->addDays(30)->toDateString(),
+            'used_std_images_today' => 0,
+            'used_prem_images_today' => 0,
+            'last_daily_reset' => now()->toDateString(),
+        ]);
+
+        $project = $this->createProjectFor($user);
+        Sanctum::actingAs($user);
+
+        $createRes = $this->postJson("/api/v1/projects/{$project->id}/characters", [
+            'asset_type' => 'character',
+            'name' => 'Minh',
+            'description' => 'Nam 26 tuổi, tóc đen ngắn, áo sơ mi xám.',
+        ])->assertCreated();
+
+        $assetId = $createRes->json('data.id');
+
+        Http::fake([
+            'api.cloudflare.com/*' => Http::response([
+                'result' => ['image' => base64_encode('fake-flux2-png')],
+                'success' => true,
+            ], 200, ['Content-Type' => 'application/json']),
+        ]);
+
+        $refUpload = UploadedFile::fake()->image('actor.jpg', 900, 1200);
+
+        $res = $this->post("/api/v1/projects/{$project->id}/characters/{$assetId}/generate-image", [
+            'tier' => 'standard',
+            'reference_image' => $refUpload,
+        ], ['Accept' => 'application/json']);
+
+        $res->assertCreated()
+            ->assertJsonPath('data.image.version_number', 1)
+            ->assertJsonPath('data.quota.standard.remaining', 0);
+
+        Http::assertSent(fn ($request) => str_contains($request->url(), '@cf/black-forest-labs/flux-2-dev'));
+
+        $recorded = Http::recorded(fn ($request) => str_contains($request->url(), '@cf/black-forest-labs/flux-2-dev'));
+        $cfRequest = $recorded[0][0];
+        $parts = collect($cfRequest->data())->keyBy('name');
+
+        $this->assertTrue($parts->has('input_image_0'), 'Missing input_image_0 in parts: '.implode(',', $parts->keys()->all()));
+        $this->assertTrue($parts->has('steps'));
+
+        $prompt = (string) ($parts->get('prompt')['contents'] ?? '');
+        $positivePart = explode('Avoid:', $prompt)[0];
+        $this->assertStringContainsString('exact person from image 0', $positivePart);
+        $this->assertStringNotContainsString('concept art', $positivePart);
+
+        $rawContents = $parts->get('input_image_0')['contents'] ?? '';
+        $refBytes = is_string($rawContents) ? $rawContents : (string) $rawContents;
+        $size = @getimagesizefromstring($refBytes);
+        $this->assertIsArray($size);
+        $this->assertLessThanOrEqual(504, max($size[0], $size[1]));
+
+        // Hết lượt theo gói -> vẫn bị chặn 403 bình thường
+        $this->post("/api/v1/projects/{$project->id}/characters/{$assetId}/generate-image", [
+            'tier' => 'standard',
+            'reference_image' => UploadedFile::fake()->image('actor2.jpg', 600, 600),
+        ], ['Accept' => 'application/json'])->assertStatus(403);
     }
 }

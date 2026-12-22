@@ -216,15 +216,15 @@ export function VideoWorkspace({
           >
             {videoModels.length > 0
               ? videoModels.map((option) => (
-                  <option key={option.model_code} value={option.model_code}>
-                    {option.display_name}
-                  </option>
-                ))
+                <option key={option.model_code} value={option.model_code}>
+                  {option.display_name}
+                </option>
+              ))
               : VIDEO_MODELS.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
           </select>
         </label>
         <div className="flex items-center gap-2 text-xs text-[#6b7280]">

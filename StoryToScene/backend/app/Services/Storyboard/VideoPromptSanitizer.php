@@ -7,16 +7,16 @@ use App\Models\Project;
 use App\Models\Shot;
 use App\Models\Storyboard;
 use App\Services\Ai\GeminiService;
+use App\Services\Ai\PromptTemplateService;
 use Illuminate\Support\Collection;
 
 class VideoPromptSanitizer
 {
     private const MAX_MOTION_PROMPT_CHARS = 450;
 
-    private const DEFAULT_NEGATIVE_GUARD = 'deformed hands, extra fingers, distorted face, morphing, flickering';
-
     public function __construct(
         private ?GeminiService $geminiService = null,
+        private ?PromptTemplateService $promptTemplateService = null,
     ) {}
 
     public function mapCameraMovement(?string $cameraMovement): string
@@ -99,22 +99,32 @@ class VideoPromptSanitizer
         }
 
         $sanitized = $this->downgradeRiskyMotionTerms($raw);
+        $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
 
-        $cameraInstruction = $this->mapCameraMovement($shot->camera_movement);
-        if (! str_contains(strtolower($sanitized), strtolower($cameraInstruction)) && ! str_contains(strtolower($sanitized), 'camera:')) {
-            $sanitized = rtrim($sanitized, ". \t\n\r\0\x0B").". Camera: {$cameraInstruction}.";
+        $hasCamera = str_contains(strtolower($sanitized), 'camera:');
+        $cameraInstruction = $hasCamera ? '' : $this->mapCameraMovement($shot->camera_movement);
+
+        $hasAvoid = str_contains(strtolower($sanitized), 'avoid:');
+        $avoidClause = '';
+        if (! $hasAvoid) {
+            $defaultGuard = $templateService->getNegativeGuard(PromptTemplateService::CODE_VIDEO_MOTION_WRAPPER);
+            $negative = trim((string) ($project->context?->negative_prompt ?? ''));
+            $avoidClause = $negative !== '' && $defaultGuard !== ''
+                ? "{$negative}, {$defaultGuard}"
+                : ($negative !== '' ? $negative : $defaultGuard);
         }
 
-        $negative = trim((string) ($project->context?->negative_prompt ?? ''));
-        $avoidClause = $negative !== ''
-            ? "{$negative}, ".self::DEFAULT_NEGATIVE_GUARD
-            : self::DEFAULT_NEGATIVE_GUARD;
-
-        if (! str_contains(strtolower($sanitized), 'avoid:')) {
-            $candidate = rtrim($sanitized, ' ')." Avoid: {$avoidClause}.";
-        } else {
-            $candidate = $sanitized;
+        $motionBody = rtrim($sanitized, ". \t\n\r\0\x0B");
+        if ($motionBody !== '' && ! str_ends_with($motionBody, '.')) {
+            $motionBody .= '.';
         }
+
+        $rendered = $templateService->render(PromptTemplateService::CODE_VIDEO_MOTION_WRAPPER, [
+            'motion_body' => $motionBody,
+            'camera_instruction' => $cameraInstruction,
+            'negative_prompt' => $avoidClause,
+        ]);
+        $candidate = $rendered['prompt'];
 
         if (mb_strlen($candidate, 'UTF-8') <= self::MAX_MOTION_PROMPT_CHARS) {
             return $candidate;
@@ -228,15 +238,14 @@ class VideoPromptSanitizer
 
     private function buildDefaultEnglishMotion(Shot $shot): string
     {
-        if ($shot->dialogue_kind === 'narration') {
-            return 'Atmospheric ambient motion, characters maintain calm posture without lip movement, subtle breathing and gentle environmental physics';
-        }
+        $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
+        $code = match ($shot->dialogue_kind) {
+            'narration' => PromptTemplateService::CODE_VIDEO_MOTION_NARRATION,
+            'dialogue' => PromptTemplateService::CODE_VIDEO_MOTION_DIALOGUE,
+            default => PromptTemplateService::CODE_VIDEO_MOTION_ACTION,
+        };
 
-        if ($shot->dialogue_kind === 'dialogue') {
-            return 'Natural subtle facial expression and eye movement while speaking, gentle breathing, steady posture, soft ambient motion';
-        }
-
-        return 'Smooth continuous single-subject motion matching the keyframe pose, subtle breathing and natural environmental physics';
+        return $templateService->render($code)['prompt'];
     }
 
     private function downgradeRiskyMotionTerms(string $prompt): string

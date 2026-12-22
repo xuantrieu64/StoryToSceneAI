@@ -46,6 +46,10 @@ return [
         'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
     ],
 
+    'image' => [
+        'provider' => env('IMAGE_AI_PROVIDER', 'cloudflare'),
+    ],
+
     'cloudflare' => [
         'account_id' => env('CLOUDFLARE_ACCOUNT_ID'),
         'api_token' => env('CLOUDFLARE_API_TOKEN'),
@@ -87,7 +91,14 @@ return [
 
     'huggingface' => [
         'api_token' => env('HUGGINGFACE_API_TOKEN', env('HF_TOKEN')),
-        'wan_space_url' => env('HUGGINGFACE_WAN_SPACE_URL', 'https://wan-ai-wan2-1-i2v-14b-480p.hf.space'),
+        'wan_space_url' => env('HUGGINGFACE_WAN_SPACE_URL', 'https://saravutw-wan2-2-i2v-lightning-4-8step-custom.hf.space'),
+        'wan_fallback_space_urls' => array_values(array_filter(array_map(
+            static fn (string $url): string => rtrim(trim($url), '/'),
+            explode(',', (string) env(
+                'HUGGINGFACE_WAN_FALLBACK_SPACES',
+                'https://ast-1320-wan-2-2-14b-image-to-video-lightning.hf.space,https://prashant-ai-ml-wan-2-2-pro-superb.hf.space'
+            ))
+        ))),
         'wan_inference_url' => env('HUGGINGFACE_WAN_INFERENCE_URL', 'https://router.huggingface.co/hf-inference/models/Wan-AI/Wan2.1-I2V-14B-480P'),
         'driver' => env('HUGGINGFACE_I2V_DRIVER', 'space'),
     ],

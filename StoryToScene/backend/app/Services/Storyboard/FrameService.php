@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\CloudflareImageService;
 use App\Services\Ai\GeminiService;
+use App\Services\Ai\PromptTemplateService;
 use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Cache;
@@ -34,6 +35,7 @@ class FrameService
         private GeminiService $geminiService,
         private AiQuotaService $aiQuotaService,
         private CloudinaryService $cloudinaryService,
+        private ?PromptTemplateService $promptTemplateService = null,
     ) {}
 
     /**
@@ -197,7 +199,8 @@ class FrameService
         $targetsToRun = $targets->take($allowedCount);
         $skippedDueToQuota = max(0, $targets->count() - $targetsToRun->count());
 
-        $useGeminiMultimodal = $this->geminiService->isConfigured();
+        $imageProvider = strtolower(trim((string) config('services.image.provider', 'cloudflare')));
+        $useGeminiMultimodal = in_array($imageProvider, ['gemini', 'auto'], true) && $this->geminiService->isConfigured();
         $geminiProvider = $useGeminiMultimodal
             ? AiProvider::firstOrCreate(['provider_name' => 'gemini'], ['is_active' => true])
             : null;
@@ -246,7 +249,7 @@ class FrameService
 
             $referenceImageUrls = array_column($referenceImages, 'url');
 
-            $promptUsed = $this->buildFramePrompt($project, $shot);
+            $promptUsed = $this->buildFramePrompt($project, $shot, $referenceAssets->all());
             $negativePrompt = $this->resolveNegativePrompt($project);
             $frameOptions = [
                 'aspect_ratio' => $project->aspect_ratio ?: '16:9',
@@ -472,10 +475,11 @@ class FrameService
         ]);
     }
 
-    private function buildFramePrompt(Project $project, Shot $shot): string
+    /**
+     * @param  array<int, \App\Models\ProjectAsset>  $referenceAssets
+     */
+    private function buildFramePrompt(Project $project, Shot $shot, array $referenceAssets = []): string
     {
-        $parts = [];
-
         $shotSizeEnglish = match (trim((string) $shot->shot_size)) {
             'Viễn cảnh' => 'Extreme wide establishing shot',
             'Toàn cảnh' => 'Wide full shot',
@@ -484,7 +488,6 @@ class FrameService
             'Đặc tả' => 'Extreme close-up detail shot',
             default => 'Cinematic medium shot',
         };
-        $parts[] = "{$shotSizeEnglish}, static single-moment film keyframe.";
 
         $visualPrompt = trim((string) $shot->visual_prompt);
         if ($visualPrompt !== '' && $this->containsVietnameseDiacritics($visualPrompt)) {
@@ -495,7 +498,7 @@ class FrameService
         }
 
         if ($visualPrompt !== '' && ! $this->containsVietnameseDiacritics($visualPrompt)) {
-            $parts[] = rtrim($visualPrompt, '.').'.';
+            $sceneVisual = rtrim($visualPrompt, '. ');
         } else {
             $fallbackDesc = trim((string) ($shot->description ?? ''));
             if ($fallbackDesc !== '' && $this->containsVietnameseDiacritics($fallbackDesc)) {
@@ -504,66 +507,76 @@ class FrameService
                     "shot description for project '{$project->title}'"
                 );
             }
-            if ($fallbackDesc !== '' && ! $this->containsVietnameseDiacritics($fallbackDesc)) {
-                $parts[] = rtrim($fallbackDesc, '.').'.';
-            } else {
-                $parts[] = 'Characters frozen in a dramatic storytelling pose, natural facial expression, cohesive scene staging.';
-            }
+            $sceneVisual = ($fallbackDesc !== '' && ! $this->containsVietnameseDiacritics($fallbackDesc))
+                ? rtrim($fallbackDesc, '. ')
+                : 'Characters frozen in a dramatic storytelling pose, natural facial expression, cohesive scene staging';
         }
 
-        $charDescriptions = $shot->assets
+        $refIndexByAssetId = [];
+        foreach (array_values($referenceAssets) as $idx => $refAsset) {
+            $refIndexByAssetId[$refAsset->id] = $idx;
+        }
+
+        $referenceBindings = $shot->assets
             ->take(4)
-            ->map(function ($asset) {
-                $visual = trim((string) ($asset->visual_prompt ?? ''));
-                if ($visual !== '' && $this->containsVietnameseDiacritics($visual)) {
-                    $visual = $this->geminiService->translateVisualTextToEnglish($visual, "character visual for {$asset->name}");
-                }
-                if ($visual !== '' && ! $this->containsVietnameseDiacritics($visual)) {
-                    return "{$asset->name} ({$visual})";
-                }
+            ->map(function ($asset) use ($refIndexByAssetId) {
                 $desc = trim((string) ($asset->description ?? ''));
                 if ($desc !== '' && $this->containsVietnameseDiacritics($desc)) {
                     $desc = $this->geminiService->translateVisualTextToEnglish($desc, "character appearance for {$asset->name}");
                 }
-                if ($desc !== '' && ! $this->containsVietnameseDiacritics($desc)) {
-                    return "{$asset->name} ({$desc})";
+                $shortDesc = ($desc !== '' && ! $this->containsVietnameseDiacritics($desc))
+                    ? rtrim($desc, '. ')
+                    : '';
+
+                if (isset($refIndexByAssetId[$asset->id])) {
+                    $imageIndex = $refIndexByAssetId[$asset->id];
+                    $tail = $shortDesc !== '' ? ", {$shortDesc}" : '';
+
+                    return "{$asset->name} (exact face, hair, and identity from image {$imageIndex}{$tail})";
                 }
 
-                return "{$asset->name} (consistent character appearance matching approved reference)";
+                if ($shortDesc !== '') {
+                    return "{$asset->name} ({$shortDesc})";
+                }
+
+                return "{$asset->name} (consistent character appearance)";
             })
             ->implode('; ');
-        if ($charDescriptions !== '') {
-            $parts[] = "Subject consistency: {$charDescriptions}.";
-        }
 
-        if ($project->visualStyle?->style_prompt) {
-            $parts[] = 'Visual style: '.rtrim(trim($project->visualStyle->style_prompt), '.').'.';
-        } elseif ($project->visualStyle?->name) {
-            $parts[] = "Visual style: {$project->visualStyle->name}.";
-        }
-
+        $visualStyle = trim((string) ($project->visualStyle?->style_prompt ?: ($project->visualStyle?->name ?? '')));
         $contextDetails = array_filter([
             $project->context?->era ? "era: {$project->context->era}" : null,
             $project->context?->place ? "setting: {$project->context->place}" : null,
             $project->context?->costume ? "costume: {$project->context->costume}" : null,
             $project->context?->architecture ? "architecture: {$project->context->architecture}" : null,
         ]);
-        if (! empty($contextDetails)) {
-            $parts[] = 'Production context: '.implode(', ', $contextDetails).'.';
-        }
 
-        $negative = $this->resolveNegativePrompt($project);
-        $parts[] = "Aspect ratio {$project->aspect_ratio}, single frozen moment, sharp focus, no text, no watermark, no subtitles. Avoid: {$negative}.";
+        $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
+        $rendered = $templateService->render(PromptTemplateService::CODE_SHOT_FRAME, [
+            'shot_size_instruction' => $shotSizeEnglish,
+            'scene_visual' => $sceneVisual,
+            'reference_bindings' => $referenceBindings,
+            'visual_style' => rtrim($visualStyle, '. '),
+            'production_context' => implode(', ', $contextDetails),
+            'aspect_ratio' => $project->aspect_ratio ?: '16:9',
+            'quality_hint' => 'natural film lighting, realistic textures',
+            'negative_prompt' => $this->resolveNegativePrompt($project),
+        ]);
 
-        return implode(' ', $parts);
+        return $rendered['prompt'];
     }
 
     private function resolveNegativePrompt(Project $project): string
     {
-        $defaultGuard = 'deformed hands, extra fingers, distorted face, morphing, motion blur, double exposure, text, watermark, subtitle, blurry';
+        $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
+        $defaultGuard = $templateService->getNegativeGuard(PromptTemplateService::CODE_SHOT_FRAME);
         $custom = trim((string) ($project->context?->negative_prompt ?? ''));
 
-        return $custom !== '' ? "{$custom}, {$defaultGuard}" : $defaultGuard;
+        if ($custom === '') {
+            return $defaultGuard;
+        }
+
+        return $defaultGuard !== '' ? "{$custom}, {$defaultGuard}" : $custom;
     }
 
     private function containsVietnameseDiacritics(string $text): bool

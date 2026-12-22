@@ -35,6 +35,14 @@ class StyleCatalogSeeder extends Seeder
                 'sort_order' => 3,
                 'is_active' => true,
             ],
+            [
+                'name' => 'Điện ảnh người thật',
+                'image_url' => 'https://res.cloudinary.com/dpq6tyosc/image/upload/v1797487444/storytoscene/visual-styles/jocnalqupln43o25nwoz.webp',
+                'description' => 'Phong cách phim điện ảnh người thật (Live-Action) quay bằng ống kính 35mm, giữ nguyên kết cấu da tự nhiên, ánh sáng chân thực như phim điện ảnh hiện đại.',
+                'style_prompt' => 'Photorealistic live-action cinema film still, real human actor with natural skin pores, subtle natural blemishes, and lifelike eyes, shot on ARRI Alexa Mini LF with 35mm anamorphic prime lens, natural candid lighting, realistic fabric and hair textures, shallow depth of field, true-to-life cinematic color grading, subtle organic film grain, no CGI, no 3D render, no illustration, no cartoon',
+                'sort_order' => 4,
+                'is_active' => true,
+            ],
         ];
 
         foreach ($visualStyles as $item) {

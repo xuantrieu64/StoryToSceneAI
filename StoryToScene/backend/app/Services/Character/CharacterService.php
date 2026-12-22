@@ -9,9 +9,11 @@ use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\CloudflareImageService;
 use App\Services\Ai\GeminiService;
+use App\Services\Ai\PromptTemplateService;
 use App\Services\Media\CloudinaryService;
 use App\Services\Storyboard\CascadeCleanupService;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -26,6 +28,7 @@ class CharacterService
         private CloudinaryService $cloudinaryService,
         private ?GeminiService $geminiService = null,
         private ?CascadeCleanupService $cascadeCleanup = null,
+        private ?PromptTemplateService $promptTemplateService = null,
     ) {}
 
     public function listCharacters(User $user, Project $project): array
@@ -177,14 +180,21 @@ class CharacterService
             // Kiểm tra hạn mức tạo ảnh theo gói (plans.daily_std_images_limit / daily_prem_images_limit)
             $this->aiQuotaService->ensureCanGenerateImage($user, $tier);
 
-            $promptUsed = $this->buildCharacterPrompt($project, $asset, $data['prompt'] ?? null);
+            $referenceImages = $this->resolveCharacterReferenceImages($asset, $data);
+            $hasReference = ! empty($referenceImages);
+            $promptUsed = $this->buildCharacterPrompt($project, $asset, $data['prompt'] ?? null, $hasReference);
+            $negativePrompt = $this->resolveCharacterNegativePrompt($project, $hasReference);
 
-            // Gọi Cloudflare Workers AI tạo ảnh (nếu lỗi thì không trừ lượt của user)
-            $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier);
+            // Gọi Cloudflare Workers AI tạo ảnh (hỗ trợ ảnh tham chiếu cho flux-2-dev; lỗi thì không trừ lượt)
+            $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, [
+                'aspect_ratio' => '3:4',
+                'negative_prompt' => $negativePrompt,
+                'reference_images' => $referenceImages,
+            ]);
             $stored = $this->storeGeneratedImage($project, $asset, $generated['base64'], $generated['mime_type']);
 
             try {
-                $result = DB::transaction(function () use ($user, $project, $asset, $stored, $promptUsed, $tier) {
+                $result = DB::transaction(function () use ($user, $project, $asset, $stored, $promptUsed, $tier, $hasReference) {
                     $nextVersion = ((int) $asset->images()->max('version_number')) + 1;
 
                     $image = ProjectAssetImage::create([
@@ -203,7 +213,8 @@ class CharacterService
                         'asset_id' => $asset->id,
                         'image_id' => $image->id,
                         'version_number' => $nextVersion,
-                        'model' => config('services.cloudflare.image_model') ?: '@cf/black-forest-labs/flux-1-schnell',
+                        'with_reference' => $hasReference,
+                        'model' => config('services.cloudflare.image_model') ?: '@cf/black-forest-labs/flux-2-dev',
                     ]);
 
                     DB::table('activity_logs')->insert([
@@ -310,8 +321,49 @@ class CharacterService
         }
     }
 
-    private function buildCharacterPrompt(Project $project, ProjectAsset $asset, ?string $customPrompt): string
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<int, array{url?: string, bytes?: string, mime_type?: string, label: string}>
+     */
+    private function resolveCharacterReferenceImages(ProjectAsset $asset, array $data): array
     {
+        $uploaded = $data['reference_image'] ?? null;
+        if ($uploaded instanceof UploadedFile && $uploaded->isValid()) {
+            $bytes = @file_get_contents($uploaded->getRealPath());
+            if (is_string($bytes) && $bytes !== '') {
+                return [[
+                    'bytes' => $bytes,
+                    'mime_type' => $uploaded->getMimeType() ?: 'image/jpeg',
+                    'label' => $asset->name,
+                ]];
+            }
+        }
+
+        if (! empty($data['reference_image_id'])) {
+            $refImage = $asset->images()->where('id', (int) $data['reference_image_id'])->first();
+            if (! $refImage) {
+                throw ValidationException::withMessages([
+                    'reference_image_id' => ['Ảnh tham chiếu được chọn không thuộc nhân vật này.'],
+                ]);
+            }
+
+            if (is_string($refImage->image_url) && trim($refImage->image_url) !== '') {
+                return [[
+                    'url' => trim($refImage->image_url),
+                    'label' => $asset->name,
+                ]];
+            }
+        }
+
+        return [];
+    }
+
+    private function buildCharacterPrompt(
+        Project $project,
+        ProjectAsset $asset,
+        ?string $customPrompt,
+        bool $hasReference = false
+    ): string {
         if (filled($customPrompt)) {
             return trim((string) $customPrompt);
         }
@@ -322,34 +374,42 @@ class CharacterService
         if ($appearance !== '' && $this->geminiService?->isConfigured()) {
             $appearance = $this->geminiService->translateVisualTextToEnglish(
                 $appearance,
-                "character concept appearance for '{$asset->name}'"
+                "character appearance for '{$asset->name}'"
             );
         }
 
-        $parts = [
-            "Character portrait concept art for '{$asset->name}'.",
-            "Appearance: {$appearance}.",
-        ];
+        $visualStyle = trim((string) ($project->visualStyle?->style_prompt ?: ($project->visualStyle?->name ?? '')));
+        $templateCode = $hasReference
+            ? PromptTemplateService::CODE_CHARACTER_PORTRAIT_REFERENCE
+            : PromptTemplateService::CODE_CHARACTER_PORTRAIT;
 
-        if ($project->visualStyle?->style_prompt) {
-            $parts[] = "Visual style: {$project->visualStyle->style_prompt}.";
-        } elseif ($project->visualStyle?->name) {
-            $parts[] = "Visual style: {$project->visualStyle->name}.";
+        $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
+        $rendered = $templateService->render($templateCode, [
+            'name' => $asset->name,
+            'appearance' => rtrim($appearance, '. '),
+            'visual_style' => rtrim($visualStyle, '. '),
+            'era' => trim((string) ($project->context?->era ?? '')),
+            'costume' => trim((string) ($project->context?->costume ?? '')),
+            'negative_prompt' => $this->resolveCharacterNegativePrompt($project, $hasReference),
+        ]);
+
+        return $rendered['prompt'];
+    }
+
+    private function resolveCharacterNegativePrompt(Project $project, bool $hasReference = false): string
+    {
+        $templateCode = $hasReference
+            ? PromptTemplateService::CODE_CHARACTER_PORTRAIT_REFERENCE
+            : PromptTemplateService::CODE_CHARACTER_PORTRAIT;
+        $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
+        $defaultGuard = $templateService->getNegativeGuard($templateCode);
+        $custom = trim((string) ($project->context?->negative_prompt ?? ''));
+
+        if ($custom === '') {
+            return $defaultGuard;
         }
 
-        if ($project->context?->era) {
-            $parts[] = "Era: {$project->context->era}.";
-        }
-        if ($project->context?->costume) {
-            $parts[] = "Costume context: {$project->context->costume}.";
-        }
-        if ($project->context?->negative_prompt) {
-            $parts[] = "Avoid: {$project->context->negative_prompt}.";
-        }
-
-        $parts[] = 'Single character centered, clear face, neutral background, no text or watermarks.';
-
-        return implode(' ', $parts);
+        return $defaultGuard !== '' ? "{$custom}, {$defaultGuard}" : $custom;
     }
 
     /**

@@ -3,17 +3,13 @@
 namespace Tests\Feature;
 
 use App\Jobs\GenerateShotVideosJob;
-use App\Jobs\ProcessFinalVideoExportJob;
 use App\Models\AiJob;
 use App\Models\Chapter;
-use App\Models\CreditReservation;
 use App\Models\Episode;
 use App\Models\Event;
 use App\Models\FinalVideoRender;
 use App\Models\Plan;
 use App\Models\Project;
-use App\Models\ProjectAsset;
-use App\Models\ProjectAssetImage;
 use App\Models\ProjectContext;
 use App\Models\Scene;
 use App\Models\ScriptVersion;
@@ -28,6 +24,7 @@ use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VisualStyle;
 use App\Services\Ai\GeminiService;
+use App\Services\Ai\HuggingFaceWanService;
 use App\Services\Billing\CreditWalletService;
 use Database\Seeders\AiCatalogSeeder;
 use Database\Seeders\PlanSeeder;
@@ -570,5 +567,78 @@ class VideoTest extends TestCase
         $this->assertSame(5, (int) $freshWallet->usable_credits);
         $this->assertSame(0, (int) $freshWallet->held_plan_credits);
         $this->assertSame(0, (int) $freshWallet->held_credits);
+    }
+
+    public function test_huggingface_wan_falls_back_when_primary_space_returns_404_html(): void
+    {
+        config([
+            'services.huggingface.api_token' => 'test-hf-token',
+            'services.huggingface.driver' => 'space',
+            'services.huggingface.wan_space_url' => 'https://dead-space.hf.space',
+            'services.huggingface.wan_fallback_space_urls' => ['https://backup-space.hf.space'],
+        ]);
+
+        Http::fake([
+            'https://example.com/frame-src.png' => Http::response('fake-png-bytes', 200, ['Content-Type' => 'image/png']),
+            'https://dead-space.hf.space/gradio_api/upload' => Http::response(
+                '<!DOCTYPE html><html><head><title>Hugging Face – The AI community building the future.</title></head><body>404</body></html>',
+                404,
+                ['Content-Type' => 'text/html']
+            ),
+            'https://backup-space.hf.space/gradio_api/upload' => Http::response(['/tmp/gradio/frame-src.png'], 200),
+            'https://backup-space.hf.space/gradio_api/info' => Http::response([
+                'named_endpoints' => [
+                    '/generate_video' => [
+                        'parameters' => [
+                            ['component' => 'Image', 'parameter_name' => 'input_image'],
+                            ['component' => 'Textbox', 'parameter_name' => 'prompt'],
+                            ['component' => 'Slider', 'parameter_name' => 'duration_seconds', 'parameter_default' => 3.5],
+                        ],
+                    ],
+                ],
+            ], 200),
+            'https://backup-space.hf.space/gradio_api/call/generate_video' => Http::response(['event_id' => 'evt-backup-1'], 200),
+            'https://backup-space.hf.space/gradio_api/call/generate_video/evt-backup-1' => Http::response(
+                "event: complete\ndata: ".json_encode([['video' => ['url' => 'https://backup-space.hf.space/gradio_api/file=/tmp/out.mp4']]])."\n\n",
+                200
+            ),
+            'https://backup-space.hf.space/gradio_api/file=/tmp/out.mp4' => Http::response('backup-mp4-bytes', 200, ['Content-Type' => 'video/mp4']),
+        ]);
+
+        $service = app(HuggingFaceWanService::class);
+        $result = $service->generateShotVideo('https://example.com/frame-src.png', 'gentle wind', 3, '16:9');
+
+        $this->assertSame('backup-mp4-bytes', $result['video_bytes']);
+        $this->assertSame('evt-backup-1', $result['external_video_id']);
+    }
+
+    public function test_huggingface_wan_sanitizes_html_error_when_all_spaces_fail(): void
+    {
+        config([
+            'services.huggingface.api_token' => 'test-hf-token',
+            'services.huggingface.driver' => 'space',
+            'services.huggingface.wan_space_url' => 'https://dead-space.hf.space',
+            'services.huggingface.wan_fallback_space_urls' => [],
+        ]);
+
+        Http::fake([
+            'https://example.com/frame-src.png' => Http::response('fake-png-bytes', 200, ['Content-Type' => 'image/png']),
+            'https://dead-space.hf.space/gradio_api/upload' => Http::response(
+                '<!DOCTYPE html><html><head><title>Hugging Face – The AI community building the future.</title></head><body>404</body></html>',
+                404,
+                ['Content-Type' => 'text/html']
+            ),
+        ]);
+
+        $service = app(HuggingFaceWanService::class);
+
+        try {
+            $service->generateShotVideo('https://example.com/frame-src.png', 'gentle wind', 3, '16:9');
+            $this->fail('Expected RuntimeException when all Spaces fail.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('404', $e->getMessage());
+            $this->assertStringContainsString('Space trả về trang lỗi HTML', $e->getMessage());
+            $this->assertStringNotContainsString('<!DOCTYPE html>', $e->getMessage());
+        }
     }
 }

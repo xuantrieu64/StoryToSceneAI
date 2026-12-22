@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { Check, ChevronLeft, PencilLine, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Check, ChevronLeft, ImagePlus, PencilLine, RefreshCw, Sparkles, Trash2, X } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
@@ -64,6 +64,23 @@ export function CharacterDetail({
   const [editingDescription, setEditingDescription] = useState<string | null>(null)
   const [form, setForm] = useState({ open: false, key: 0 })
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [referenceFile, setReferenceFile] = useState<File | null>(null)
+  const [referencePreviewUrl, setReferencePreviewUrl] = useState<string | null>(null)
+  const [referenceVersionId, setReferenceVersionId] = useState<string>('')
+  const [referenceError, setReferenceError] = useState<string | null>(null)
+  const referenceInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!referenceFile) {
+      setReferencePreviewUrl(null)
+      return
+    }
+    const objectUrl = URL.createObjectURL(referenceFile)
+    setReferencePreviewUrl(objectUrl)
+    return () => {
+      URL.revokeObjectURL(objectUrl)
+    }
+  }, [referenceFile])
 
   const approvedImageId = rawAsset.approved_image_id
   const approvedVersion = character.versions.find((v) => v.id === approvedImageId) ?? null
@@ -84,11 +101,42 @@ export function CharacterDetail({
     )
   }
 
+  function handlePickReferenceFile(file: File | undefined) {
+    if (!file) return
+    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
+    if (!allowed.includes(file.type.toLowerCase())) {
+      setReferenceError(d.referenceInvalidType)
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setReferenceError(d.referenceTooLarge)
+      return
+    }
+    setReferenceError(null)
+    setReferenceVersionId('')
+    setReferenceFile(file)
+    if (referenceInputRef.current) {
+      referenceInputRef.current.value = ''
+    }
+  }
+
+  function clearReferenceFile() {
+    setReferenceFile(null)
+    setReferenceError(null)
+    if (referenceInputRef.current) {
+      referenceInputRef.current.value = ''
+    }
+  }
+
   async function createVersion() {
     if (generating || (quota && remainingForTier === 0)) return
     setGenerating(true)
     try {
-      const res = await characterService.generateImage(projectId, character.id, { tier })
+      const res = await characterService.generateImage(projectId, character.id, {
+        tier,
+        reference_image: referenceFile,
+        reference_image_id: !referenceFile && referenceVersionId ? referenceVersionId : null,
+      })
       setRawAsset(res.rawAsset)
       syncLocalCharacter(res.character)
       setQuota(res.quota)
@@ -441,8 +489,87 @@ export function CharacterDetail({
             </div>
           </section>
 
-          {/* Tạo ảnh mới bằng Gemini */}
-          <section className="flex flex-col gap-2.5">
+          {/* Tạo ảnh mới bằng Cloudflare AI (kèm ảnh tham chiếu tùy chọn) */}
+          <section className="flex flex-col gap-3">
+            <div className="rounded-xl border border-[#e5e7eb] bg-[#f9fafb] p-3">
+              <p className="m-0 text-xs font-semibold text-[#111827]">{d.referenceTitle}</p>
+              <input
+                accept="image/jpeg,image/png,image/webp"
+                className="sr-only"
+                onChange={(event) => handlePickReferenceFile(event.target.files?.[0])}
+                ref={referenceInputRef}
+                tabIndex={-1}
+                type="file"
+              />
+              {referenceFile && referencePreviewUrl ? (
+                <div className="mt-2 flex items-center gap-2.5 rounded-lg border border-[#d7efd5] bg-white p-2">
+                  <img
+                    alt={referenceFile.name}
+                    className="size-12 shrink-0 rounded-md object-cover"
+                    src={referencePreviewUrl}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="m-0 truncate text-xs font-medium text-[#111827]">{referenceFile.name}</p>
+                    <p className="m-0 text-[11px] text-[#6b7280]">{Math.max(1, Math.round(referenceFile.size / 1024))} KB</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      className="rounded-md border border-[#e5e7eb] px-2 py-1 text-[11px] font-medium text-[#374151] hover:bg-gray-50"
+                      onClick={() => referenceInputRef.current?.click()}
+                      type="button"
+                    >
+                      {d.referenceReplace}
+                    </button>
+                    <button
+                      aria-label={d.referenceClear}
+                      className="grid size-7 place-items-center rounded-md text-[#6b7280] hover:bg-gray-100 hover:text-[#111827]"
+                      onClick={clearReferenceFile}
+                      title={d.referenceClear}
+                      type="button"
+                    >
+                      <X aria-hidden="true" className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  <button
+                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#b9e3b6] bg-white px-3 text-xs font-medium text-[#198c22] transition-colors hover:bg-[#f3faf2]"
+                    disabled={generating}
+                    onClick={() => referenceInputRef.current?.click()}
+                    type="button"
+                  >
+                    <ImagePlus aria-hidden="true" className="size-3.5" />
+                    {d.referenceUpload}
+                  </button>
+                  {character.versions.length > 0 && (
+                    <label className="flex flex-col gap-1 text-[11px] text-[#6b7280]">
+                      <span>{d.referenceFromVersion}</span>
+                      <select
+                        className="h-8 rounded-lg border border-[#e5e7eb] bg-white px-2 text-xs text-[#111827] outline-none focus:border-[#39b536]"
+                        disabled={generating}
+                        onChange={(event) => setReferenceVersionId(event.target.value)}
+                        value={referenceVersionId}
+                      >
+                        <option value="">{d.referenceNone}</option>
+                        {character.versions.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {d.referenceVersionOption(v.number)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
+              {referenceError && (
+                <p className="mb-0 mt-1.5 text-[11px] text-[#dc2626]" role="alert">
+                  {referenceError}
+                </p>
+              )}
+              <p className="mb-0 mt-1.5 text-[11px] leading-4 text-[#6b7280]">{d.referenceHint}</p>
+            </div>
+
             <TierToggle
               full
               onChange={(next) => {
