@@ -4,8 +4,25 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 const sec = (n: number) => plural(n, 'second', 'seconds')
 
 export const storyboard: Messages['storyboard'] = {
-  shotSizes: { 'Viễn cảnh': 'Extreme wide', 'Toàn cảnh': 'Wide shot', 'Trung cảnh': 'Medium shot', 'Cận cảnh': 'Close-up', 'Đặc tả': 'Extreme close-up' },
-  cameraMoves: { 'Đứng yên': 'Static', 'Đẩy chậm vào': 'Slow push-in', 'Kéo ra': 'Pull out', 'Lia máy': 'Pan', 'Máy cầm tay': 'Handheld' },
+  shotSizes: {
+    'Viễn cảnh': 'Extreme wide',
+    'Toàn cảnh': 'Wide shot',
+    'Trung cảnh': 'Medium shot',
+    'Qua vai (OTS)': 'Over-the-shoulder',
+    'Trung cận động': 'Dynamic medium',
+    'Cận cảnh': 'Close-up',
+    'Đặc tả': 'Extreme close-up',
+  },
+  cameraMoves: {
+    'Đứng yên': 'Static',
+    'Đẩy chậm vào': 'Slow push-in',
+    'Kéo ra': 'Pull back',
+    'Nâng máy chậm': 'Crane up',
+    'Lia máy': 'Slow pan',
+    'Bám theo nhanh': 'Fast tracking',
+    'Máy cầm tay': 'Handheld',
+    'Quay vọt': 'Whip pan',
+  },
   exportQualities: { 'Tiêu chuẩn': 'Standard', Cao: 'High', 'Tối đa': 'Maximum' },
   voicePresets: {
     'Người dẫn chuyện': 'Narrator',

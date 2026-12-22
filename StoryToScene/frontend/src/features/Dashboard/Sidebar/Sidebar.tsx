@@ -322,7 +322,7 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
 
   return (
     <aside
-      className={`relative flex min-h-screen shrink-0 flex-col justify-between border-r border-[rgba(229,231,235,0.8)] bg-white max-[760px]:w-[68px] ${resizing ? '' : 'transition-[width] duration-200 ease-out'
+      className={`sticky top-0 z-30 flex h-dvh shrink-0 flex-col justify-between border-r border-[rgba(229,231,235,0.8)] bg-white max-[760px]:w-[68px] ${resizing ? '' : 'transition-[width] duration-200 ease-out'
         } ${collapsed ? 'w-[76px]' : 'w-(--sidebar-width) min-[760px]:max-w-[max(200px,30vw)]'}`}
       style={{ '--sidebar-width': `${width}px` } as CSSProperties}
     >
@@ -371,8 +371,8 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
         </button>
       )}
 
-      {/* min-w-0 + overflow-hidden: nội dung không tràn ra ngoài trong lúc chiều rộng đang chuyển động */}
-      <div className={`min-w-0 overflow-hidden pb-4 pt-5 ${rail ? '' : 'px-4'}`}>
+      {/* min-w-0 + flex-1 + overflow-y-auto: tách vùng nav độc lập, tự cuộn khi màn hình thấp mà không kéo dài Sidebar */}
+      <div className={`app-scrollbar-subtle min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain pb-4 pt-5 ${rail ? '' : 'px-4'}`}>
         {rail ? (
           // Rail: logo nằm trên cùng trục với các icon bên dưới
           <div className={`mb-4 ${RAIL_COLUMN}`}>
@@ -401,7 +401,7 @@ export function Sidebar({ activeItem = 'projects', onOpenGuide, guideOpen = fals
         {openProject && <OpenProjectSection project={openProject} rail={rail} />}
       </div>
 
-      <div className={`relative min-w-0 overflow-visible border-t border-[#f3f4f6] pb-3 ${rail ? `pt-3 ${RAIL_COLUMN}` : 'px-3 pt-[13px]'}`}>
+      <div className={`relative min-w-0 shrink-0 overflow-visible border-t border-[#f3f4f6] pb-3 ${rail ? `pt-3 ${RAIL_COLUMN}` : 'px-3 pt-[13px]'}`}>
         <button
           aria-expanded={guideOpen}
           aria-haspopup="dialog"

@@ -3,11 +3,14 @@
 namespace Tests\Feature;
 
 use App\Models\Chapter;
+use App\Models\Plan;
 use App\Models\Project;
 use App\Models\StorytellingStyle;
 use App\Models\User;
+use App\Models\UserQuota;
 use App\Models\VisualStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -46,6 +49,8 @@ class StoryAnalysisTest extends TestCase
 
     public function test_user_can_save_source_import_chapters_and_analyze_events(): void
     {
+        config(['services.gemini.api_key' => '']);
+
         $user = User::factory()->create();
         $project = $this->createProjectFor($user);
         Sanctum::actingAs($user);
@@ -170,5 +175,95 @@ class StoryAnalysisTest extends TestCase
 
         $this->getJson("/api/v1/projects/{$project->id}/story")
             ->assertForbidden();
+    }
+
+    public function test_gemini_cinematic_event_analysis_persists_meta_and_consumes_chat_quota(): void
+    {
+        config(['services.gemini.api_key' => 'test-gemini-key', 'services.gemini.model' => 'gemini-3.5-flash-lite']);
+
+        $plan = Plan::create([
+            'code' => 'free',
+            'name' => 'Miễn phí',
+            'price_vnd' => 0,
+            'duration_days' => 0,
+            'max_active_projects' => 1,
+            'max_story_words' => 10000,
+            'max_script_chars' => 50000,
+            'daily_ai_chats_limit' => 10,
+            'daily_std_images_limit' => 5,
+            'daily_prem_images_limit' => 0,
+            'voice_chars_per_cycle' => 0,
+            'is_active' => true,
+        ]);
+
+        $user = User::factory()->create();
+        $quota = UserQuota::create([
+            'user_id' => $user->id,
+            'current_plan_id' => $plan->id,
+            'cycle_start_date' => now()->toDateString(),
+            'cycle_end_date' => now()->addDays(30)->toDateString(),
+            'used_ai_chats' => 0,
+            'last_daily_reset' => now()->toDateString(),
+        ]);
+
+        $project = $this->createProjectFor($user);
+        $chapter = Chapter::create([
+            'project_id' => $project->id,
+            'chapter_number' => 1,
+            'section_type' => 'Chính văn',
+            'title' => 'Lá thư dưới mưa',
+            'content' => 'Dưới màn mưa nặng hạt, Minh Anh siết chặt phong thư đã nhòe mực trước cổng nhà cũ.',
+            'word_count' => 18,
+        ]);
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'summary' => 'Mở đầu bí ẩn với phong thư nhòe mực dưới mưa.',
+                                'events' => [
+                                    [
+                                        'event_order' => 1,
+                                        'arc_phase' => 'opening_hook',
+                                        'emotion' => 'dằn vặt',
+                                        'description' => 'Minh Anh đứng trước cổng nhà cũ dưới mưa nặng hạt, tay siết phong thư nhòe mực.',
+                                        'visual_action' => 'Đặc tả bàn tay run siết chặt phong thư ướt nhòe mực dưới làn mưa đêm.',
+                                        'inner_voice_hook' => 'Có những lời hứa... chưa kịp nói ra đã trôi theo mùa mưa năm ấy.',
+                                        'location_setting' => 'Cổng nhà cũ · Đêm mưa',
+                                        'characters' => ['Minh Anh'],
+                                        'key_objects' => ['Phong thư nhòe mực'],
+                                        'suggested_shot_size' => 'Đặc tả',
+                                        'suggested_camera_movement' => 'Đẩy chậm vào',
+                                        'sound_ambience' => 'Tiếng mưa rơi nặng hạt và giấy ướt sột soạt',
+                                        'hook_level' => 'high',
+                                        'hook_note' => 'Hình ảnh ẩn dụ mở màn',
+                                        'pacing' => 'slow',
+                                        'estimated_seconds' => 4,
+                                        'tags' => ['mở đầu', 'nội tâm'],
+                                    ],
+                                ],
+                            ], JSON_UNESCAPED_UNICODE),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $this->postJson("/api/v1/projects/{$project->id}/story/analyze", [
+            'chapter_ids' => [$chapter->id],
+        ])->assertOk();
+
+        $this->assertSame(1, (int) $quota->fresh()->used_ai_chats);
+
+        $this->getJson("/api/v1/projects/{$project->id}/chapters/{$chapter->id}/events")
+            ->assertOk()
+            ->assertJsonPath('data.events.0.cinematic_meta.arc_phase', 'opening_hook')
+            ->assertJsonPath('data.events.0.cinematic_meta.suggested_shot_size', 'Đặc tả')
+            ->assertJsonPath('data.events.0.cinematic_meta.suggested_camera_movement', 'Đẩy chậm vào')
+            ->assertJsonPath('data.events.0.cinematic_meta.key_objects.0', 'Phong thư nhòe mực');
     }
 }

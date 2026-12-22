@@ -2,11 +2,20 @@ import { renameVoiceSetting } from './voice-settings'
 import { getT } from '@/i18n'
 
 /** Giá trị lưu trong dữ liệu (định danh, tiếng Việt). Hiển thị: `shotSizeLabel()`. */
-export const SHOT_SIZES = ['Viễn cảnh', 'Toàn cảnh', 'Trung cảnh', 'Cận cảnh', 'Đặc tả'] as const
+export const SHOT_SIZES = ['Viễn cảnh', 'Toàn cảnh', 'Trung cảnh', 'Qua vai (OTS)', 'Trung cận động', 'Cận cảnh', 'Đặc tả'] as const
 export type ShotSize = (typeof SHOT_SIZES)[number]
 
 /** Giá trị lưu trong dữ liệu (định danh, tiếng Việt). Hiển thị: `cameraMoveLabel()`. */
-export const CAMERA_MOVES = ['Đứng yên', 'Đẩy chậm vào', 'Kéo ra', 'Lia máy', 'Máy cầm tay'] as const
+export const CAMERA_MOVES = [
+  'Đứng yên',
+  'Đẩy chậm vào',
+  'Kéo ra',
+  'Nâng máy chậm',
+  'Lia máy',
+  'Bám theo nhanh',
+  'Máy cầm tay',
+  'Quay vọt',
+] as const
 export type CameraMove = (typeof CAMERA_MOVES)[number]
 
 /** Tên chuyển động máy của bản lưu cũ → tên mới. */

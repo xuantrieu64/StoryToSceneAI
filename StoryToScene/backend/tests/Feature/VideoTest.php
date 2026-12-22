@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\GenerateShotVideosJob;
 use App\Models\AiJob;
+use App\Models\AiModel;
 use App\Models\Chapter;
 use App\Models\Episode;
 use App\Models\Event;
@@ -26,6 +27,7 @@ use App\Models\VisualStyle;
 use App\Services\Ai\GeminiService;
 use App\Services\Ai\HuggingFaceWanService;
 use App\Services\Billing\CreditWalletService;
+use App\Services\Storyboard\VideoPromptSanitizer;
 use Database\Seeders\AiCatalogSeeder;
 use Database\Seeders\PlanSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -640,5 +642,46 @@ class VideoTest extends TestCase
             $this->assertStringContainsString('Space trả về trang lỗi HTML', $e->getMessage());
             $this->assertStringNotContainsString('<!DOCTYPE html>', $e->getMessage());
         }
+    }
+
+    public function test_final_export_supports_j_cut_fade_transitions_and_medium_shot_lip_sync(): void
+    {
+        config([
+            'services.json2video.key' => 'test-j2v-key',
+            'services.json2video.base_url' => 'https://api.json2video.com/v2',
+            'cloudinary.url' => '',
+        ]);
+
+        Http::fake([
+            'https://api.json2video.com/v2/movies' => Http::response(['success' => true, 'project' => 'j2v-jcut-1'], 200),
+            'https://api.json2video.com/v2/movies?project=j2v-jcut-1' => Http::response([
+                'success' => true,
+                'movie' => ['status' => 'done', 'url' => 'https://cdn.json2video.com/jcut.mp4', 'duration' => 8.0],
+            ], 200),
+            'https://cdn.json2video.com/jcut.mp4' => Http::response('jcut-mp4', 200, ['Content-Type' => 'video/mp4']),
+        ]);
+
+        $data = $this->seedVideoWorkspace(0);
+        $data['shot2']->update(['transition' => 'J-cut', 'shot_size' => 'Trung cảnh']);
+        $data['shot3']->update(['transition' => 'Fade']);
+
+        $heygen = AiModel::where('model_code', 'heygen-v2')->firstOrFail();
+        $sanitizer = app(VideoPromptSanitizer::class);
+        $this->assertTrue($sanitizer->shouldUseLipSync($data['shot2']->fresh('activeAudio'), $heygen));
+
+        Sanctum::actingAs($data['user']);
+        $exportRes = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/export", [
+            'aspect' => '16:9',
+            'resolution' => '720p',
+            'quality' => 'standard',
+        ])->assertStatus(202);
+
+        $render = FinalVideoRender::findOrFail($exportRes->json('data.id'));
+        $movieElements = $render->manifest_json['movie']['elements'] ?? [];
+        $this->assertNotEmpty($movieElements);
+        $this->assertSame('audio', $movieElements[0]['type'] ?? null);
+        // shot 1 duration = 4.0s -> shot 2 J-cut voice starts at 3.5s
+        $this->assertSame(3.5, (float) ($movieElements[0]['start'] ?? -1));
+        $this->assertSame('fade', $render->manifest_json['movie']['scenes'][2]['transition']['style'] ?? null);
     }
 }

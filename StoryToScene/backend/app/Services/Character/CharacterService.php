@@ -378,6 +378,13 @@ class CharacterService
             );
         }
 
+        $anchorTraitsEn = trim((string) ($asset->lock_metadata_json['anchor_traits_en'] ?? ''));
+        if ($anchorTraitsEn !== '' && ! str_contains(strtolower($appearance), strtolower($anchorTraitsEn))) {
+            $appearance = $appearance !== ''
+                ? "{$anchorTraitsEn}, {$appearance}"
+                : $anchorTraitsEn;
+        }
+
         $visualStyle = trim((string) ($project->visualStyle?->style_prompt ?: ($project->visualStyle?->name ?? '')));
         $templateCode = $hasReference
             ? PromptTemplateService::CODE_CHARACTER_PORTRAIT_REFERENCE

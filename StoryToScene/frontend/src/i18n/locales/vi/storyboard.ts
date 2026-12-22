@@ -4,8 +4,25 @@
  * các bảng `shotSizes`, `cameraMoves`… dưới đây chỉ là nhãn hiển thị theo ngôn ngữ.
  */
 export const storyboard = {
-  shotSizes: { 'Viễn cảnh': 'Viễn cảnh', 'Toàn cảnh': 'Toàn cảnh', 'Trung cảnh': 'Trung cảnh', 'Cận cảnh': 'Cận cảnh', 'Đặc tả': 'Đặc tả' } as Record<string, string>,
-  cameraMoves: { 'Đứng yên': 'Đứng yên', 'Đẩy chậm vào': 'Đẩy chậm vào', 'Kéo ra': 'Kéo ra', 'Lia máy': 'Lia máy', 'Máy cầm tay': 'Máy cầm tay' } as Record<string, string>,
+  shotSizes: {
+    'Viễn cảnh': 'Viễn cảnh',
+    'Toàn cảnh': 'Toàn cảnh',
+    'Trung cảnh': 'Trung cảnh',
+    'Qua vai (OTS)': 'Qua vai (OTS)',
+    'Trung cận động': 'Trung cận động',
+    'Cận cảnh': 'Cận cảnh',
+    'Đặc tả': 'Đặc tả',
+  } as Record<string, string>,
+  cameraMoves: {
+    'Đứng yên': 'Đứng yên',
+    'Đẩy chậm vào': 'Đẩy chậm vào',
+    'Kéo ra': 'Kéo ra',
+    'Nâng máy chậm': 'Nâng máy chậm',
+    'Lia máy': 'Lia máy',
+    'Bám theo nhanh': 'Bám theo nhanh',
+    'Máy cầm tay': 'Máy cầm tay',
+    'Quay vọt': 'Quay vọt',
+  } as Record<string, string>,
   exportQualities: { 'Tiêu chuẩn': 'Tiêu chuẩn', Cao: 'Cao', 'Tối đa': 'Tối đa' } as Record<string, string>,
   voicePresets: {
     'Người dẫn chuyện': 'Người dẫn chuyện',

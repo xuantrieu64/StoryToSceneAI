@@ -107,7 +107,7 @@ class StoryboardService
         }
 
         $characterAssets = $project->assets()
-            ->where('asset_type', 'character')
+            ->whereIn('asset_type', ['character', 'prop'])
             ->get()
             ->keyBy(fn (ProjectAsset $asset) => mb_strtolower(trim($asset->name)));
 
@@ -203,6 +203,7 @@ class StoryboardService
                     'motion_prompt' => isset($item['motion_prompt']) ? trim((string) $item['motion_prompt']) : null,
                     'shot_size' => isset($item['shot_size']) ? mb_substr(trim((string) $item['shot_size']), 0, 30) : 'Trung cảnh',
                     'camera_movement' => isset($item['camera_movement']) ? mb_substr(trim((string) $item['camera_movement']), 0, 100) : 'Đứng yên',
+                    'transition' => isset($item['transition']) && trim((string) $item['transition']) !== '' ? mb_substr(trim((string) $item['transition']), 0, 100) : 'Cut',
                     'dialogue_kind' => $dialogueKind,
                     'speaker_asset_id' => $speakerAsset?->id,
                     'speaker_name' => $speakerName,
@@ -291,7 +292,7 @@ class StoryboardService
         }
 
         $characterAssets = $project->assets()
-            ->where('asset_type', 'character')
+            ->whereIn('asset_type', ['character', 'prop'])
             ->get()
             ->keyBy(fn (ProjectAsset $asset) => mb_strtolower(trim($asset->name)));
 
@@ -508,9 +509,13 @@ class StoryboardService
         $negativePrompt = $project->context?->negative_prompt ?? '';
 
         $charsList = $characterAssets->map(function (ProjectAsset $a) {
+            $typeLabel = $a->asset_type === 'prop' ? '[Đạo cụ]' : '[Nhân vật]';
+            $anchorEn = trim((string) ($a->lock_metadata_json['anchor_traits_en'] ?? ''));
+            $anchorVi = trim((string) ($a->lock_metadata_json['anchor_traits_vi'] ?? ''));
             $visual = $a->visual_prompt ? " | Visual: {$a->visual_prompt}" : '';
+            $anchorNote = $anchorEn !== '' ? " | Fixed Anchor (EN): {$anchorEn}" : ($anchorVi !== '' ? " | Anchor: {$anchorVi}" : '');
 
-            return "- {$a->name}: {$a->description}{$visual}";
+            return "- {$typeLabel} {$a->name}: {$a->description}{$anchorNote}{$visual}";
         })->implode("\n");
 
         $scenesText = $scenes->map(function (Scene $scene) {
@@ -544,23 +549,31 @@ THÔNG TIN NGỮ CẢNH 4 TẦNG CỦA DỰ ÁN:
 NỘI DUNG KỊCH BẢN:
 {$scenesText}
 
-QUY TẮC PHÂN LOẠI CÚ MÁY & TÁCH BẠCH 2 LỚP PROMPT (BẮT BUỘC):
-1. Phân loại cú máy để tránh lỗi AI Video (biến dạng miệng/tay):
-   - Lời dẫn (dialogue_kind = "narration"): dùng Toàn cảnh / Trung cảnh giàu không khí + chuyển động máy chậm; nhân vật không mấp máy môi (đọc voice-over).
-   - Thoại dài (dialogue_kind = "dialogue"): ưu tiên góc máy qua vai / góc nghiêng khi đọc câu dài; chỉ dùng "Cận cảnh" cho 1-2 câu thoại đắt giá nhất cảnh.
-   - Hành động (dialogue_kind = null): giới hạn 1 chuyển động đơn giản trong 3-5 giây, tránh đám đông hỗn loạn hoặc thao tác tay phức tạp.
-2. visual_prompt (tiếng Anh thuần, dùng cho Tạo Ảnh Key-frame tĩnh):
-   - CHỈ mô tả 1 khoảnh khắc tĩnh (pose, biểu cảm, ánh sáng, góc máy, trang phục, kiến trúc, phong cách).
-   - TUYỆT ĐỐI KHÔNG chứa động từ chuyển động nối tiếp nhiều giai đoạn ("runs to door then turns back").
-3. motion_prompt (tiếng Anh thuần, dùng cho Video Image-to-Video lấy ảnh Key-frame làm khung đầu):
-   - KHÔNG lặp lại mô tả trang phục hay màu tường đã có sẵn trong ảnh.
-   - CHỈ tập trung vào 3 yếu tố ngắn gọn: (a) 1 chuyển động chủ thể liên tục (Subject Motion), (b) chuyển động vật lý môi trường (Environment Physics như mưa rơi, tóc bay, ánh nến), và (c) 1 quỹ đạo máy quay duy nhất khớp với camera_movement (Đẩy chậm vào -> Slow cinematic dolly in; Kéo ra -> Slow cinematic pull back; Lia máy -> Smooth slow horizontal pan; Máy cầm tay -> Gentle natural handheld sway; Đứng yên -> Static locked-off tripod shot).
+QUY TẮC ĐẠO DIỄN GÓC MÁY TÂM LÝ & TÁCH 3 LỚP PROMPT (BẮT BUỘC):
+1. Bảng Đạo diễn Tâm lý -> Cỡ cảnh -> Camera -> Thời lượng cắt:
+   - Choáng ngợp, cô đơn, mở bối cảnh -> `shot_size`: "Viễn cảnh" hoặc "Toàn cảnh" | `camera_movement`: "Nâng máy chậm" hoặc "Kéo ra" | `duration_seconds`: 4 hoặc 5.
+   - Xúc động, dằn vặt, nhấn tâm lý, khoảng lặng `[Khoảng lặng]` -> `shot_size`: "Cận cảnh" hoặc "Đặc tả" | `camera_movement`: "Đẩy chậm vào" | `duration_seconds`: 3 hoặc 4 (khoảng lặng 1.5 - 2).
+   - Gắn kết, đối thoại, dõi theo -> `shot_size`: "Trung cảnh" hoặc "Qua vai (OTS)" | `camera_movement`: "Máy cầm tay" hoặc "Lia máy" | `duration_seconds`: 3 hoặc 4.
+   - Kịch tính, rượt đuổi, cao trào -> `shot_size`: "Trung cận động" | `camera_movement`: "Bám theo nhanh" hoặc "Quay vọt" | `duration_seconds`: 1.5 hoặc 2.5.
+2. Quy tắc "1 Shot = 1 Hành động rõ ràng + 1 Chuyển động Camera":
+   - Tuyệt đối không nhồi 2-3 hành động liên tiếp vào 1 cú máy; nếu có chuỗi động tác nối tiếp, hãy tách thành các shot riêng biệt.
+3. Thông minh hóa Khẩu hình khi nói & Ngôn ngữ kể chuyện:
+   - Lời dẫn (`dialogue_kind = "narration"`): dùng Toàn cảnh / Trung cảnh / Đặc tả giàu không khí; nhân vật không mấp máy môi (voice-over).
+   - Thoại dài (> 10 từ, `dialogue_kind = "dialogue"`): ưu tiên góc `Qua vai (OTS)` hoặc góc nghiêng 3/4 nhìn nhân vật đối diện lắng nghe để tránh biến dạng môi; với câu thoại ngắn đắt giá dùng `Cận cảnh` / `Trung cảnh` và mô tả rõ cử động môi/hàm tự nhiên khi nói trong `motion_prompt`.
+   - Các dòng `[Khoảng lặng ...]`: giữ làm cú máy không thoại (`dialogue_kind = null`, `duration_seconds = 1.5` hoặc `2`).
+4. Tách rạch ròi 3 lớp Prompt:
+   - Lớp 1 (Style cố định): ghi tóm tắt phong cách đồng bộ vào `director_plan_json.style_lock_en`.
+   - Lớp 2 (`visual_prompt` — tiếng Anh thuần cho Tạo Ảnh Keyframe tĩnh): mô tả 1 khoảnh khắc **đang chuyển động dở (mid-motion frozen moment)** (tóc hơi bay, bước chân sắp chạm đất, hạt mưa/cánh hoa đang rơi) + biểu cảm vi mô (ánh mắt, khóe môi) + tiền cảnh/hậu cảnh + lặp lại NGUYÊN VĂN cụm từ Fixed Anchor (EN) của mọi nhân vật/đạo cụ xuất hiện. Không dùng chuỗi hành động nhiều giai đoạn.
+   - Lớp 3 (`motion_prompt` — tiếng Anh thuần cho I2V Video): KHÔNG lặp lại mô tả quần áo/màu tường đã có trong ảnh. CHỈ mô tả (a) 1 chuyển động chủ thể liên tục (kèm `natural subtle lip and jaw articulation while speaking` nếu là cú máy thoại trực diện), (b) vật lý môi trường (mưa rơi, tà áo bay), và (c) 1 quỹ đạo camera khớp chính xác với `camera_movement` (`Đứng yên` -> Static locked-off tripod shot; `Đẩy chậm vào` -> Slow cinematic dolly in; `Kéo ra` -> Slow cinematic pull back; `Nâng máy chậm` -> Slow vertical crane up; `Lia máy` -> Smooth slow horizontal pan; `Bám theo nhanh` -> Fast dynamic tracking follow shot; `Máy cầm tay` -> Subtle natural handheld sway; `Quay vọt` -> Quick whip pan).
+5. Nhịp dựng nối cảnh (`transition`):
+   - Dùng `J-cut` khi lời thoại/câu dẫn cảnh sau nên vang lên sớm 0.5s trước khi hình ảnh cắt sang cảnh này; `L-cut` khi giữ âm cảnh trước ngân sang; `Fade` khi chuyển hồi/lắng đọng; mặc định `Cut`.
 
 YÊU CẦU ĐẦU RA JSON HỢP LỆ (chỉ trả JSON, không bọc markdown):
 {
   "reply": "Thông báo ngắn gọn kết quả lập bảng phân cảnh.",
   "director_plan_json": {
-    "overview": "Tóm tắt ý đồ đạo diễn cho cả tập",
+    "overview": "Tóm tắt ý đồ đạo diễn theo đường cong Micro-Arc cho cả tập",
+    "style_lock_en": "Fixed English visual style, color palette, lens and lighting lock for the whole episode",
     "scenes": [
       { "scene_order": 1, "visual_tone": "Tông màu, ánh sáng", "pacing_note": "Nhịp cắt cảnh" }
     ]
@@ -569,17 +582,18 @@ YÊU CẦU ĐẦU RA JSON HỢP LỆ (chỉ trả JSON, không bọc markdown):
     {
       "scene_order": 1,
       "description": "Mô tả hình ảnh, hành động rõ ràng bằng tiếng Việt",
-      "visual_prompt": "Pure English static keyframe prompt: shot size, pose, expression, lighting, setting, costume, visual style",
-      "motion_prompt": "Pure English I2V motion prompt: single subject motion, environment physics, single camera trajectory",
-      "shot_size": "Viễn cảnh | Toàn cảnh | Trung cảnh | Cận cảnh | Đặc tả",
-      "camera_movement": "Đứng yên | Đẩy chậm vào | Kéo ra | Lia máy | Máy cầm tay",
+      "visual_prompt": "Pure English mid-motion frozen keyframe prompt: shot size, active pose, micro-expression, foreground/background, fixed character/prop anchors",
+      "motion_prompt": "Pure English I2V motion prompt: single subject motion (and lip motion if speaking), environment physics, single camera trajectory",
+      "shot_size": "Viễn cảnh | Toàn cảnh | Trung cảnh | Qua vai (OTS) | Trung cận động | Cận cảnh | Đặc tả",
+      "camera_movement": "Đứng yên | Đẩy chậm vào | Kéo ra | Nâng máy chậm | Lia máy | Bám theo nhanh | Máy cầm tay | Quay vọt",
+      "transition": "Cut | J-cut | L-cut | Fade",
       "dialogue_kind": "dialogue | narration | null",
       "speaker_name": "Tên nhân vật hoặc null",
       "dialogue_text": "Lời thoại/lời dẫn hoặc null",
-      "delivery": "Cách nói (vd: khẽ) hoặc null",
+      "delivery": "Cách nói (vd: khẽ, nghẹn giọng) hoặc null",
       "sound_fx_description": "Âm thanh nền / hiệu ứng âm thanh",
       "duration_seconds": 4,
-      "character_names": ["Tên nhân vật xuất hiện trong khung"]
+      "character_names": ["Tên nhân vật hoặc đạo cụ xuất hiện trong khung"]
     }
   ]
 }
@@ -645,7 +659,7 @@ PROMPT;
      * Làm sạch và giới hạn độ dài các trường `shot_updates` từ Gemini AI trước khi ghi xuống DB.
      *
      * @param  array<string, mixed>  $fields
-     * @param  \Illuminate\Support\Collection<string, \App\Models\ProjectAsset>  $characterAssets
+     * @param  Collection<string, ProjectAsset>  $characterAssets
      * @return array<string, mixed>
      */
     private function sanitizeShotUpdateFields(array $fields, $characterAssets): array

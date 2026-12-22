@@ -136,5 +136,15 @@ export const story: Messages['story'] = {
     analyzing: 'Analyzing…',
     hook: { high: 'Climax', medium: 'Highlight', low: 'Narrative' },
     pace: { fast: 'Fast', medium: 'Medium', slow: 'Slow' },
+    arcPhase: {
+      opening_hook: 'Opening hook',
+      context_setup: 'Context setup',
+      climax_turn: 'Climax / Turn',
+      lingering_echo: 'Lingering echo',
+    },
+    visualActionLabel: 'Visual action',
+    innerVoiceLabel: 'Inner voice / Hook',
+    cameraLabel: 'Suggested camera',
+    objectsLabel: 'Key props',
   },
 }

@@ -10,6 +10,7 @@ use App\Models\AiModel;
 use App\Models\AiProvider;
 use App\Models\Episode;
 use App\Models\Project;
+use App\Models\ProjectAsset;
 use App\Models\Shot;
 use App\Models\ShotImageVariant;
 use App\Models\Storyboard;
@@ -476,15 +477,17 @@ class FrameService
     }
 
     /**
-     * @param  array<int, \App\Models\ProjectAsset>  $referenceAssets
+     * @param  array<int, ProjectAsset>  $referenceAssets
      */
     private function buildFramePrompt(Project $project, Shot $shot, array $referenceAssets = []): string
     {
         $shotSizeEnglish = match (trim((string) $shot->shot_size)) {
             'Viễn cảnh' => 'Extreme wide establishing shot',
-            'Toàn cảnh' => 'Wide full shot',
+            'Toàn cảnh' => 'Wide full establishing shot',
             'Trung cảnh' => 'Medium shot',
-            'Cận cảnh' => 'Close-up portrait shot',
+            'Qua vai (OTS)' => 'Over-the-shoulder cinematic framing shot',
+            'Trung cận động' => 'Dynamic medium close-up action shot',
+            'Cận cảnh' => 'Close-up expressive portrait shot',
             'Đặc tả' => 'Extreme close-up detail shot',
             default => 'Cinematic medium shot',
         };
@@ -520,6 +523,7 @@ class FrameService
         $referenceBindings = $shot->assets
             ->take(4)
             ->map(function ($asset) use ($refIndexByAssetId) {
+                $anchorEn = trim((string) ($asset->lock_metadata_json['anchor_traits_en'] ?? ''));
                 $desc = trim((string) ($asset->description ?? ''));
                 if ($desc !== '' && $this->containsVietnameseDiacritics($desc)) {
                     $desc = $this->geminiService->translateVisualTextToEnglish($desc, "character appearance for {$asset->name}");
@@ -527,6 +531,9 @@ class FrameService
                 $shortDesc = ($desc !== '' && ! $this->containsVietnameseDiacritics($desc))
                     ? rtrim($desc, '. ')
                     : '';
+                if ($anchorEn !== '' && ! str_contains(strtolower($shortDesc), strtolower($anchorEn))) {
+                    $shortDesc = $shortDesc !== '' ? "{$anchorEn}, {$shortDesc}" : $anchorEn;
+                }
 
                 if (isset($refIndexByAssetId[$asset->id])) {
                     $imageIndex = $refIndexByAssetId[$asset->id];

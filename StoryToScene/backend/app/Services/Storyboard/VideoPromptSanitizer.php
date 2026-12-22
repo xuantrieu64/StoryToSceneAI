@@ -24,8 +24,11 @@ class VideoPromptSanitizer
         return match (trim((string) $cameraMovement)) {
             'Đẩy chậm vào' => 'Slow cinematic dolly in',
             'Kéo ra' => 'Slow cinematic pull back',
+            'Nâng máy chậm' => 'Slow vertical crane up',
             'Lia máy' => 'Smooth slow horizontal pan',
+            'Bám theo nhanh' => 'Fast dynamic tracking follow shot',
             'Máy cầm tay' => 'Gentle natural handheld sway',
+            'Quay vọt' => 'Quick smooth horizontal pan',
             default => 'Static locked-off tripod shot',
         };
     }
@@ -151,8 +154,11 @@ class VideoPromptSanitizer
             return false;
         }
 
+        $shotSize = trim((string) $shot->shot_size);
+        $supportsFaceFraming = in_array($shotSize, ['Cận cảnh', 'Trung cảnh', 'Trung cận động'], true);
+
         return $shot->dialogue_kind === 'dialogue'
-            && trim((string) $shot->shot_size) === 'Cận cảnh'
+            && $supportsFaceFraming
             && $shot->activeAudio !== null
             && trim((string) $shot->activeAudio->audio_url) !== '';
     }

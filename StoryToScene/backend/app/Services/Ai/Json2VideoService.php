@@ -229,6 +229,16 @@ class Json2VideoService implements VideoProviderDriverInterface
             $element['zoom'] = 3;
         } elseif (str_contains($camera, 'kéo') || str_contains($promptLower, 'pull back') || str_contains($promptLower, 'zoom out')) {
             $element['zoom'] = -3;
+        } elseif (str_contains($camera, 'nâng') || str_contains($promptLower, 'crane up') || str_contains($promptLower, 'tilt up')) {
+            $element['zoom'] = 1;
+            $element['pan'] = 'top';
+            $element['pan-distance'] = 0.1;
+            $element['pan-crop'] = true;
+        } elseif (str_contains($camera, 'bám theo') || str_contains($camera, 'quay vọt') || str_contains($promptLower, 'tracking') || str_contains($promptLower, 'whip')) {
+            $element['zoom'] = 2;
+            $element['pan'] = 'right';
+            $element['pan-distance'] = 0.15;
+            $element['pan-crop'] = true;
         } elseif (str_contains($camera, 'lia') || str_contains($promptLower, 'pan')) {
             $element['pan'] = 'right';
             $element['pan-distance'] = 0.1;

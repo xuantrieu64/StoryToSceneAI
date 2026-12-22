@@ -183,9 +183,9 @@ function AccountSecurity() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#f8f9fa] text-slate-900">
+    <div className="flex h-dvh w-full overflow-hidden bg-[#f8f9fa] text-slate-900">
       <Sidebar activeItem="security" />
-      <main className="min-w-0 flex-1 px-5 py-8 sm:px-8 lg:px-12">
+      <main className="app-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-5 py-8 sm:px-8 lg:px-12">
         <div className="mx-auto max-w-3xl">
           <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">

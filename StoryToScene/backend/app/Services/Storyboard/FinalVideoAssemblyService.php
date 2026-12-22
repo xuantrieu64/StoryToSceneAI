@@ -120,19 +120,19 @@ class FinalVideoAssemblyService
         $srtUrl = $this->storeSrtSubtitleFile($project, $storyboard, $built['srt_content']);
         $moviePayload = $built['movie_payload'];
         if ($burnSubtitles && is_string($srtUrl) && trim($srtUrl) !== '' && trim($built['srt_content']) !== '') {
-            $moviePayload['elements'] = [
-                [
-                    'type' => 'subtitles',
-                    'captions' => $srtUrl,
-                    'settings' => [
-                        'style' => 'classic',
-                        'font-family' => 'Inter',
-                        'font-size' => 42,
-                        'word-color' => '#FFFFFF',
-                        'line-color' => '#FACC15',
-                    ],
+            $existingMovieElements = is_array($moviePayload['elements'] ?? null) ? $moviePayload['elements'] : [];
+            $existingMovieElements[] = [
+                'type' => 'subtitles',
+                'captions' => $srtUrl,
+                'settings' => [
+                    'style' => 'classic',
+                    'font-family' => 'Inter',
+                    'font-size' => 42,
+                    'word-color' => '#FFFFFF',
+                    'line-color' => '#FACC15',
                 ],
             ];
+            $moviePayload['elements'] = $existingMovieElements;
         }
 
         $assembleModel = $this->resolveAssembleModel();
@@ -299,8 +299,9 @@ class FinalVideoAssemblyService
         $imageFallbackCount = 0;
         $placeholderCount = 0;
         $audioCount = 0;
+        $movieAudioElements = [];
 
-        foreach ($storyboard->shots as $shot) {
+        foreach ($storyboard->shots as $index => $shot) {
             /** @var Shot $shot */
             $videoVariant = $shot->activeVideoVariant;
             $imageVariant = $shot->activeImageVariant;
@@ -309,6 +310,7 @@ class FinalVideoAssemblyService
             $audioDuration = $audio !== null ? (float) $audio->audio_duration_seconds : 0.0;
             $shotDuration = max((float) $shot->duration_seconds, $audioDuration > 0 ? $audioDuration + 0.35 : 0.0, 2.0);
             $sceneDuration = round($shotDuration, 2);
+            $transitionName = strtolower(trim((string) ($shot->transition ?? 'cut')));
 
             $elements = [];
 
@@ -355,12 +357,33 @@ class FinalVideoAssemblyService
                 $placeholderCount++;
             }
 
+            $voiceStartSeconds = $cursorSeconds;
             if ($audio !== null && trim((string) $audio->audio_url) !== '') {
-                $elements[] = [
-                    'type' => 'audio',
-                    'src' => $audio->audio_url,
-                    'start' => 0,
-                ];
+                if (str_contains($transitionName, 'j-cut') && $index > 0) {
+                    // J-cut: tiếng thoại/lời dẫn cảnh sau vang lên trước khi chuyển hình 0.5s
+                    $voiceStartSeconds = max(0.0, round($cursorSeconds - 0.5, 2));
+                    $movieAudioElements[] = [
+                        'type' => 'audio',
+                        'src' => $audio->audio_url,
+                        'start' => $voiceStartSeconds,
+                        'volume' => 1,
+                    ];
+                } elseif (str_contains($transitionName, 'l-cut')) {
+                    // L-cut: đặt trên timeline toàn cục để giọng ngân mượt qua điểm cắt cảnh tiếp theo
+                    $movieAudioElements[] = [
+                        'type' => 'audio',
+                        'src' => $audio->audio_url,
+                        'start' => round($cursorSeconds, 2),
+                        'volume' => 1,
+                    ];
+                } else {
+                    $elements[] = [
+                        'type' => 'audio',
+                        'src' => $audio->audio_url,
+                        'start' => 0,
+                        'volume' => 1,
+                    ];
+                }
                 $audioCount++;
             }
 
@@ -369,6 +392,12 @@ class FinalVideoAssemblyService
                 'duration' => $sceneDuration,
                 'elements' => $elements,
             ];
+            if ($index > 0 && str_contains($transitionName, 'fade')) {
+                $scenePayload['transition'] = [
+                    'style' => 'fade',
+                    'duration' => 0.4,
+                ];
+            }
             if ($videoVariant === null && $imageVariant === null) {
                 $scenePayload['background-color'] = '#0F172A';
             }
@@ -376,8 +405,8 @@ class FinalVideoAssemblyService
 
             $dialogue = trim((string) $shot->dialogue_text);
             if ($dialogue !== '') {
-                $startTime = $this->formatSrtTimestamp($cursorSeconds);
-                $endTime = $this->formatSrtTimestamp($cursorSeconds + ($audioDuration > 0 ? $audioDuration : $sceneDuration));
+                $startTime = $this->formatSrtTimestamp($voiceStartSeconds);
+                $endTime = $this->formatSrtTimestamp($voiceStartSeconds + ($audioDuration > 0 ? $audioDuration : $sceneDuration));
                 $speaker = trim((string) $shot->speaker_name);
                 $lineText = ($speaker !== '' && $shot->dialogue_kind === 'dialogue')
                     ? "{$speaker}: {$dialogue}"
@@ -389,11 +418,16 @@ class FinalVideoAssemblyService
             $cursorSeconds += $sceneDuration;
         }
 
+        $moviePayload = array_merge($canvas, [
+            'quality' => $quality,
+            'scenes' => $scenes,
+        ]);
+        if (! empty($movieAudioElements)) {
+            $moviePayload['elements'] = $movieAudioElements;
+        }
+
         return [
-            'movie_payload' => array_merge($canvas, [
-                'quality' => $quality,
-                'scenes' => $scenes,
-            ]),
+            'movie_payload' => $moviePayload,
             'srt_content' => implode("\n\n", $srtBlocks).($srtBlocks ? "\n" : ''),
             'total_duration_seconds' => round($cursorSeconds, 2),
             'stats' => [

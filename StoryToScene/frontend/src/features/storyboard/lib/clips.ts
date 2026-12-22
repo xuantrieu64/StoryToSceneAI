@@ -181,8 +181,14 @@ export function cameraTransform(movement: CameraMove, t: number, seed: number) {
       return `scale(${1 + 0.12 * t})`
     case 'Kéo ra':
       return `scale(${1.12 - 0.12 * t})`
+    case 'Nâng máy chậm':
+      return `scale(1.1) translateY(${(0.5 - t) * 7}%)`
     case 'Lia máy':
       return `scale(1.12) translateX(${(t - 0.5) * -8}%)`
+    case 'Bám theo nhanh':
+      return `scale(1.14) translateX(${(t - 0.5) * -12}%)`
+    case 'Quay vọt':
+      return `scale(1.16) translateX(${(t - 0.5) * -16}%)`
     case 'Máy cầm tay':
       return `scale(1.06) translate(${Math.sin(t * 22 + seed) * 0.6}%, ${Math.cos(t * 17 + seed) * 0.5}%)`
     default:
@@ -203,6 +209,8 @@ const LENS: Record<ShotSize, { lens: string; aperture: string }> = {
   'Viễn cảnh': { lens: '24mm', aperture: 'f/8' },
   'Toàn cảnh': { lens: '28mm', aperture: 'f/5.6' },
   'Trung cảnh': { lens: '35mm', aperture: 'f/2.8' },
+  'Qua vai (OTS)': { lens: '40mm', aperture: 'f/2.2' },
+  'Trung cận động': { lens: '50mm', aperture: 'f/2' },
   'Cận cảnh': { lens: '50mm', aperture: 'f/2' },
   'Đặc tả': { lens: '85mm macro', aperture: 'f/2.8' },
 }

@@ -2,6 +2,17 @@ import { api } from '@/lib/api'
 import type { ParsedChapter } from '@/features/story/lib/chapter-parser'
 import type { StoryChapter } from '@/features/story/lib/story-storage'
 
+export type StoryEventCinematicMeta = {
+  arc_phase?: 'opening_hook' | 'context_setup' | 'climax_turn' | 'lingering_echo' | string | null
+  emotion?: string | null
+  visual_action?: string | null
+  inner_voice_hook?: string | null
+  suggested_shot_size?: string | null
+  suggested_camera_movement?: string | null
+  sound_ambience?: string | null
+  key_objects?: string[]
+}
+
 export type StoryEvent = {
   id: string
   chapter_id: string
@@ -14,6 +25,7 @@ export type StoryEvent = {
   pacing: 'slow' | 'medium' | 'fast' | string | null
   estimated_seconds: number | null
   tags: string[]
+  cinematic_meta?: StoryEventCinematicMeta | null
 }
 
 export type StoryDetailResponse = {

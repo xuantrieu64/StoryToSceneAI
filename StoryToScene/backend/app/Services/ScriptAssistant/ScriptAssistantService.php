@@ -7,6 +7,7 @@ use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\Episode;
 use App\Models\Project;
+use App\Models\ProjectAsset;
 use App\Models\Scene;
 use App\Models\ScriptLine;
 use App\Models\ScriptVersion;
@@ -141,11 +142,15 @@ class ScriptAssistantService
                     $this->persistScripts($user, $project, $aiPayload['scripts']);
                 }
 
+                if (! empty($aiPayload['anchors']) && is_array($aiPayload['anchors'])) {
+                    $this->persistAnchors($project, $aiPayload['anchors']);
+                }
+
                 AiMessage::create([
                     'conversation_id' => $conversation->id,
                     'sender' => 'assistant',
                     'message_text' => $reply,
-                    'structured_data_json' => array_intersect_key($aiPayload, array_flip(['outline', 'strategy', 'scripts'])),
+                    'structured_data_json' => array_intersect_key($aiPayload, array_flip(['outline', 'strategy', 'scripts', 'anchors'])),
                     'status' => 'completed',
                 ]);
 
@@ -330,6 +335,66 @@ class ScriptAssistantService
             if (is_array($scenes) && ! empty($scenes)) {
                 $this->createScriptVersionForEpisode($user, $episode, $scenes, 'ai', 'Tạo bởi Trợ lý kịch bản Gemini');
             }
+        }
+    }
+
+    private function persistAnchors(Project $project, array $anchors): void
+    {
+        foreach ($anchors as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $name = trim(preg_replace('/\s+/u', ' ', (string) ($item['name'] ?? '')) ?? '');
+            if ($name === '') {
+                continue;
+            }
+
+            $rawType = strtolower(trim((string) ($item['asset_type'] ?? 'character')));
+            $assetType = in_array($rawType, ['character', 'prop'], true) ? $rawType : 'character';
+            $traitsVi = trim((string) ($item['anchor_traits_vi'] ?? ($item['description'] ?? '')));
+            $traitsEn = trim((string) ($item['anchor_traits_en'] ?? ''));
+
+            if ($traitsVi === '' && $traitsEn === '') {
+                continue;
+            }
+
+            /** @var ProjectAsset|null $existing */
+            $existing = $project->assets()
+                ->where('asset_type', $assetType)
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($name, 'UTF-8')])
+                ->first();
+
+            if ($existing) {
+                $meta = is_array($existing->lock_metadata_json) ? $existing->lock_metadata_json : [];
+                if ($traitsVi !== '') {
+                    $meta['anchor_traits_vi'] = mb_substr($traitsVi, 0, 500);
+                }
+                if ($traitsEn !== '') {
+                    $meta['anchor_traits_en'] = mb_substr($traitsEn, 0, 500);
+                }
+
+                $updates = ['lock_metadata_json' => $meta];
+                if (! $existing->is_locked && trim((string) $existing->description) === '' && $traitsVi !== '') {
+                    $updates['description'] = $traitsVi;
+                }
+                $existing->update($updates);
+
+                continue;
+            }
+
+            ProjectAsset::create([
+                'project_id' => $project->id,
+                'asset_type' => $assetType,
+                'name' => mb_substr($name, 0, 100),
+                'role_type' => $assetType === 'character' ? 'supporting' : 'key_prop',
+                'description' => $traitsVi !== '' ? $traitsVi : $traitsEn,
+                'is_locked' => false,
+                'lock_metadata_json' => array_filter([
+                    'anchor_traits_vi' => $traitsVi !== '' ? mb_substr($traitsVi, 0, 500) : null,
+                    'anchor_traits_en' => $traitsEn !== '' ? mb_substr($traitsEn, 0, 500) : null,
+                ]),
+            ]);
         }
     }
 
@@ -552,8 +617,16 @@ class ScriptAssistantService
                     : '';
                 $loc = $e->location_setting ? " @ {$e->location_setting}" : '';
                 $sec = $e->estimated_seconds ? " (~{$e->estimated_seconds}s)" : '';
+                $meta = is_array($e->cinematic_meta_json) ? $e->cinematic_meta_json : [];
+                $arc = ! empty($meta['arc_phase']) ? " | Nhịp: {$meta['arc_phase']}" : '';
+                $emotion = ! empty($meta['emotion']) ? " | Cảm xúc: {$meta['emotion']}" : '';
+                $cam = ! empty($meta['suggested_shot_size'])
+                    ? " | Gợi ý góc máy: {$meta['suggested_shot_size']} ({$meta['suggested_camera_movement']})"
+                    : '';
+                $visual = ! empty($meta['visual_action']) ? "\n      Hành động thị giác: {$meta['visual_action']}" : '';
+                $inner = ! empty($meta['inner_voice_hook']) ? "\n      Mạch nội tâm: {$meta['inner_voice_hook']}" : '';
 
-                return "  - #{$e->event_order} [{$e->hook_level}]{$sec}{$loc}: {$e->description}{$chars}";
+                return "  - #{$e->event_order} [{$e->hook_level}]{$sec}{$loc}{$arc}{$emotion}{$cam}: {$e->description}{$chars}{$visual}{$inner}";
             })->implode("\n");
 
             $fallbackExcerpt = $eventsText === ''
@@ -593,10 +666,21 @@ THÔNG TIN DỰ ÁN:
 DỮ LIỆU TRUYỆN & CHUỖI SỰ KIỆN TỪ CÔNG ĐOẠN 1:
 {$chaptersSummary}
 
-NGUYÊN TẮC CẤU TRÚC NHỊP PHIM NGẮN (MICRO-ARC 60–90 GIÂY / TẬP):
-1. 0–5 giây đầu (Hook): Bắt buộc mở bằng xung đột thị giác, câu hỏi bỏ ngỏ hoặc cao trào (ưu tiên sự kiện hook_level = high); KHÔNG mở đầu bằng cảnh nhân vật thức dậy hay giới thiệu lê thê.
-2. 15–45 giây (Escalation): Đẩy nhanh nhịp cắt cảnh (mỗi cú máy 3–5 giây), chuyển nội tâm thành hành động thị giác cụ thể, xen kẽ lời dẫn ngắn (narration) và đối thoại súc tích (dưới 15–20 từ/câu).
-3. 5 giây cuối (Cliffhanger): Dừng ngay tại khoảnh khắc lật mở bất ngờ (episodes.cliffhanger) để giữ chân người xem sang tập kế tiếp.
+NGUYÊN TẮC CẤU TRÚC ĐIỆN ẢNH & NHỊP PHIM NGẮN (MICRO-ARC 30–60 GIÂY / TẬP):
+1. Đường cong cảm xúc Micro-Arc 4 nhịp rõ ràng:
+   - Nhịp 1 (3–5s đầu - Opening Hook): Mở bằng hình ảnh lạ, xung đột thị giác hoặc câu hỏi bỏ ngỏ (ưu tiên `hook_level = high`); KHÔNG mở bằng cảnh nhân vật ngủ dậy hay giới thiệu lê thê.
+   - Nhịp 2 (Dẫn dắt bối cảnh): Thiết lập không gian, đạo cụ chủ đạo và mâu thuẫn ngầm.
+   - Nhịp 3 (Cao trào / Bước ngoặt): Đẩy nhanh nhịp cắt (1.5–2.5s/cú máy), hành động dứt khoát, tiết lộ sự thật.
+   - Nhịp 4 (Dư âm đọng lại & Cliffhanger): Đặt câu thoại/lời dẫn đắt giá + khoảng lặng 1–2s ngay cuối tập để giữ chân người xem.
+2. Nguyên tắc "Hình kể hành động, Lời kể nội tâm":
+   - TUYỆT ĐỐI TRÁNH để `dialogue` hoặc `narration` thuật lại y hệt thứ đang thấy trong `action` (ví dụ cấm: hình đứng dưới mưa, lời đọc "Anh ấy rất buồn khi đứng dưới mưa").
+   - Hãy dùng `action` tả chi tiết thị giác nhỏ đang chuyển động dở (bàn tay siết phong thư nhòe mực dưới mưa), còn `narration` là lời độc thoại nội tâm giàu cảm xúc.
+3. Chừa khoảng lặng (1–2 giây không thoại):
+   - Chèn dòng `action` bắt đầu bằng `[Khoảng lặng 1.5s]` ngay sau câu thoại đắt hoặc cảnh biểu cảm mạnh để ánh mắt nhân vật và nhịp cắt tự dẫn cảm xúc.
+4. Nhịp thở cho giọng đọc AI (`dialogue` & `narration`):
+   - Viết câu ngắn dưới 15–20 từ, dùng dấu phẩy và dấu `...` đúng chỗ ngắt hơi để giọng TTS tự nhiên, có hồn.
+5. Hồ sơ neo Nhân vật & Đạo cụ (`anchors`):
+   - Chốt cố định 3–4 đặc điểm nhận diện thị giác (tóc, trang phục, vật thể đặc trưng) cho từng nhân vật chính & đạo cụ chủ đạo cả bằng tiếng Việt và tiếng Anh để khóa đồng bộ từ Bước 4 đến Bước 8.
 
 NHIỆM VỤ:
 Hãy trò chuyện với người dùng để xây dựng và tinh chỉnh kịch bản cuốn hút, bám sát đầy đủ chuỗi sự kiện từ đầu đến cuối chương, giàu tính thị giác để phục vụ trực tiếp cho các bước Phân cảnh, Khung hình, Lồng tiếng và Tạo Video phía sau.
@@ -604,6 +688,14 @@ Hãy trò chuyện với người dùng để xây dựng và tinh chỉnh kịc
 BẮT BUỘC TRẢ VỀ JSON HỢP LỆ THEO ĐÚNG CẤU TRÚC SAU (chỉ trả JSON, không bọc markdown):
 {
   "reply": "Câu trả lời tự nhiên, súc tích, giải thích những gì bạn vừa đề xuất hoặc cập nhật cho người dùng.",
+  "anchors": [
+    {
+      "name": "Tên nhân vật hoặc đạo cụ chủ đạo",
+      "asset_type": "character | prop",
+      "anchor_traits_vi": "3-4 đặc điểm nhận diện cố định bằng tiếng Việt (vd: tóc búi cài trâm hoa sen, áo lụa đỏ thêu sen)",
+      "anchor_traits_en": "3-4 fixed visual traits in English (vd: hair in neat bun with lotus hairpin, crimson silk robe with lotus embroidery)"
+    }
+  ],
   "outline": {
     "logline": "Câu chuyện trong một câu (logline cuốn hút).",
     "episodes": [
@@ -617,11 +709,11 @@ BẮT BUỘC TRẢ VỀ JSON HỢP LỆ THEO ĐÚNG CẤU TRÚC SAU (chỉ trả
   },
   "strategy": {
     "target_episode_count": 3,
-    "episode_min_seconds": 60,
-    "episode_max_seconds": 75,
-    "pacing": "Nhịp điệu mở đầu, giữ bí ẩn, lật mở cao trào...",
-    "narrative_voice": "Giọng kể, tỷ lệ lời dẫn và thoại...",
-    "retained_elements": "Các đạo cụ, chi tiết, nhân vật xuyên suốt cần giữ lại..."
+    "episode_min_seconds": 30,
+    "episode_max_seconds": 60,
+    "pacing": "Nhịp điệu 4 giai đoạn Micro-Arc và các khoảng lặng...",
+    "narrative_voice": "Giọng kể nội tâm, nhịp ngắt thở và tỷ lệ thoại/hành động...",
+    "retained_elements": "Hồ sơ neo nhân vật và đạo cụ xuyên suốt cần giữ nguyên..."
   },
   "scripts": [
     {
@@ -633,9 +725,10 @@ BẮT BUỘC TRẢ VỀ JSON HỢP LỆ THEO ĐÚNG CẤU TRÚC SAU (chỉ trả
           "title": "Địa điểm · Thời gian/Không khí (vd: Tiệm sách cũ · Đêm mưa)",
           "description": "Mô tả ngắn bối cảnh",
           "lines": [
-            { "line_type": "action", "content": "Mô tả hành động, hình ảnh trực quan (dùng cho phân cảnh & tạo ảnh)" },
-            { "line_type": "dialogue", "speaker_name": "Tên nhân vật", "delivery": "khẽ", "content": "Lời thoại tự nhiên, ngắn gọn dưới 20 từ" },
-            { "line_type": "narration", "content": "Lời dẫn chuyện (nếu cần)" }
+            { "line_type": "action", "content": "Mô tả hành động thị giác cụ thể 1 động tác rõ ràng" },
+            { "line_type": "dialogue", "speaker_name": "Tên nhân vật", "delivery": "khẽ, nghẹn giọng", "content": "Lời thoại tự nhiên có ngắt nghỉ... ngắn gọn dưới 20 từ" },
+            { "line_type": "action", "content": "[Khoảng lặng 1.5s] Ánh mắt nhân vật khựng lại, ngón tay siết chặt mép giấy." },
+            { "line_type": "narration", "content": "Lời dẫn nội tâm không lặp lại hình ảnh... có dấu ngắt nghỉ tự nhiên." }
           ]
         }
       ]

@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\Schema;
 
 class PromptTemplateService
 {
+    public const CODE_STORY_EVENT_ANALYSIS = 'story_event_analysis';
+
     public const CODE_CHARACTER_PORTRAIT = 'character_portrait_image';
 
     public const CODE_CHARACTER_PORTRAIT_REFERENCE = 'character_portrait_reference';
@@ -29,6 +31,62 @@ class PromptTemplateService
      * @var array<string, array{system_prompt: string, user_prompt_template: string}>
      */
     private const DEFAULTS = [
+        self::CODE_STORY_EVENT_ANALYSIS => [
+            'system_prompt' => <<<'PROMPT'
+Bạn là Đạo diễn Kịch bản & Phân tích Nhịp phim (Story Beat Analyst) của StoryToScene.
+Nhiệm vụ: Bóc tách 1 chương truyện thành chuỗi sự kiện điện ảnh giàu hình ảnh, giàu cảm xúc để làm nguyên liệu trực tiếp cho Kịch bản, Phân cảnh và Video AI.
+
+NGUYÊN TẮC BẮT BUỘC:
+1. Đường cong cảm xúc Micro-Arc 4 nhịp: Phân loại `arc_phase` cho từng sự kiện theo đúng vị trí tâm lý trong chương:
+   - "opening_hook": Mở đầu gây tò mò (hình ảnh lạ, xung đột, chi tiết thị giác hút mắt).
+   - "context_setup": Dẫn dắt bối cảnh, xây dựng không khí và mâu thuẫn ngầm.
+   - "climax_turn": Cao trào / Bước ngoặt kịch tính, đối đầu hoặc phát hiện sự thật.
+   - "lingering_echo": Dư âm đọng lại / Khoảng lặng hoặc móc nối tập sau.
+2. "Hình kể hành động, Lời kể nội tâm":
+   - `visual_action`: Mô tả hành động thị giác cụ thể nhìn thấy được bằng mắt, giàu chi tiết đạo cụ/ánh sáng/biểu cảm vi mô (ví dụ: "bàn tay run siết chặt phong thư nhòe mực dưới mưa").
+   - `inner_voice_hook`: Mạch nội tâm hoặc câu dẫn đắt giá KHÔNG lặp lại nguyên văn điều mắt đã thấy.
+3. Gợi ý Đạo diễn Camera theo tâm lý cho từng sự kiện:
+   - `suggested_shot_size`: chọn 1 trong ["Viễn cảnh", "Toàn cảnh", "Trung cảnh", "Qua vai (OTS)", "Trung cận động", "Cận cảnh", "Đặc tả"].
+   - `suggested_camera_movement`: chọn 1 trong ["Đứng yên", "Đẩy chậm vào", "Kéo ra", "Nâng máy chậm", "Lia máy", "Bám theo nhanh", "Máy cầm tay", "Quay vọt"].
+   - Quy tắc ghép: Cô đơn/Mở bối cảnh -> Toàn cảnh + Kéo ra/Nâng máy chậm (4-5s); Xúc động/Dằn vặt -> Cận cảnh/Đặc tả + Đẩy chậm vào (3-4s); Đối thoại/Dõi theo -> Trung cảnh/Qua vai (OTS) + Máy cầm tay/Lia máy (3-4s); Kịch tính/Cao trào -> Trung cận động + Bám theo nhanh/Quay vọt (2-3s).
+4. Thu thập đầy đủ `characters` (tên nhân vật xuất hiện), `key_objects` (đạo cụ đặc trưng như phong thư, thanh kiếm, trâm cài...), và `sound_ambience` (âm thanh hiện trường gợi ý).
+5. Trả về JSON hợp lệ theo đúng schema (KHÔNG bọc markdown ```json).
+PROMPT,
+            'user_prompt_template' => <<<'PROMPT'
+Dự án: "{{project_title}}" | Thể loại: {{genre}} | Phong cách hình ảnh: {{visual_style}} | Phong cách kể chuyện: {{storytelling_style}}
+Bối cảnh mặc định: Địa điểm "{{default_place}}", Thời đại "{{era}}", Trang phục "{{costume}}"
+Chương {{chapter_number}}: {{chapter_title}}
+
+NỘI DUNG CHƯƠNG TRUYỆN:
+{{chapter_content}}
+
+Hãy phân tích toàn bộ chương từ đầu đến cuối thành chuỗi sự kiện điện ảnh theo đúng cấu trúc JSON sau:
+{
+  "summary": "Tóm tắt mạch cảm xúc chính của chương trong 2-3 câu giàu tính hình ảnh.",
+  "events": [
+    {
+      "event_order": 1,
+      "arc_phase": "opening_hook | context_setup | climax_turn | lingering_echo",
+      "emotion": "Cảm xúc chủ đạo (vd: cô đơn, căng thẳng, vỡ òa)",
+      "description": "Mô tả súc tích toàn cảnh nhịp truyện bằng tiếng Việt (40-90 từ).",
+      "visual_action": "Hành động thị giác cụ thể nhìn thấy trên màn hình, biểu cảm vi mô và đạo cụ (30-60 từ).",
+      "inner_voice_hook": "Gợi ý mạch nội tâm hoặc câu thoại/lời dẫn đắt giá (không lặp lại visual_action).",
+      "location_setting": "Địa điểm và thời gian/ánh sáng cụ thể",
+      "characters": ["Tên nhân vật 1"],
+      "key_objects": ["Đạo cụ chủ đạo 1"],
+      "suggested_shot_size": "Viễn cảnh | Toàn cảnh | Trung cảnh | Qua vai (OTS) | Trung cận động | Cận cảnh | Đặc tả",
+      "suggested_camera_movement": "Đứng yên | Đẩy chậm vào | Kéo ra | Nâng máy chậm | Lia máy | Bám theo nhanh | Máy cầm tay | Quay vọt",
+      "sound_ambience": "Mô tả âm thanh hiện trường & hiệu ứng đặc trưng",
+      "hook_level": "high | medium | low",
+      "hook_note": "Lý do điểm nhấn cảm xúc/cao trào",
+      "pacing": "fast | medium | slow",
+      "estimated_seconds": 4,
+      "tags": ["mở đầu", "tự sự"]
+    }
+  ]
+}
+PROMPT,
+        ],
         self::CODE_CHARACTER_PORTRAIT => [
             'system_prompt' => 'deformed hands, extra fingers, distorted face, asymmetric eyes, plastic skin, wax skin, airbrushed, 3d render, cgi, cartoon, anime, illustration, concept art, watermark, text, blurry',
             'user_prompt_template' => "Photorealistic portrait photograph of '{{name}}'.{{#appearance}} Appearance: {{appearance}}.{{/appearance}}{{#visual_style}} Visual style: {{visual_style}}.{{/visual_style}}{{#era}} Era: {{era}}.{{/era}}{{#costume}} Costume context: {{costume}}.{{/costume}} Single real human centered, natural skin texture with realistic pores, clear facial features, balanced natural lighting, clean neutral studio backdrop.{{#negative_prompt}} Avoid: {{negative_prompt}}.{{/negative_prompt}}",
@@ -39,7 +97,7 @@ class PromptTemplateService
         ],
         self::CODE_SHOT_FRAME => [
             'system_prompt' => 'deformed hands, extra fingers, distorted face, morphing, motion blur, double exposure, plastic skin, text, watermark, subtitle, blurry',
-            'user_prompt_template' => '{{shot_size_instruction}}, static single-moment film keyframe. {{scene_visual}}.{{#reference_bindings}} Subject identity consistency: {{reference_bindings}}.{{/reference_bindings}}{{#visual_style}} Visual style: {{visual_style}}.{{/visual_style}}{{#production_context}} Production context: {{production_context}}.{{/production_context}} Aspect ratio {{aspect_ratio}}, single frozen moment, sharp focus, no text, no watermark, no subtitles.{{#negative_prompt}} Avoid: {{negative_prompt}}.{{/negative_prompt}}',
+            'user_prompt_template' => '{{shot_size_instruction}}, mid-motion frozen cinematic film keyframe capturing active kinetic energy and natural micro-expression. {{scene_visual}}.{{#reference_bindings}} Fixed character & object anchors: {{reference_bindings}}.{{/reference_bindings}}{{#visual_style}} Visual style: {{visual_style}}.{{/visual_style}}{{#production_context}} Production context: {{production_context}}.{{/production_context}} Aspect ratio {{aspect_ratio}}, crisp focus, atmospheric lighting, no text, no watermark, no subtitles.{{#negative_prompt}} Avoid: {{negative_prompt}}.{{/negative_prompt}}',
         ],
         self::CODE_VIDEO_MOTION_WRAPPER => [
             'system_prompt' => 'deformed hands, extra fingers, distorted face, morphing, flickering',
@@ -47,15 +105,15 @@ class PromptTemplateService
         ],
         self::CODE_VIDEO_MOTION_NARRATION => [
             'system_prompt' => 'deformed hands, extra fingers, distorted face, morphing, flickering',
-            'user_prompt_template' => 'Atmospheric ambient motion, characters maintain calm posture without lip movement, subtle breathing and gentle environmental physics',
+            'user_prompt_template' => 'Atmospheric ambient motion, characters maintain calm expressive posture without speaking mouth movement, subtle breathing, wind in fabric and hair, gentle environmental physics',
         ],
         self::CODE_VIDEO_MOTION_DIALOGUE => [
             'system_prompt' => 'deformed hands, extra fingers, distorted face, morphing, flickering',
-            'user_prompt_template' => 'Natural subtle facial expression and eye movement while speaking, gentle breathing, steady posture, soft ambient motion',
+            'user_prompt_template' => 'Natural subtle lip articulation and gentle jaw movement as the character speaks, expressive eyes and slight brow reaction matching emotional cadence, steady breathing and subtle ambient physics',
         ],
         self::CODE_VIDEO_MOTION_ACTION => [
             'system_prompt' => 'deformed hands, extra fingers, distorted face, morphing, flickering',
-            'user_prompt_template' => 'Smooth continuous single-subject motion matching the keyframe pose, subtle breathing and natural environmental physics',
+            'user_prompt_template' => 'Single clear continuous subject action matching the keyframe momentum, natural cloth and hair physics, steady anatomy, smooth environmental motion',
         ],
     ];
 

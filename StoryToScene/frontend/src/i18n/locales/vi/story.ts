@@ -133,5 +133,15 @@ export const story = {
     analyzing: 'Đang phân tích…',
     hook: { high: 'Cao trào', medium: 'Điểm nhấn', low: 'Dẫn truyện' },
     pace: { fast: 'Nhanh', medium: 'Vừa', slow: 'Chậm' },
+    arcPhase: {
+      opening_hook: 'Mở đầu tò mò',
+      context_setup: 'Dẫn bối cảnh',
+      climax_turn: 'Cao trào / Bước ngoặt',
+      lingering_echo: 'Dư âm đọng lại',
+    },
+    visualActionLabel: 'Hình ảnh hành động',
+    innerVoiceLabel: 'Mạch nội tâm / Dẫn',
+    cameraLabel: 'Gợi ý góc máy',
+    objectsLabel: 'Đạo cụ neo',
   },
 }

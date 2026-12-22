@@ -21,6 +21,7 @@ class EventResource extends JsonResource
             'pacing' => $this->pacing,
             'estimated_seconds' => $this->estimated_seconds !== null ? (int) $this->estimated_seconds : null,
             'tags' => $this->tags_json ?? [],
+            'cinematic_meta' => $this->cinematic_meta_json,
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

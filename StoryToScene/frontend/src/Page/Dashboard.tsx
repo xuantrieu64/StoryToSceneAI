@@ -194,10 +194,10 @@ function Dashboard() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#f8f9fa] font-sans text-[#111827]">
+    <div className="flex h-dvh w-full overflow-hidden bg-[#f8f9fa] font-sans text-[#111827]">
       <Sidebar activeItem="projects" guideOpen={guideOpen} onOpenGuide={() => setGuideOpen(true)} />
 
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="app-scrollbar flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-contain">
         <header className="flex items-start justify-between gap-6 px-10 pb-6 pt-8 max-[1000px]:px-7 max-[760px]:flex-col max-[760px]:gap-4 max-[760px]:px-5 max-[760px]:pb-[18px] max-[760px]:pt-6">
           <div>
             <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.6px] text-[#111827] max-[760px]:text-[22px]">

@@ -23,6 +23,7 @@ class Event extends Model
         'pacing',
         'estimated_seconds',
         'tags_json',
+        'cinematic_meta_json',
     ];
 
     protected function casts(): array
@@ -33,6 +34,7 @@ class Event extends Model
             'characters_json' => 'array',
             'estimated_seconds' => 'integer',
             'tags_json' => 'array',
+            'cinematic_meta_json' => 'array',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];

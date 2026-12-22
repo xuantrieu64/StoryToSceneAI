@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
-import { Clock, MapPin, RefreshCw, Sparkles, Users, X } from 'lucide-react'
+import { Camera, Clock, Film, MapPin, Package, RefreshCw, Sparkles, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { isApiError } from '@/lib/api'
 import { storyService, type StoryEvent } from '@/services/storyService'
@@ -137,16 +137,30 @@ function ChapterEventsBody({
               const hookLevel: HookLevel = isHookLevel(event.hook_level) ? event.hook_level : 'low'
               const hook = { label: t.story.events.hook[hookLevel], className: HOOK_CLASSES[hookLevel] }
               const pacingLabel = t.story.events.pace[isPacing(event.pacing) ? event.pacing : 'medium']
+              const meta = event.cinematic_meta ?? null
+              const arcKey = (meta?.arc_phase ?? '') as keyof typeof t.story.events.arcPhase
+              const arcLabel = arcKey && arcKey in t.story.events.arcPhase ? t.story.events.arcPhase[arcKey] : null
+              const keyObjects = Array.isArray(meta?.key_objects) ? meta.key_objects : []
               return (
                 <li className="rounded-xl border border-[#e5e7eb] bg-white p-4" key={event.id}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="grid size-6 place-items-center rounded-md bg-[#f3f4f6] text-xs font-bold text-[#111827]">
                         {event.event_order}
                       </span>
                       <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${hook.className}`}>
                         {hook.label}
                       </span>
+                      {arcLabel && (
+                        <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                          {arcLabel}
+                        </span>
+                      )}
+                      {meta?.emotion && (
+                        <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                          {meta.emotion}
+                        </span>
+                      )}
                       <span className="text-xs text-[#6b7280]">{t.story.events.pacing(pacingLabel)}</span>
                     </div>
                     {event.estimated_seconds !== null && (
@@ -159,6 +173,26 @@ function ChapterEventsBody({
 
                   <p className="mb-0 mt-2.5 text-sm leading-6 text-[#1f2937]">{event.description}</p>
 
+                  {(meta?.visual_action || meta?.inner_voice_hook) && (
+                    <div className="mt-2.5 grid gap-1.5 rounded-lg bg-[#f8fafc] p-3 text-xs leading-5 text-[#334155]">
+                      {meta.visual_action && meta.visual_action !== event.description && (
+                        <p className="m-0">
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#0f172a]">
+                            <Film aria-hidden="true" className="size-3 text-[#39b536]" />
+                            {t.story.events.visualActionLabel}:
+                          </span>{' '}
+                          {meta.visual_action}
+                        </p>
+                      )}
+                      {meta.inner_voice_hook && (
+                        <p className="m-0 italic text-[#475569]">
+                          <span className="font-semibold not-italic text-[#0f172a]">{t.story.events.innerVoiceLabel}:</span>{' '}
+                          {meta.inner_voice_hook}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   {event.hook_note && (
                     <p className="mb-0 mt-1.5 text-xs text-[#6b7280]">{t.story.events.note(event.hook_note)}</p>
                   )}
@@ -170,10 +204,23 @@ function ChapterEventsBody({
                         {event.location_setting}
                       </span>
                     )}
+                    {meta?.suggested_shot_size && (
+                      <span className="inline-flex items-center gap-1 font-medium text-[#15803d]">
+                        <Camera aria-hidden="true" className="size-3.5 text-[#39b536]" />
+                        {t.story.events.cameraLabel}: {meta.suggested_shot_size}
+                        {meta.suggested_camera_movement ? ` · ${meta.suggested_camera_movement}` : ''}
+                      </span>
+                    )}
                     {event.characters.length > 0 && (
                       <span className="inline-flex items-center gap-1">
                         <Users aria-hidden="true" className="size-3.5 text-[#9ca3af]" />
                         {event.characters.join(', ')}
+                      </span>
+                    )}
+                    {keyObjects.length > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <Package aria-hidden="true" className="size-3.5 text-[#9ca3af]" />
+                        {t.story.events.objectsLabel}: {keyObjects.join(', ')}
                       </span>
                     )}
                   </div>
