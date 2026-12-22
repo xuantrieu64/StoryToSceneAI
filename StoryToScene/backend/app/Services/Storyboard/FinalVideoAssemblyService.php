@@ -288,8 +288,16 @@ class FinalVideoAssemblyService
         $srtIndex = 1;
         $cursorSeconds = 0.0;
 
+        $hasAnyVisualAsset = $storyboard->shots->contains(
+            fn (Shot $s) => $s->activeVideoVariant !== null || $s->activeImageVariant !== null
+        );
+        if (! $hasAnyVisualAsset) {
+            throw new RuntimeException('Chưa có cú máy nào có video clip hoặc ảnh khung hình (Bước 6) để ghép xuất phim.');
+        }
+
         $videoClipCount = 0;
         $imageFallbackCount = 0;
+        $placeholderCount = 0;
         $audioCount = 0;
 
         foreach ($storyboard->shots as $shot) {
@@ -297,10 +305,6 @@ class FinalVideoAssemblyService
             $videoVariant = $shot->activeVideoVariant;
             $imageVariant = $shot->activeImageVariant;
             $audio = $shot->activeAudio;
-
-            if ($videoVariant === null && $imageVariant === null) {
-                continue;
-            }
 
             $audioDuration = $audio !== null ? (float) $audio->audio_duration_seconds : 0.0;
             $shotDuration = max((float) $shot->duration_seconds, $audioDuration > 0 ? $audioDuration + 0.35 : 0.0, 2.0);
@@ -327,8 +331,28 @@ class FinalVideoAssemblyService
                     'duration' => -1,
                 ];
                 $videoClipCount++;
-            } else {
+            } elseif ($imageVariant !== null) {
                 $imageFallbackCount++;
+            } else {
+                // Cú máy chưa có clip hay khung hình Bước 6 -> tạo thẻ giữ chỗ nền tối để xuất đủ thời lượng toàn tập
+                $placeholderText = 'Cú máy '.$shot->shot_number;
+                $shortDesc = Str::limit(trim((string) $shot->description), 110);
+                if ($shortDesc !== '') {
+                    $placeholderText .= "\n".$shortDesc;
+                }
+                $elements[] = [
+                    'type' => 'text',
+                    'text' => $placeholderText,
+                    'duration' => $sceneDuration,
+                    'settings' => [
+                        'font-family' => 'Inter',
+                        'font-size' => '34px',
+                        'font-weight' => '600',
+                        'color' => '#F8FAFC',
+                        'text-align' => 'center',
+                    ],
+                ];
+                $placeholderCount++;
             }
 
             if ($audio !== null && trim((string) $audio->audio_url) !== '') {
@@ -340,11 +364,15 @@ class FinalVideoAssemblyService
                 $audioCount++;
             }
 
-            $scenes[] = [
+            $scenePayload = [
                 'id' => 'shot-'.$shot->shot_number,
                 'duration' => $sceneDuration,
                 'elements' => $elements,
             ];
+            if ($videoVariant === null && $imageVariant === null) {
+                $scenePayload['background-color'] = '#0F172A';
+            }
+            $scenes[] = $scenePayload;
 
             $dialogue = trim((string) $shot->dialogue_text);
             if ($dialogue !== '') {
@@ -361,10 +389,6 @@ class FinalVideoAssemblyService
             $cursorSeconds += $sceneDuration;
         }
 
-        if (empty($scenes)) {
-            throw new RuntimeException('Chưa có cú máy nào có video clip hoặc ảnh khung hình (Bước 6) để ghép xuất phim.');
-        }
-
         return [
             'movie_payload' => array_merge($canvas, [
                 'quality' => $quality,
@@ -376,6 +400,7 @@ class FinalVideoAssemblyService
                 'total_scenes' => count($scenes),
                 'video_clips' => $videoClipCount,
                 'image_fallbacks' => $imageFallbackCount,
+                'placeholder_cards' => $placeholderCount,
                 'audio_tracks' => $audioCount,
             ],
         ];
@@ -478,7 +503,7 @@ class FinalVideoAssemblyService
                 'model_code' => 'json2video-assemble',
             ],
             [
-                'display_name' => 'JSON2Video Ghép thành phẩm (Miễn phí Test)',
+                'display_name' => 'JSON2Video Ghép thành phẩm',
                 'model_type' => 'assemble',
                 'tier' => 'economy',
                 'credits_per_unit' => 0,

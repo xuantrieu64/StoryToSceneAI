@@ -345,7 +345,9 @@ class StoryboardService
             'shots.scene',
             'shots.assets',
             'shots.activeImageVariant',
-            'shots.activeVideoVariant',
+            'shots.imageVariants',
+            'shots.activeVideoVariant.aiModel.provider',
+            'shots.videoVariants.aiModel.provider',
             'shots.activeAudio.voice',
         ]);
     }

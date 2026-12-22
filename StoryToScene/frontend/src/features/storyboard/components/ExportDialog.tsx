@@ -48,7 +48,9 @@ export function ExportDialog({ open, storyboard, initial, now, voice, activeExpo
     ? activeExport.progress_percent
     : Math.round(exportProgress(storyboard, now) * 100)
   const missing = stats.total - stats.ready
-  const withKeyframes = storyboard.scenes.flatMap((s) => s.shots).filter((s) => Boolean(s.image || s.clip?.videoUrl)).length
+  const allShotList = storyboard.scenes.flatMap((s) => s.shots)
+  const withKeyframes = allShotList.filter((s) => Boolean(s.image || s.clip?.videoUrl)).length
+  const missingKeyframes = stats.total - withKeyframes
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
@@ -95,7 +97,9 @@ export function ExportDialog({ open, storyboard, initial, now, voice, activeExpo
                 <p className="mb-0 mt-2 flex gap-2 text-[#b45309]">
                   <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                   <span>
-                    {x.missing(missing)} (Cú máy chưa có video sẽ dùng khung hình Bước 6 kèm chuyển động nhẹ khi ghép).
+                    {missingKeyframes > 0
+                      ? `${withKeyframes}/${stats.total} cú máy có khung hình/clip; ${missingKeyframes} cú máy chưa có ảnh Bước 6 sẽ hiện thẻ phân cảnh nền tối kèm lời thoại (nếu có) để xuất đủ toàn tập.`
+                      : `${x.missing(missing)} (Cú máy chưa có video sẽ dùng khung hình Bước 6 kèm chuyển động nhẹ khi ghép).`}
                   </span>
                 </p>
               )}
@@ -143,6 +147,7 @@ export function ExportDialog({ open, storyboard, initial, now, voice, activeExpo
                     <p className="mb-0 mt-2 text-xs text-[#166534]">
                       {activeExport.settings?.resolution || settings.resolution} · {activeExport.settings?.aspect || settings.aspect} ·{' '}
                       {activeExport.total_duration_seconds ? `${activeExport.total_duration_seconds}s` : formatDuration(totalDuration(storyboard))}
+                      {activeExport.stats?.total_scenes ? ` · ${activeExport.stats.total_scenes}/${stats.total} cú máy` : ''}
                     </p>
                     <div className="mt-2.5 flex flex-wrap gap-2">
                       <a

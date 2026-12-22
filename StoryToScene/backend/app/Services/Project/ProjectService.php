@@ -3,6 +3,8 @@
 namespace App\Services\Project;
 
 use App\Exceptions\QuotaExceededException;
+use App\Models\AiMessage;
+use App\Models\FinalVideoRender;
 use App\Models\Project;
 use App\Models\ProjectContext;
 use App\Models\User;
@@ -112,8 +114,45 @@ class ProjectService
                 'assets' => fn ($q) => $q->where('asset_type', 'character'),
             ]);
         $project->storyboards_count = $project->episodes()->whereHas('storyboard')->count();
+        $this->attachPipelineMetrics($project);
 
         return $project;
+    }
+
+    private function attachPipelineMetrics(Project $project): void
+    {
+        $hasScriptAssistant = ($project->episodes_count ?? 0) > 0
+            || filled($project->logline)
+            || $project->adaptationStrategy()->exists()
+            || AiMessage::query()
+                ->whereHas('conversation', fn ($q) => $q->where('project_id', $project->id)->where('assistant_type', 'script_assistant'))
+                ->exists();
+
+        $shotStats = DB::table('shots')
+            ->join('storyboards', 'storyboards.id', '=', 'shots.storyboard_id')
+            ->join('episodes', 'episodes.id', '=', 'storyboards.episode_id')
+            ->where('episodes.project_id', $project->id)
+            ->selectRaw('COUNT(*) as total_shots')
+            ->selectRaw('SUM(CASE WHEN shots.active_image_variant_id IS NOT NULL THEN 1 ELSE 0 END) as frames_ready')
+            ->selectRaw("SUM(CASE WHEN shots.dialogue_text IS NOT NULL AND TRIM(shots.dialogue_text) <> '' THEN 1 ELSE 0 END) as voice_lines")
+            ->selectRaw("SUM(CASE WHEN shots.dialogue_text IS NOT NULL AND TRIM(shots.dialogue_text) <> '' AND shots.active_audio_id IS NOT NULL THEN 1 ELSE 0 END) as voices_ready")
+            ->selectRaw('SUM(CASE WHEN shots.active_video_variant_id IS NOT NULL THEN 1 ELSE 0 END) as videos_ready')
+            ->first();
+
+        $finalExportsCount = FinalVideoRender::query()
+            ->join('storyboards', 'storyboards.id', '=', 'final_video_renders.storyboard_id')
+            ->join('episodes', 'episodes.id', '=', 'storyboards.episode_id')
+            ->where('episodes.project_id', $project->id)
+            ->where('final_video_renders.render_status', 'COMPLETED')
+            ->count();
+
+        $project->script_assistant_started = $hasScriptAssistant;
+        $project->total_shots_count = (int) ($shotStats->total_shots ?? 0);
+        $project->frames_ready_count = (int) ($shotStats->frames_ready ?? 0);
+        $project->voice_lines_count = (int) ($shotStats->voice_lines ?? 0);
+        $project->voices_ready_count = (int) ($shotStats->voices_ready ?? 0);
+        $project->videos_ready_count = (int) ($shotStats->videos_ready ?? 0);
+        $project->final_exports_count = $finalExportsCount;
     }
 
     public function listProjects(User $user, array $filters = []): LengthAwarePaginator

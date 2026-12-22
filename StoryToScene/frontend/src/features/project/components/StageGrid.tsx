@@ -1,15 +1,14 @@
 import { Link } from 'react-router-dom'
-import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import type { Project } from '@/features/Dashboard/types/project'
+import { getProjectStageInfos } from '@/features/project/lib/stage-status'
 import { useT } from '@/i18n'
 
-/** Các công đoạn của dự án; trạng thái truyện và kịch bản lấy từ dữ liệu dự án. */
+/** Các công đoạn của dự án; trạng thái lấy thống nhất từ dữ liệu dự án trên backend. */
 export function StageGrid({ project }: { project: Project }) {
   const t = useT()
-  const charCount = project.characterCount ?? 0
-  const boardCount = project.storyboardCount ?? 0
-  const completed = Number(project.chapterCount > 0) + Number(project.scriptCount > 0) + Number(charCount > 0) + Number(boardCount > 0)
-  const next: number = project.chapterCount === 0 ? 1 : project.scriptCount === 0 ? 3 : charCount === 0 ? 4 : boardCount === 0 ? 5 : 6
+  const stages = getProjectStageInfos(project, t)
+  const completed = stages.filter((stage) => stage.done).length
+  const next = stages.find((stage) => !stage.done)?.number ?? 8
 
   return (
     <section aria-labelledby="stages-title">
@@ -18,20 +17,25 @@ export function StageGrid({ project }: { project: Project }) {
         <p className="m-0 text-xs leading-5 text-[#6b7280]">{t.project.stagesHint}</p>
       </div>
       <div className="mt-2.5 flex items-center gap-3">
-        <span className="shrink-0 text-xs font-semibold leading-4 text-[#374151]">{t.project.stagesWithData(completed, 8)}</span>
-        <div aria-label={t.project.stagesWithDataLabel} aria-valuemax={8} aria-valuemin={0} aria-valuenow={completed} className="h-1.5 w-full max-w-[280px] overflow-hidden rounded-full bg-[#e5e7eb]" role="progressbar">
-          <div className="h-full rounded-full bg-[#39b536] transition-[width]" style={{ width: `${(completed / 8) * 100}%` }} />
+        <span className="shrink-0 text-xs font-semibold leading-4 text-[#374151]">{t.project.stagesWithData(completed, stages.length)}</span>
+        <div aria-label={t.project.stagesWithDataLabel} aria-valuemax={stages.length} aria-valuemin={0} aria-valuenow={completed} className="h-1.5 w-full max-w-[280px] overflow-hidden rounded-full bg-[#e5e7eb]" role="progressbar">
+          <div className="h-full rounded-full bg-[#39b536] transition-[width]" style={{ width: `${(completed / stages.length) * 100}%` }} />
         </div>
       </div>
       <ol className="m-0 mt-4 grid list-none grid-cols-4 gap-3.5 p-0 max-[1180px]:grid-cols-2 max-[560px]:grid-cols-1">
-        <li><StageCard number="1" title={t.project.stages.story.title} description={t.project.stages.story.description} status={project.chapterCount > 0 ? t.project.status.chapters(project.chapterCount) : t.project.status.notImported} done={project.chapterCount > 0} isNext={next === 1} href={projectPaths.story(project.id)} /></li>
-        <li><StageCard number="2" title={t.project.stages.scriptAssistant.title} description={t.project.stages.scriptAssistant.description} status={t.project.status.notStarted} isNext={next === 2} href={projectPaths.scriptAssistant(project.id)} /></li>
-        <li><StageCard number="3" title={t.project.stages.script.title} description={t.project.stages.script.description} status={project.scriptCount > 0 ? t.project.status.scripts(project.scriptCount) : t.project.status.none} done={project.scriptCount > 0} isNext={next === 3} href={projectPaths.scripts(project.id)} /></li>
-        <li><StageCard number="4" title={t.project.stages.characters.title} description={t.project.stages.characters.description} status={charCount > 0 ? t.project.characterCount(charCount) : t.project.status.none} done={charCount > 0} isNext={next === 4} href={projectPaths.characters(project.id)} /></li>
-        <li><StageCard number="5" title={t.project.stages.storyboard.title} description={t.project.stages.storyboard.description} status={boardCount > 0 ? t.project.boardCount(boardCount) : t.project.status.none} done={boardCount > 0} isNext={next === 5} href={projectPaths.storyboard(project.id)} /></li>
-        <li><StageCard number="6" title={t.project.stages.frames.title} description={t.project.stages.frames.description} status={t.project.status.none} isNext={next === 6} href={projectPaths.frames(project.id)} /></li>
-        <li><StageCard number="7" title={t.project.stages.voice.title} description={t.project.stages.voice.description} status={t.project.status.none} isNext={next === 7} href={projectPaths.voice(project.id)} /></li>
-        <li><StageCard number="8" title={t.project.stages.video.title} description={t.project.stages.video.description} status={t.project.status.none} isNext={next === 8} href={projectPaths.video(project.id)} /></li>
+        {stages.map((stage) => (
+          <li key={stage.key}>
+            <StageCard
+              description={stage.description}
+              done={stage.done}
+              href={stage.href}
+              isNext={next === stage.number}
+              number={String(stage.number)}
+              status={stage.status}
+              title={stage.title}
+            />
+          </li>
+        ))}
       </ol>
     </section>
   )

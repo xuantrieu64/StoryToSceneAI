@@ -39,7 +39,9 @@ export const project = {
   status: {
     notImported: 'Chưa nhập',
     notStarted: 'Chưa bắt đầu',
+    inProgress: 'Đang thực hiện',
     none: 'Chưa có',
+    exported: 'Đã xuất phim',
     chapters: (count: number) => `${count} chương`,
     scripts: (count: number) => `${count} kịch bản`,
     approved: (approved: number, total: number) => `${approved}/${total} đã duyệt`,

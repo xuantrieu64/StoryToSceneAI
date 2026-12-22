@@ -96,7 +96,7 @@ class AiCatalogSeeder extends Seeder
                 'model_code' => 'json2video-motion',
             ],
             [
-                'display_name' => 'JSON2Video Economy (Zoom / Pan — Miễn phí Test)',
+                'display_name' => 'JSON2Video Economy',
                 'model_type' => 'video',
                 'tier' => 'economy',
                 'credits_per_unit' => 0,
@@ -121,7 +121,7 @@ class AiCatalogSeeder extends Seeder
                 'model_code' => 'json2video-assemble',
             ],
             [
-                'display_name' => 'JSON2Video Ghép thành phẩm (Miễn phí Test)',
+                'display_name' => 'JSON2Video Ghép thành phẩm',
                 'model_type' => 'assemble',
                 'tier' => 'economy',
                 'credits_per_unit' => 0,
@@ -147,7 +147,7 @@ class AiCatalogSeeder extends Seeder
                 'model_code' => 'wan-2.1-i2v-free',
             ],
             [
-                'display_name' => 'Wan 2.1 I2V (Hugging Face — Miễn phí Test)',
+                'display_name' => 'Wan 2.1 I2V',
                 'model_type' => 'video',
                 'tier' => 'standard',
                 'credits_per_unit' => 0,
@@ -177,7 +177,7 @@ class AiCatalogSeeder extends Seeder
                 'model_code' => 'heygen-v2',
             ],
             [
-                'display_name' => 'HeyGen Avatar / Lip-Sync v2',
+                'display_name' => 'HeyGen',
                 'model_type' => 'video',
                 'tier' => 'premium',
                 'credits_per_unit' => 10,

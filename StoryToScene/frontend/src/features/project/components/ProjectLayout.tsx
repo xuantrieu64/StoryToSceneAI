@@ -6,6 +6,7 @@ import { projectCover, projectPaths } from '@/features/Dashboard/lib/project-dis
 import { Sidebar, type OpenProjectNav } from '@/features/Dashboard/Sidebar/Sidebar'
 import { TutorialPanel } from '@/features/Dashboard/TutorialPanel/TutorialPanel'
 import type { Project } from '@/features/Dashboard/types/project'
+import { getProjectStageInfos } from '@/features/project/lib/stage-status'
 import { useProject } from '@/hooks/useProject'
 import { useT } from '@/i18n'
 
@@ -40,14 +41,14 @@ export function ProjectLayout({ projectId, active, title, subtitle, actions, chi
         cover: projectCover(project),
         items: [
           { key: 'overview', label: t.project.overview, href: projectPaths.overview(project.id), active: active === 'overview' },
-          { key: 'story', number: 1, label: t.project.stages.story.title, status: project.chapterCount > 0 ? t.project.status.chapters(project.chapterCount) : t.project.status.notImported, href: projectPaths.story(project.id), active: active === 'story' },
-          { key: 'scriptAssistant', number: 2, label: t.project.stages.scriptAssistant.title, status: t.project.status.notStarted, href: projectPaths.scriptAssistant(project.id), active: active === 'scriptAssistant' },
-          { key: 'script', number: 3, label: t.project.stages.script.title, status: project.scriptCount > 0 ? t.project.status.scripts(project.scriptCount) : t.project.status.none, href: projectPaths.scripts(project.id), active: active === 'script' },
-          { key: 'characters', number: 4, label: t.project.stages.characters.title, status: (project.characterCount ?? 0) > 0 ? t.project.characterCount(project.characterCount ?? 0) : t.project.status.none, href: projectPaths.characters(project.id), active: active === 'characters' },
-          { key: 'storyboard', number: 5, label: t.project.stages.storyboard.title, status: (project.storyboardCount ?? 0) > 0 ? t.project.boardCount(project.storyboardCount ?? 0) : t.project.status.none, href: projectPaths.storyboard(project.id), active: active === 'storyboard' },
-          { key: 'frames', number: 6, label: t.project.stages.frames.title, status: t.project.status.none, href: projectPaths.frames(project.id), active: active === 'frames' },
-          { key: 'voice', number: 7, label: t.project.stages.voice.title, status: t.project.status.none, href: projectPaths.voice(project.id), active: active === 'voice' },
-          { key: 'video', number: 8, label: 'Video', status: t.project.status.none, href: projectPaths.video(project.id), active: active === 'video' },
+          ...getProjectStageInfos(project, t).map((stage) => ({
+            key: stage.key,
+            number: stage.number,
+            label: stage.title,
+            status: stage.status,
+            href: stage.href,
+            active: active === stage.key,
+          })),
         ],
       }
     : undefined

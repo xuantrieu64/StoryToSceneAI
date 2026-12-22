@@ -44,6 +44,13 @@ export type Project = CreateProjectInput & {
   scriptCount: number
   characterCount?: number
   storyboardCount?: number
+  scriptAssistantStarted?: boolean
+  totalShotsCount?: number
+  framesReadyCount?: number
+  voiceLinesCount?: number
+  voicesReadyCount?: number
+  videosReadyCount?: number
+  finalExportsCount?: number
   createdAt: string
   updatedAt: string
 }

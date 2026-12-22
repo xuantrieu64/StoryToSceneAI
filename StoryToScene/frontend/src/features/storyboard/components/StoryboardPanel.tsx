@@ -27,7 +27,6 @@ import { downloadStoryboardExcel } from '../lib/export-storyboard'
 import type { VoiceLine } from '../lib/voice'
 import type { VoiceSpeed } from '../lib/voice-settings'
 import { allShots, formatDuration, sceneTitle, totalDuration, type ExportSettings, type ShotPatch, type Storyboard, type VideoSettings } from '../lib/storyboard-storage'
-import { STORYBOARD_DAILY_LIMIT } from '../lib/storyboard-usage'
 import { ShotEditorDialog } from './ShotEditorDialog'
 import { DirectorPlanTab } from './StoryboardTabs'
 import { VideoWorkspace } from './VideoWorkspace'
@@ -49,6 +48,7 @@ type StoryboardPanelProps = {
   /** Tập đang chọn có nội dung kịch bản để lập phân cảnh không. */
   hasContent: boolean
   remainingRuns: number
+  dailyLimit: number
   highlightedShot: number | null
   onEpisodeChange: (scriptId: string) => void
   onGenerate: () => void
@@ -73,6 +73,7 @@ type StoryboardPanelProps = {
     onCharacterAssetsChange?: (assets: ApiProjectAsset[]) => void
     onQuotaChange?: (quota: ImageQuotaSummary) => void
     onGenerateFrames: (shotNumbers: number[]) => void
+    onSelectVariant?: (shotNumber: number, variantId: string) => Promise<void> | void
     onCharactersChanged: () => void
     onShotCharactersChange: (shotNumber: number, names: string[]) => boolean
   }
@@ -302,6 +303,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
                 onEditShot={openShot}
                 onGenerate={frames.onGenerateFrames}
                 onQuotaChange={frames.onQuotaChange}
+                onSelectVariant={frames.onSelectVariant}
                 onShotCharactersChange={frames.onShotCharactersChange}
                 onTierChange={frames.onTierChange}
                 progress={frames.progress}
@@ -439,7 +441,7 @@ function Overview({ storyboard, onRegenerate, regenerateDisabled }: { storyboard
 }
 
 /** Nội dung khi tập chưa có bảng: chưa có tập / tập trống / đang lập / chưa lập. */
-function PanelState({ projectId, episode, status, hasContent, remainingRuns, onGenerate, routeTab }: StoryboardPanelProps) {
+function PanelState({ projectId, episode, status, hasContent, remainingRuns, dailyLimit, onGenerate, routeTab }: StoryboardPanelProps) {
   const p = useT().storyboard.panel
   if (!episode) {
     return (
@@ -505,7 +507,7 @@ function PanelState({ projectId, episode, status, hasContent, remainingRuns, onG
           {routeTab === 'voice' && p.voiceNeedsBoard}
           {p.generateHintLead} {p.generateHintRemaining}{' '}
           <span className={cn('font-semibold', remainingRuns === 0 ? 'text-[#dc2626]' : 'text-[#111827]')}>
-            {remainingRuns}/{STORYBOARD_DAILY_LIMIT}
+            {remainingRuns}/{dailyLimit}
           </span>
           .
         </>

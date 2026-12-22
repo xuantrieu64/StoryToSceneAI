@@ -99,6 +99,13 @@ export function toDashboardProject(
     scriptCount: project.script_count ?? cached?.scriptCount ?? 0,
     characterCount: project.character_count ?? cached?.characterCount ?? 0,
     storyboardCount: project.storyboard_count ?? cached?.storyboardCount ?? 0,
+    scriptAssistantStarted: project.script_assistant_started ?? cached?.scriptAssistantStarted ?? false,
+    totalShotsCount: project.total_shots_count ?? cached?.totalShotsCount ?? 0,
+    framesReadyCount: project.frames_ready_count ?? cached?.framesReadyCount ?? 0,
+    voiceLinesCount: project.voice_lines_count ?? cached?.voiceLinesCount ?? 0,
+    voicesReadyCount: project.voices_ready_count ?? cached?.voicesReadyCount ?? 0,
+    videosReadyCount: project.videos_ready_count ?? cached?.videosReadyCount ?? 0,
+    finalExportsCount: project.final_exports_count ?? cached?.finalExportsCount ?? 0,
     createdAt,
     updatedAt: project.updated_at ?? cached?.updatedAt ?? createdAt,
   }

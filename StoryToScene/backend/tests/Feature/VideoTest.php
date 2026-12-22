@@ -476,6 +476,12 @@ class VideoTest extends TestCase
         $render = FinalVideoRender::findOrFail($renderId);
         $this->assertNotEmpty($render->final_video_url);
         $this->assertNotEmpty($render->srt_subtitle_url);
+        $this->assertSame(3, $render->manifest_json['stats']['total_scenes'] ?? null);
+        $this->assertSame(1, $render->manifest_json['stats']['video_clips'] ?? null);
+        $this->assertSame(1, $render->manifest_json['stats']['image_fallbacks'] ?? null);
+        $this->assertSame(1, $render->manifest_json['stats']['placeholder_cards'] ?? null);
+        $this->assertCount(3, $render->manifest_json['movie']['scenes'] ?? []);
+        $this->assertSame('#0F172A', $render->manifest_json['movie']['scenes'][2]['background-color'] ?? null);
     }
 
     public function test_gemini_multimodal_attaches_character_reference_images_and_aspect_ratio(): void

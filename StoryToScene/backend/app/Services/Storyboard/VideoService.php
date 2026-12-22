@@ -848,7 +848,7 @@ class VideoService
             return AiModel::firstOrCreate(
                 ['provider_id' => $provider->id, 'model_code' => 'heygen-v2'],
                 [
-                    'display_name' => 'HeyGen Avatar / Lip-Sync v2',
+                    'display_name' => 'HeyGen',
                     'model_type' => 'video',
                     'tier' => 'premium',
                     'credits_per_unit' => CreditWalletService::VIDEO_CREDITS_PER_SHOT,
@@ -866,7 +866,7 @@ class VideoService
             return AiModel::firstOrCreate(
                 ['provider_id' => $provider->id, 'model_code' => 'wan-2.1-i2v-free'],
                 [
-                    'display_name' => 'Wan 2.1 I2V (Hugging Face — Miễn phí Test)',
+                    'display_name' => 'Wan 2.1 I2V',
                     'model_type' => 'video',
                     'tier' => 'standard',
                     'credits_per_unit' => 0,
@@ -883,7 +883,7 @@ class VideoService
         return AiModel::firstOrCreate(
             ['provider_id' => $provider->id, 'model_code' => self::DEFAULT_MODEL_CODE],
             [
-                'display_name' => 'JSON2Video Economy (Zoom / Pan — Miễn phí Test)',
+                'display_name' => 'JSON2Video Economy',
                 'model_type' => 'video',
                 'tier' => 'economy',
                 'credits_per_unit' => 0,

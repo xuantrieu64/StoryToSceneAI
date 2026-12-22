@@ -217,13 +217,12 @@ export function VideoWorkspace({
             {videoModels.length > 0
               ? videoModels.map((option) => (
                   <option key={option.model_code} value={option.model_code}>
-                    {option.display_name} · {option.is_free_test ? '0 điểm (Free Test)' : `${option.credits_per_unit} điểm`}
-                    {!option.is_configured ? ' [Chưa cấu hình Key]' : ''}
+                    {option.display_name}
                   </option>
                 ))
               : VIDEO_MODELS.map((option) => (
                   <option key={option.id} value={option.id}>
-                    {v.modelOption(option.label, option.credits)}
+                    {option.label}
                   </option>
                 ))}
           </select>

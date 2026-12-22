@@ -34,7 +34,7 @@ import {
 } from '../lib/clips'
 import { linesToRead, voiceDeadline, voiceLines, type VoiceLine } from '../lib/voice'
 import { loadVoiceSettings, type VoiceSpeed } from '../lib/voice-settings'
-import { remainingStoryboardRuns } from '../lib/storyboard-usage'
+import { remainingStoryboardRuns, STORYBOARD_DAILY_LIMIT } from '../lib/storyboard-usage'
 import { useChatSplit } from '../lib/use-chat-split'
 import { cn } from '@/lib/utils'
 import { DirectorChat } from './DirectorChat'
@@ -69,13 +69,14 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const t = useT()
   const dir = t.storyboard.director
   const navigate = useNavigate()
-  const { refreshCurrentUser } = useAuth()
+  const { user, refreshCurrentUser } = useAuth()
   const session = useDirectorSession(projectId)
   const [replying, setReplying] = useState(false)
   const [highlight] = useState<{ scriptId: string; shot: number } | null>(null)
   const [confirmRegenerate, setConfirmRegenerate] = useState<string | null>(null)
   const [tier, setTier] = useState<GenerationTierId>(loadSelectedTier)
   const [backendRemainingChats, setBackendRemainingChats] = useState<number | null>(null)
+  const [backendDailyAiLimit, setBackendDailyAiLimit] = useState<number | null>(null)
   const [imageQuota, setImageQuota] = useState<ImageQuotaSummary | null>(null)
   const [characterAssets, setCharacterAssets] = useState<ApiProjectAsset[]>([])
   const [charactersLoading, setCharactersLoading] = useState(true)
@@ -116,6 +117,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       .then((data) => {
         if (cancelled) return
         setBackendRemainingChats(data.quota.remaining_ai_chats)
+        setBackendDailyAiLimit(data.quota.daily_ai_chats_limit)
         publishAiChatQuota(data.quota)
         const existingBoards = loadStoryboards(projectId)
         const existingScripts = loadScripts(projectId)
@@ -229,7 +231,8 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const generating = session.generating
   const statusOf = (scriptId: string): EpisodeStatus => (generating[scriptId] ? 'generating' : storyboards[scriptId] ? 'ready' : 'none')
   const status: EpisodeStatus = episode ? statusOf(episode.id) : 'none'
-  const remainingRuns = backendRemainingChats ?? remainingStoryboardRuns()
+  const remainingRuns = backendRemainingChats ?? user?.ai_quota?.remaining_ai_chats ?? remainingStoryboardRuns()
+  const dailyAiLimit = backendDailyAiLimit ?? user?.ai_quota?.daily_ai_chats_limit ?? STORYBOARD_DAILY_LIMIT
   // Đồng hồ chỉ chạy khi có ảnh đang tạo → thẻ chuyển Chờ tạo → Đang tạo → Có ảnh
   const now = useNow(
     Math.max(framesDeadline(storyboard), voiceDeadline(storyboard), clipsDeadline(storyboard), exportDeadline(storyboard)),
@@ -290,6 +293,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       const board = mapApiStoryboardToFrontend(res.storyboard, existing?.aspectRatio ?? '16:9', existing)
       saveStoryboard(projectId, board)
       setBackendRemainingChats(res.quota.remaining_ai_chats)
+      setBackendDailyAiLimit(res.quota.daily_ai_chats_limit)
       publishAiChatQuota(res.quota)
       persistChange()
       say(
@@ -455,8 +459,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     const updated = board ? updateShot(board, shotNumber, { characters: names }) : null
     if (!updated || !saveStoryboard(projectId, updated)) return false
     persistChange()
-    void storyboardService
-      .updateShot(projectId, episode.id, shotNumber, { characters: names })
+    void storyboardService.updateShot(projectId, episode.id, shotNumber, { characters: names })
       .then((apiBoard) => {
         const latest = loadStoryboards(projectId)[episode.id] ?? updated
         saveStoryboard(projectId, mapApiStoryboardToFrontend(apiBoard, latest.aspectRatio, latest))
@@ -466,6 +469,24 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
         if (isApiError(error)) toast.error(error.message)
       })
     return true
+  }
+
+  /** Chọn lại biến thể khung hình đã tạo cho 1 cú máy (Bước 6). */
+  async function selectFrameVariantFor(script: Script | undefined, shotNumber: number, variantId: string) {
+    if (!script) return
+    const board = loadStoryboards(projectId)[script.id]
+    try {
+      const updatedApiBoard = await storyboardService.selectFrameVariant(projectId, script.id, shotNumber, variantId)
+      const mapped = mapApiStoryboardToFrontend(updatedApiBoard, board?.aspectRatio ?? '16:9', board)
+      saveStoryboard(projectId, mapped)
+      persistChange()
+      const targetShot = allShots(mapped).find((s) => s.number === shotNumber)
+      const versionIdx = (targetShot?.imageVariants?.findIndex((v) => v.id === variantId) ?? -1) + 1
+      toast.success(t.storyboard.frames.variantSelected(shotNumber, versionIdx > 0 ? versionIdx : 1))
+    } catch (error) {
+      const msg = isApiError(error) ? error.message : t.storyboard.frames.variantSelectFailed
+      toast.error(msg)
+    }
   }
 
   /* --------------------------------- Lồng tiếng (mục 7) --------------------------------- */
@@ -749,6 +770,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       }
 
       if (current.render_status === 'COMPLETED') {
+        persistChange()
         say(dir.exported(scriptHeading(script)))
         toast.success(t.storyboard.director.exportedToast)
       } else if (current.render_status === 'FAILED') {
@@ -825,6 +847,8 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     try {
       const res = await storyboardService.chat(projectId, target.id, text)
       setBackendRemainingChats(res.quota.remaining_ai_chats)
+      setBackendDailyAiLimit(res.quota.daily_ai_chats_limit)
+      publishAiChatQuota(res.quota)
       const existingBoards = loadStoryboards(projectId)
       for (const ep of res.episodes) {
         if (ep.storyboard) {
@@ -910,6 +934,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
       <div className="flex min-w-0 flex-1 max-[900px]:min-h-[520px] [&>section]:flex-1">
         <StoryboardPanel
+          dailyLimit={dailyAiLimit}
           episode={episode}
           frames={{
             now,
@@ -926,6 +951,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
             onCharacterAssetsChange: setCharacterAssets,
             onQuotaChange: setImageQuota,
             onGenerateFrames: (shotNumbers) => void generateFrames(episode, shotNumbers),
+            onSelectVariant: (shotNumber, variantId) => selectFrameVariantFor(episode, shotNumber, variantId),
             onCharactersChanged: persistChange,
             onShotCharactersChange: saveShotCharacters,
           }}

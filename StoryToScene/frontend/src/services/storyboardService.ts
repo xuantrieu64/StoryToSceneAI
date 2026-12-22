@@ -132,6 +132,7 @@ export type ApiFinalVideoRender = {
     total_scenes?: number
     video_clips?: number
     image_fallbacks?: number
+    placeholder_cards?: number
     audio_tracks?: number
   } | null
   rendered_at: string | null
@@ -184,6 +185,7 @@ export type ApiShot = {
   active_video_variant_id: string | null
   active_audio_id: string | null
   active_image_variant?: ApiShotImageVariant | null
+  image_variants?: ApiShotImageVariant[]
   active_video_variant?: ApiShotVideoVariant | null
   video_variants?: ApiShotVideoVariant[]
   active_audio?: ApiShotAudio | null
@@ -346,6 +348,26 @@ export function mapApiStoryboardToFrontend(
         ? { image: apiShot.active_image_variant.image_url }
         : apiShot.active_image_variant === undefined && prev?.image
           ? { image: prev.image }
+          : {}),
+      ...(apiShot.active_image_variant_id
+        ? { activeImageVariantId: apiShot.active_image_variant_id }
+        : apiShot.active_image_variant_id === undefined && prev?.activeImageVariantId
+          ? { activeImageVariantId: prev.activeImageVariantId }
+          : {}),
+      ...(apiShot.image_variants && apiShot.image_variants.length > 0
+        ? {
+            imageVariants: [...apiShot.image_variants]
+              .sort((a, b) => Number(a.id) - Number(b.id))
+              .map((variant) => ({
+                id: variant.id,
+                imageUrl: variant.image_url,
+                tier: variant.tier,
+                promptUsed: variant.prompt_used,
+                createdAt: variant.created_at,
+              })),
+          }
+        : apiShot.image_variants === undefined && prev?.imageVariants
+          ? { imageVariants: prev.imageVariants }
           : {}),
       ...(prev?.frame ? { frame: prev.frame } : {}),
       ...(apiShot.active_audio
@@ -537,6 +559,19 @@ export const storyboardService = {
     }>(
       `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/frames/generate`,
       { shot_numbers: shotNumbers, tier },
+    )
+    return data.data
+  },
+
+  async selectFrameVariant(
+    projectId: string | number,
+    episodeId: string | number,
+    shotNumber: number,
+    variantId: string | number,
+  ): Promise<ApiStoryboard> {
+    const { data } = await api.post<{ message: string; data: ApiStoryboard }>(
+      `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/shots/${shotNumber}/frames/select`,
+      { variant_id: Number(variantId) },
     )
     return data.data
   },

@@ -39,6 +39,13 @@ export type Project = {
   script_count?: number
   character_count?: number
   storyboard_count?: number
+  script_assistant_started?: boolean
+  total_shots_count?: number
+  frames_ready_count?: number
+  voice_lines_count?: number
+  voices_ready_count?: number
+  videos_ready_count?: number
+  final_exports_count?: number
   status: string
   context?: ProjectContext | null
   created_at: string | null
