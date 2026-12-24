@@ -12,6 +12,7 @@ class VideoProviderFactory
         private Json2VideoService $json2VideoService,
         private HuggingFaceWanService $huggingFaceWanService,
         private HeyGenService $heyGenService,
+        private ?KieService $kieService = null,
     ) {}
 
     public function resolveDriver(AiModel $model): VideoProviderDriverInterface
@@ -24,6 +25,11 @@ class VideoProviderFactory
             $driverKey === 'json2video_motion',
             $providerName === 'json2video',
             str_contains($modelCode, 'json2video') => $this->json2VideoService,
+
+            $driverKey === 'kie_omni',
+            $providerName === 'kie',
+            str_contains($modelCode, 'kie-'),
+            str_contains($modelCode, 'gemini-omni') => $this->kieService ?? app(KieService::class),
 
             $driverKey === 'huggingface_wan',
             $providerName === 'huggingface',

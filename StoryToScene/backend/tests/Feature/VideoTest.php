@@ -11,6 +11,8 @@ use App\Models\Event;
 use App\Models\FinalVideoRender;
 use App\Models\Plan;
 use App\Models\Project;
+use App\Models\ProjectAsset;
+use App\Models\ProjectAssetImage;
 use App\Models\ProjectContext;
 use App\Models\Scene;
 use App\Models\ScriptVersion;
@@ -207,6 +209,7 @@ class VideoTest extends TestCase
             'services.heygen.base_url' => 'https://api.heygen.com',
             'services.json2video.key' => '',
             'services.huggingface.api_token' => '',
+            'services.kie.key' => '',
             'cloudinary.url' => '',
         ]);
 
@@ -683,5 +686,189 @@ class VideoTest extends TestCase
         // shot 1 duration = 4.0s -> shot 2 J-cut voice starts at 3.5s
         $this->assertSame(3.5, (float) ($movieElements[0]['start'] ?? -1));
         $this->assertSame('fade', $render->manifest_json['movie']['scenes'][2]['transition']['style'] ?? null);
+    }
+
+    public function test_kie_gemini_omni_flash_generates_360p_shot_video_and_nano_banana_frame(): void
+    {
+        Storage::fake('public');
+        config([
+            'services.image.provider' => 'kie',
+            'services.kie.key' => 'test-kie-key',
+            'services.kie.base_url' => 'https://api.kie.ai',
+            'services.kie.upload_base_url' => 'https://kieai.redpandaai.co',
+            'services.kie.image_model' => 'nano-banana-3',
+            'services.kie.video_model' => 'google/gemini-omni-flash-1-2',
+            'services.kie.video_resolution' => '360p',
+            'cloudinary.url' => '',
+        ]);
+
+        Http::fake([
+            'https://kieai.redpandaai.co/api/file-base64-upload' => Http::response([
+                'code' => 200,
+                'data' => ['downloadUrl' => 'https://tempfile.redpandaai.co/storytoscene/shot1.png'],
+            ], 200),
+            'https://api.kie.ai/api/v1/jobs/createTask' => Http::sequence()
+                ->push(['code' => 200, 'data' => ['taskId' => 'kie-frame-1']], 200)
+                ->push(['code' => 200, 'data' => ['taskId' => 'kie-vid-1']], 200),
+            'https://api.kie.ai/api/v1/jobs/recordInfo?taskId=kie-frame-1' => Http::response([
+                'code' => 200,
+                'data' => [
+                    'taskId' => 'kie-frame-1',
+                    'state' => 'success',
+                    'resultJson' => ['resultUrls' => ['https://cdn.kie.ai/frame1.png']],
+                ],
+            ], 200),
+            'https://cdn.kie.ai/frame1.png' => Http::response('kie-frame-bytes', 200, ['Content-Type' => 'image/png']),
+            'https://api.kie.ai/api/v1/jobs/recordInfo?taskId=kie-vid-1' => Http::response([
+                'code' => 200,
+                'data' => [
+                    'taskId' => 'kie-vid-1',
+                    'state' => 'success',
+                    'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.ai/omni-360p.mp4']]),
+                ],
+            ], 200),
+            'https://cdn.kie.ai/omni-360p.mp4' => Http::response('kie-omni-mp4', 200, ['Content-Type' => 'video/mp4']),
+        ]);
+
+        $data = $this->seedVideoWorkspace(0);
+        Sanctum::actingAs($data['user']);
+
+        // 1. Catalog exposes Kie Gemini Omni 1.2 Flash as free-test model
+        $this->getJson('/api/v1/video-models')
+            ->assertOk()
+            ->assertJsonFragment(['model_code' => 'kie-gemini-omni-1-2', 'is_configured' => true]);
+
+        // 2. Stage 6 Frame generation via Kie nano-banana-3 (premium -> 2K)
+        $frameJobRes = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/frames/generate", [
+            'tier' => 'premium',
+            'shot_numbers' => [1],
+        ])->assertStatus(202);
+        $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$frameJobRes->json('data.job_id')}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'COMPLETED');
+
+        // 3. Stage 8 Video generation via Kie google/gemini-omni-flash-1-2 at 360p
+        $vidJobRes = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [
+            'shot_numbers' => [1],
+            'model_code' => 'kie-gemini-omni-1-2',
+        ])->assertStatus(202);
+        $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$vidJobRes->json('data.job_id')}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'COMPLETED')
+            ->assertJsonPath('data.result_json.generated_count', 1);
+
+        Http::assertSent(function ($req) {
+            if (! str_contains($req->url(), 'api.kie.ai/api/v1/jobs/createTask')) {
+                return false;
+            }
+            $data = $req->data();
+
+            return ($data['model'] ?? '') === 'google/gemini-omni-flash-1-2'
+                && ($data['input']['resolution'] ?? '') === '360p'
+                && ($data['input']['duration'] ?? 0) === 4;
+        });
+    }
+
+    public function test_kie_video_includes_character_reference_images_and_invalidates_clip_key_when_character_image_updates(): void
+    {
+        Storage::fake('public');
+        config([
+            'services.kie.key' => 'test-kie-key',
+            'services.kie.base_url' => 'https://api.kie.ai',
+            'services.kie.video_model' => 'google/gemini-omni-flash-1-2',
+            'services.kie.video_resolution' => '360p',
+            'cloudinary.url' => '',
+        ]);
+
+        Http::fake([
+            'https://api.kie.ai/api/v1/jobs/createTask' => Http::sequence()
+                ->push(['code' => 200, 'data' => ['taskId' => 'kie-ref-vid-1']], 200)
+                ->push(['code' => 200, 'data' => ['taskId' => 'kie-ref-vid-2']], 200),
+            'https://api.kie.ai/api/v1/jobs/recordInfo?taskId=kie-ref-vid-1' => Http::response([
+                'code' => 200,
+                'data' => [
+                    'taskId' => 'kie-ref-vid-1',
+                    'state' => 'success',
+                    'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.ai/ref1.mp4']]),
+                ],
+            ], 200),
+            'https://api.kie.ai/api/v1/jobs/recordInfo?taskId=kie-ref-vid-2' => Http::response([
+                'code' => 200,
+                'data' => [
+                    'taskId' => 'kie-ref-vid-2',
+                    'state' => 'success',
+                    'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.ai/ref2.mp4']]),
+                ],
+            ], 200),
+            'https://cdn.kie.ai/ref1.mp4' => Http::response('kie-ref-1-mp4', 200, ['Content-Type' => 'video/mp4']),
+            'https://cdn.kie.ai/ref2.mp4' => Http::response('kie-ref-2-mp4', 200, ['Content-Type' => 'video/mp4']),
+        ]);
+
+        $data = $this->seedVideoWorkspace(0);
+
+        $character = ProjectAsset::create([
+            'project_id' => $data['project']->id,
+            'asset_type' => 'character',
+            'name' => 'Linh',
+            'description' => 'Cô gái áo dài trắng',
+            'is_locked' => false,
+        ]);
+        $charImg1 = ProjectAssetImage::create([
+            'asset_id' => $character->id,
+            'version_number' => 1,
+            'image_url' => 'https://cdn.example.com/linh-v1.png',
+            'cloudinary_public_id' => 'demo/linh-v1',
+            'prompt_used' => 'Linh v1',
+            'tier' => 'standard',
+        ]);
+        $character->update(['approved_image_id' => $charImg1->id]);
+        $data['shot1']->assets()->sync([$character->id]);
+
+        Sanctum::actingAs($data['user']);
+
+        // Shot 1 gets both keyframe + Linh v1 via Kie Mode A (image_urls)
+        $job1 = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [
+            'shot_numbers' => [1],
+            'model_code' => 'kie-gemini-omni-1-2',
+        ])->assertStatus(202)->json('data.job_id');
+
+        $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$job1}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'COMPLETED')
+            ->assertJsonPath('data.storyboard.shots.0.assets.0.approved_image_url', 'https://cdn.example.com/linh-v1.png');
+
+        Http::assertSent(function ($req) {
+            if (! str_contains($req->url(), 'api.kie.ai/api/v1/jobs/createTask')) {
+                return false;
+            }
+            $input = $req->data()['input'] ?? [];
+
+            return ($input['image_urls'][0] ?? '') === 'https://example.com/frame1.png'
+                && ($input['image_urls'][1] ?? '') === 'https://cdn.example.com/linh-v1.png'
+                && ! array_key_exists('first_frame_url', $input);
+        });
+
+        // Update character with new portrait v2 -> batch preflight must NOT skip shot 1 as up-to-date
+        $charImg2 = ProjectAssetImage::create([
+            'asset_id' => $character->id,
+            'version_number' => 2,
+            'image_url' => 'https://cdn.example.com/linh-v2.png',
+            'cloudinary_public_id' => 'demo/linh-v2',
+            'prompt_used' => 'Linh v2',
+            'tier' => 'standard',
+        ]);
+        $character->update(['approved_image_id' => $charImg2->id]);
+
+        $job2Res = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [
+            'model_code' => 'kie-gemini-omni-1-2',
+        ])->assertStatus(202)
+            ->assertJsonPath('data.skipped_up_to_date', []);
+
+        $job2 = $job2Res->json('data.job_id');
+        $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$job2}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'COMPLETED')
+            ->assertJsonPath('data.result_json.generated_count', 1)
+            ->assertJsonPath('data.storyboard.shots.0.assets.0.approved_image_url', 'https://cdn.example.com/linh-v2.png');
     }
 }

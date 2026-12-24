@@ -136,16 +136,61 @@ class VideoPromptSanitizer
         return rtrim(mb_substr($candidate, 0, self::MAX_MOTION_PROMPT_CHARS - 3, 'UTF-8')).'...';
     }
 
+    /**
+     * Thu thập danh sách ảnh tham chiếu nhân vật/đạo cụ đã duyệt gắn với cú máy.
+     *
+     * @return array<int, array{asset_id: int, image_id: int, url: string, label: string}>
+     */
+    public function resolveShotCharacterReferences(Shot $shot): array
+    {
+        if (! $shot->relationLoaded('assets')) {
+            $shot->load('assets.approvedImage');
+        }
+
+        $refs = [];
+        foreach ($shot->assets->sortBy('id') as $asset) {
+            $img = $asset->approvedImage;
+            if ($img === null || trim((string) $img->image_url) === '') {
+                continue;
+            }
+            $refs[] = [
+                'asset_id' => (int) $asset->id,
+                'image_id' => (int) $img->id,
+                'url' => trim((string) $img->image_url),
+                'label' => trim((string) $asset->name),
+            ];
+        }
+
+        return array_slice($refs, 0, 5);
+    }
+
+    /**
+     * @param  array<int, array{asset_id: int, image_id: int, url: string, label: string}>  $references
+     */
+    public function buildReferenceSignature(array $references): string
+    {
+        if (empty($references)) {
+            return '';
+        }
+
+        return implode(',', array_map(
+            static fn (array $r): string => "{$r['asset_id']}:{$r['image_id']}",
+            $references
+        ));
+    }
+
     public function computeClipKey(
         int $sourceImageVariantId,
         string $sanitizedMotionPrompt,
         int $clipDuration,
         string $modelCode = 'heygen-v2',
-        ?int $activeAudioId = null
+        ?int $activeAudioId = null,
+        string $referenceSignature = ''
     ): string {
         $audioPart = $activeAudioId !== null ? (string) $activeAudioId : 'no_audio';
+        $refPart = $referenceSignature !== '' ? "|{$referenceSignature}" : '';
 
-        return hash('sha256', "{$sourceImageVariantId}|{$sanitizedMotionPrompt}|{$clipDuration}|{$modelCode}|{$audioPart}");
+        return hash('sha256', "{$sourceImageVariantId}|{$sanitizedMotionPrompt}|{$clipDuration}|{$modelCode}|{$audioPart}{$refPart}");
     }
 
     public function shouldUseLipSync(Shot $shot, ?AiModel $model = null): bool
@@ -207,12 +252,15 @@ class VideoPromptSanitizer
             $clipDuration = $this->resolveClipDuration((float) $shot->duration_seconds, $model);
             $sanitizedPrompt = $this->sanitizeMotionPrompt($project, $shot);
             $lipSync = $this->shouldUseLipSync($shot, $model);
+            $references = $this->resolveShotCharacterReferences($shot);
+            $referenceSignature = $this->buildReferenceSignature($references);
             $clipKey = $this->computeClipKey(
                 (int) $shot->active_image_variant_id,
                 $sanitizedPrompt,
                 $clipDuration,
                 $modelCode,
-                $lipSync ? $shot->active_audio_id : null
+                $lipSync ? $shot->active_audio_id : null,
+                $referenceSignature
             );
 
             if (

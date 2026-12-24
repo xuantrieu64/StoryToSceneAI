@@ -71,6 +71,7 @@ class CharacterTest extends TestCase
     {
         Storage::fake('public');
         config([
+            'services.image.provider' => 'cloudflare',
             'services.cloudflare.account_id' => 'test-cf-account',
             'services.cloudflare.api_token' => 'test-cf-token',
             'services.cloudflare.image_model' => '@cf/black-forest-labs/flux-1-schnell',
@@ -115,7 +116,7 @@ class CharacterTest extends TestCase
             ], 200, ['Content-Type' => 'application/json']),
         ]);
 
-        // 2. Tạo ảnh v1 -> INSERT project_asset_images (version_number = 1)
+        // 2. Tạo ảnh v1 (khi chưa khóa ngoại hình -> tự động đặt làm ảnh đại diện tham chiếu)
         $v1Res = $this->postJson("/api/v1/projects/{$project->id}/characters/{$assetId}/generate-image", [
             'tier' => 'standard',
         ])->assertCreated()
@@ -124,6 +125,7 @@ class CharacterTest extends TestCase
             ->assertJsonPath('data.quota.standard.remaining', 1);
 
         $v1Id = $v1Res->json('data.image.id');
+        $this->assertSame($v1Id, $v1Res->json('data.character.approved_image_id'));
 
         // 3. Bấm "Dùng ảnh này" -> UPDATE project_assets.approved_image_id = v1Id
         $this->postJson("/api/v1/projects/{$project->id}/characters/{$assetId}/approve", [
@@ -242,5 +244,82 @@ class CharacterTest extends TestCase
             'tier' => 'standard',
             'reference_image' => UploadedFile::fake()->image('actor2.jpg', 600, 600),
         ], ['Accept' => 'application/json'])->assertStatus(403);
+    }
+
+    public function test_kie_nano_banana_3_generates_character_portrait_with_uploaded_reference(): void
+    {
+        $this->seed(PromptTemplateSeeder::class);
+        Storage::fake('public');
+        config([
+            'services.image.provider' => 'kie',
+            'services.kie.key' => 'test-kie-key',
+            'services.kie.base_url' => 'https://kie.ai',
+            'services.kie.upload_base_url' => 'https://kieai.redpandaai.co',
+            'services.kie.image_model' => 'nano-banana-3',
+            'services.kie.image_resolution_standard' => '1K',
+            'services.gemini.api_key' => '',
+            'cloudinary.url' => '',
+        ]);
+
+        $plan = $this->seedPlan(2, 0);
+        $user = User::factory()->create();
+        UserQuota::create([
+            'user_id' => $user->id,
+            'current_plan_id' => $plan->id,
+            'cycle_start_date' => now()->toDateString(),
+            'cycle_end_date' => now()->addDays(30)->toDateString(),
+            'used_std_images_today' => 0,
+            'used_prem_images_today' => 0,
+            'last_daily_reset' => now()->toDateString(),
+        ]);
+
+        $project = $this->createProjectFor($user);
+        Sanctum::actingAs($user);
+
+        $createRes = $this->postJson("/api/v1/projects/{$project->id}/characters", [
+            'asset_type' => 'character',
+            'name' => 'Tấm',
+            'description' => 'Cô gái hiền hậu mặc áo tứ thân.',
+        ])->assertCreated();
+        $assetId = $createRes->json('data.id');
+
+        Http::fake([
+            'https://kieai.redpandaai.co/api/file-base64-upload' => Http::response([
+                'code' => 200,
+                'data' => ['downloadUrl' => 'https://tempfile.redpandaai.co/storytoscene/ref.jpg'],
+            ], 200),
+            'https://api.kie.ai/api/v1/jobs/createTask' => Http::response([
+                'code' => 200,
+                'data' => ['taskId' => 'kie-img-task-1'],
+            ], 200),
+            'https://api.kie.ai/api/v1/jobs/recordInfo*' => Http::response([
+                'code' => 200,
+                'data' => [
+                    'taskId' => 'kie-img-task-1',
+                    'state' => 'success',
+                    'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.ai/nano-char.png']]),
+                ],
+            ], 200),
+            'https://cdn.kie.ai/nano-char.png' => Http::response('kie-char-png', 200, ['Content-Type' => 'image/png']),
+        ]);
+
+        $refUpload = UploadedFile::fake()->image('tam.jpg', 600, 800);
+        $this->post("/api/v1/projects/{$project->id}/characters/{$assetId}/generate-image", [
+            'tier' => 'standard',
+            'reference_image' => $refUpload,
+        ], ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->assertJsonPath('data.image.version_number', 1);
+
+        Http::assertSent(function ($req) {
+            if (! str_contains($req->url(), 'api.kie.ai/api/v1/jobs/createTask')) {
+                return false;
+            }
+            $data = $req->data();
+
+            return ($data['model'] ?? '') === 'nano-banana-3'
+                && ($data['input']['resolution'] ?? '') === '1K'
+                && ($data['input']['image_input'][0] ?? '') === 'https://tempfile.redpandaai.co/storytoscene/ref.jpg';
+        });
     }
 }

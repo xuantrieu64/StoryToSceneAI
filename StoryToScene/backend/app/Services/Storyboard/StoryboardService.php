@@ -40,7 +40,7 @@ class StoryboardService
                 'activeScriptVersion.scenes.lines' => fn ($q) => $q->orderBy('line_order'),
                 'storyboard.shots' => fn ($q) => $q->orderBy('order_index'),
                 'storyboard.shots.scene',
-                'storyboard.shots.assets',
+                'storyboard.shots.assets.approvedImage',
                 'storyboard.shots.activeImageVariant',
                 'storyboard.shots.imageVariants',
                 'storyboard.shots.activeVideoVariant.aiModel.provider',
@@ -79,7 +79,7 @@ class StoryboardService
             ->with([
                 'shots' => fn ($q) => $q->orderBy('order_index'),
                 'shots.scene',
-                'shots.assets',
+                'shots.assets.approvedImage',
                 'shots.activeImageVariant',
                 'shots.imageVariants',
                 'shots.activeVideoVariant.aiModel.provider',
@@ -179,7 +179,7 @@ class StoryboardService
                     : null;
 
                 $speakerAsset = $speakerName
-                    ? $characterAssets->get(mb_strtolower($speakerName))
+                    ? $this->matchCharacterAsset($characterAssets, $speakerName, true)
                     : null;
 
                 $dialogueText = isset($item['dialogue_text']) && trim((string) $item['dialogue_text']) !== ''
@@ -259,7 +259,7 @@ class StoryboardService
         $storyboard->load([
             'shots' => fn ($q) => $q->orderBy('order_index'),
             'shots.scene',
-            'shots.assets',
+            'shots.assets.approvedImage',
             'shots.activeImageVariant',
             'shots.activeVideoVariant',
             'shots.activeAudio.voice',
@@ -316,7 +316,7 @@ class StoryboardService
                 $speaker = $updates['speaker_name'] ? trim((string) $updates['speaker_name']) : null;
                 $updates['speaker_name'] = $speaker;
                 $updates['speaker_asset_id'] = $speaker
-                    ? $characterAssets->get(mb_strtolower($speaker))?->id
+                    ? $this->matchCharacterAsset($characterAssets, $speaker, true)?->id
                     : null;
             }
 
@@ -344,7 +344,7 @@ class StoryboardService
         return $storyboard->fresh([
             'shots' => fn ($q) => $q->orderBy('order_index'),
             'shots.scene',
-            'shots.assets',
+            'shots.assets.approvedImage',
             'shots.activeImageVariant',
             'shots.imageVariants',
             'shots.activeVideoVariant.aiModel.provider',
@@ -448,32 +448,51 @@ class StoryboardService
         return $this->getWorkspaceData($user, $project);
     }
 
+    /**
+     * Khớp tên nhân vật/đạo cụ theo 3 tầng: khớp chính xác -> bỏ chú thích ngoặc -> khớp chuỗi con.
+     */
+    private function matchCharacterAsset(Collection $characterAssets, string $rawName, bool $charactersOnly = false): ?ProjectAsset
+    {
+        $normalized = mb_strtolower(trim($rawName), 'UTF-8');
+        if ($normalized === '') {
+            return null;
+        }
+
+        $pool = $charactersOnly
+            ? $characterAssets->filter(fn (ProjectAsset $asset) => $asset->asset_type === 'character')
+            : $characterAssets;
+
+        $exact = $pool->first(
+            fn (ProjectAsset $candidate) => mb_strtolower(trim((string) $candidate->name), 'UTF-8') === $normalized
+        );
+        if ($exact) {
+            return $exact;
+        }
+
+        // Hỗ trợ khớp an toàn khi AI viết thêm chú thích trong ngoặc, vd: "Trần Minh (lúc nhỏ)"
+        $stripped = trim((string) preg_replace('/\s*\(.*?\)\s*/u', '', $normalized));
+        if ($stripped !== '') {
+            $strippedMatch = $pool->first(
+                fn (ProjectAsset $candidate) => mb_strtolower(trim((string) $candidate->name), 'UTF-8') === $stripped
+            );
+            if ($strippedMatch) {
+                return $strippedMatch;
+            }
+        }
+
+        return $pool->first(function (ProjectAsset $candidate) use ($normalized) {
+            $candidateName = mb_strtolower(trim((string) $candidate->name), 'UTF-8');
+
+            return $candidateName !== ''
+                && (str_contains($normalized, $candidateName) || str_contains($candidateName, $normalized));
+        });
+    }
+
     private function syncShotAssets(Shot $shot, array $charNames, Collection $characterAssets): void
     {
         $assetIds = [];
         foreach ($charNames as $name) {
-            $normalized = mb_strtolower(trim((string) $name));
-            if ($normalized === '') {
-                continue;
-            }
-
-            $asset = $characterAssets->get($normalized);
-            if (! $asset) {
-                // Hỗ trợ khớp an toàn khi AI viết thêm chú thích trong ngoặc, vd: "Trần Minh (lúc nhỏ)"
-                $stripped = trim((string) preg_replace('/\s*\(.*?\)\s*/u', '', $normalized));
-                if ($stripped !== '') {
-                    $asset = $characterAssets->get($stripped);
-                }
-            }
-            if (! $asset) {
-                $asset = $characterAssets->first(function (ProjectAsset $candidate) use ($normalized) {
-                    $candidateName = mb_strtolower(trim((string) $candidate->name));
-
-                    return $candidateName !== ''
-                        && (str_contains($normalized, $candidateName) || str_contains($candidateName, $normalized));
-                });
-            }
-
+            $asset = $this->matchCharacterAsset($characterAssets, (string) $name);
             if ($asset) {
                 $assetIds[] = $asset->id;
             }
@@ -706,7 +725,7 @@ PROMPT;
             $speaker = trim((string) ($fields['speaker_name'] ?? ''));
             $speaker = $speaker !== '' ? mb_substr($speaker, 0, 100) : null;
             $sanitized['speaker_name'] = $speaker;
-            $matched = $speaker !== null ? $characterAssets->get(mb_strtolower($speaker)) : null;
+            $matched = $speaker !== null ? $this->matchCharacterAsset($characterAssets, $speaker, true) : null;
             $sanitized['speaker_asset_id'] = $matched?->id;
         }
 

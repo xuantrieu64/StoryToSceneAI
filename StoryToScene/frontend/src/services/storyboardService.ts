@@ -18,6 +18,8 @@ export type ApiShotAsset = {
   id: string
   name: string
   asset_type: string
+  approved_image_id?: string | null
+  approved_image_url?: string | null
 }
 
 export type ApiShotScene = {
@@ -326,6 +328,11 @@ export function mapApiStoryboardToFrontend(
     if (apiShot.speaker_name && !characters.includes(apiShot.speaker_name)) {
       characters.push(apiShot.speaker_name)
     }
+    const assetRefs = (apiShot.assets ?? []).map((a) => ({
+      id: a.id,
+      name: a.name,
+      approvedImageUrl: a.approved_image_url ?? null,
+    }))
 
     const mappedShot: Shot = {
       id: apiShot.id,
@@ -335,6 +342,7 @@ export function mapApiStoryboardToFrontend(
       description: apiShot.description,
       ...(apiShot.motion_prompt ? { motionPrompt: apiShot.motion_prompt } : {}),
       characters,
+      ...(assetRefs.length > 0 ? { assetRefs } : prev?.assetRefs ? { assetRefs: prev.assetRefs } : {}),
       ...(apiShot.speaker_name ? { character: apiShot.speaker_name } : {}),
       ...(apiShot.dialogue_kind === 'narration' && apiShot.dialogue_text
         ? { narration: apiShot.dialogue_text }

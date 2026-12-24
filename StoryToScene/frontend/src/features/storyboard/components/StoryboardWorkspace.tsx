@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useAuth } from '@/auth/useAuth'
@@ -165,6 +165,24 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       .catch(() => {
         // Fallback giữ nguyên dữ liệu local nếu chưa kết nối
       })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId])
+
+  const refreshVoiceWorkspace = useCallback((isCancelled?: () => boolean) => {
+    storyboardService
+      .getVoiceWorkspace(projectId)
+      .then((data) => {
+        if (!isCancelled?.()) setVoiceWorkspace(data)
+      })
+      .catch(() => {
+        // Bỏ qua nếu chưa tải được voice workspace
+      })
+  }, [projectId])
+
+  useEffect(() => {
+    let cancelled = false
     characterService
       .list(projectId)
       .then((res) => {
@@ -179,14 +197,14 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       .finally(() => {
         if (!cancelled) setCharactersLoading(false)
       })
-    storyboardService
-      .getVoiceWorkspace(projectId)
-      .then((data) => {
-        if (!cancelled) setVoiceWorkspace(data)
-      })
-      .catch(() => {
-        // Bỏ qua nếu chưa tải được voice workspace
-      })
+    refreshVoiceWorkspace(() => cancelled)
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, mode, refreshVoiceWorkspace])
+
+  useEffect(() => {
+    let cancelled = false
     storyboardService
       .getVideoModels()
       .then((models) => {
@@ -616,6 +634,28 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     return true
   }
 
+  /** Đổi người nói của một câu thoại → cập nhật speaker_name & speaker_asset_id ở backend. */
+  function saveLineSpeaker(line: VoiceLine, speakerName: string) {
+    if (!episode || line.kind !== 'dialogue') return false
+    const nextName = speakerName.trim()
+    if (!nextName) return false
+    const board = loadStoryboards(projectId)[episode.id]
+    const updated = board ? updateShot(board, line.shot.number, { character: nextName }) : null
+    if (!updated || !saveStoryboard(projectId, updated)) {
+      toast.error(t.storyboard.director.lineSaveFailed)
+      return false
+    }
+    persistChange()
+    void storyboardService
+      .updateShot(projectId, episode.id, line.shot.number, { character: nextName })
+      .then(() => refreshVoiceWorkspace())
+      .catch((error) => {
+        if (isApiError(error)) toast.error(error.message)
+      })
+    toast.success(dir.lineEdited(line.shot.number))
+    return true
+  }
+
   /* ------------------------------------ Video (mục 8) ------------------------------------ */
 
   async function generateClips(script: Script | undefined, shotNumbers: number[], modelCodeOverride?: string) {
@@ -948,11 +988,17 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
               setTier(next)
               saveSelectedTier(next)
             },
-            onCharacterAssetsChange: setCharacterAssets,
+            onCharacterAssetsChange: (nextAssets) => {
+              setCharacterAssets(nextAssets)
+              refreshVoiceWorkspace()
+            },
             onQuotaChange: setImageQuota,
             onGenerateFrames: (shotNumbers) => void generateFrames(episode, shotNumbers),
             onSelectVariant: (shotNumber, variantId) => selectFrameVariantFor(episode, shotNumber, variantId),
-            onCharactersChanged: persistChange,
+            onCharactersChanged: () => {
+              persistChange()
+              refreshVoiceWorkspace()
+            },
             onShotCharactersChange: saveShotCharacters,
           }}
           routeTab={mode === 'storyboard' ? null : mode}
@@ -984,6 +1030,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
             activeJobId: activeVoiceJobId,
             onRead: (lines) => void readVoices(episode, lines),
             onSaveLineText: saveLineText,
+            onChangeLineSpeaker: saveLineSpeaker,
             onUpdateSetting: updateVoiceSetting,
           }}
           scripts={scripts}

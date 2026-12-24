@@ -102,4 +102,15 @@ return [
         'wan_inference_url' => env('HUGGINGFACE_WAN_INFERENCE_URL', 'https://router.huggingface.co/hf-inference/models/Wan-AI/Wan2.1-I2V-14B-480P'),
         'driver' => env('HUGGINGFACE_I2V_DRIVER', 'space'),
     ],
+
+    'kie' => [
+        'key' => env('KIE_API_KEY'),
+        'base_url' => env('KIE_BASE_URL', 'https://api.kie.ai'),
+        'upload_base_url' => env('KIE_UPLOAD_BASE_URL', 'https://kieai.redpandaai.co'),
+        'image_model' => env('KIE_IMAGE_MODEL', 'nano-banana-3'),
+        'image_resolution_standard' => env('KIE_IMAGE_RESOLUTION_STANDARD', '1K'),
+        'image_resolution_premium' => env('KIE_IMAGE_RESOLUTION_PREMIUM', '2K'),
+        'video_model' => env('KIE_VIDEO_MODEL', 'google/gemini-omni-flash-1-2'),
+        'video_resolution' => env('KIE_VIDEO_RESOLUTION', '360p'),
+    ],
 ];

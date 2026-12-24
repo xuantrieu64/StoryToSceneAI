@@ -23,7 +23,8 @@ class Json2VideoService implements VideoProviderDriverInterface
         string $aspectRatio = '16:9',
         ?string $audioUrl = null,
         bool $lipSync = false,
-        ?string $cameraMovement = null
+        ?string $cameraMovement = null,
+        array $referenceImages = []
     ): array {
         $this->assertPublicAssetUrl($sourceImageUrl);
 

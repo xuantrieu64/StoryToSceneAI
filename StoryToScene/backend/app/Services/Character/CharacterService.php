@@ -5,10 +5,12 @@ namespace App\Services\Character;
 use App\Models\Project;
 use App\Models\ProjectAsset;
 use App\Models\ProjectAssetImage;
+use App\Models\Shot;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\CloudflareImageService;
 use App\Services\Ai\GeminiService;
+use App\Services\Ai\KieService;
 use App\Services\Ai\PromptTemplateService;
 use App\Services\Media\CloudinaryService;
 use App\Services\Storyboard\CascadeCleanupService;
@@ -29,6 +31,7 @@ class CharacterService
         private ?GeminiService $geminiService = null,
         private ?CascadeCleanupService $cascadeCleanup = null,
         private ?PromptTemplateService $promptTemplateService = null,
+        private ?KieService $kieService = null,
     ) {}
 
     public function listCharacters(User $user, Project $project): array
@@ -138,7 +141,8 @@ class CharacterService
             ]);
         }
 
-        return DB::transaction(function () use ($asset, $data) {
+        return DB::transaction(function () use ($project, $asset, $data) {
+            $oldName = trim((string) $asset->name);
             $updates = [];
 
             if (isset($data['name'])) {
@@ -163,6 +167,21 @@ class CharacterService
                 $asset->update($updates);
             }
 
+            if (isset($updates['name'])) {
+                Shot::where('speaker_asset_id', $asset->id)
+                    ->update(['speaker_name' => $updates['name']]);
+
+                if ($oldName !== '') {
+                    Shot::whereHas('storyboard.episode', fn ($q) => $q->where('project_id', $project->id))
+                        ->whereNull('speaker_asset_id')
+                        ->whereRaw('LOWER(speaker_name) = ?', [mb_strtolower($oldName, 'UTF-8')])
+                        ->update([
+                            'speaker_asset_id' => $asset->id,
+                            'speaker_name' => $updates['name'],
+                        ]);
+                }
+            }
+
             return $asset->fresh([
                 'approvedImage',
                 'images' => fn ($q) => $q->orderBy('version_number'),
@@ -185,16 +204,26 @@ class CharacterService
             $promptUsed = $this->buildCharacterPrompt($project, $asset, $data['prompt'] ?? null, $hasReference);
             $negativePrompt = $this->resolveCharacterNegativePrompt($project, $hasReference);
 
-            // Gọi Cloudflare Workers AI tạo ảnh (hỗ trợ ảnh tham chiếu cho flux-2-dev; lỗi thì không trừ lượt)
-            $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, [
+            $imageProvider = strtolower(trim((string) config('services.image.provider', 'cloudflare')));
+            $kie = $this->kieService ?? app(KieService::class);
+            $useKie = $imageProvider === 'kie' && $kie->isConfigured();
+            $imageOptions = [
                 'aspect_ratio' => '3:4',
                 'negative_prompt' => $negativePrompt,
                 'reference_images' => $referenceImages,
-            ]);
+            ];
+
+            // Gọi Kie.ai (`nano-banana-3`) hoặc Cloudflare Workers AI tạo ảnh (lỗi thì không trừ lượt)
+            $generated = $useKie
+                ? $kie->generateImage($promptUsed, $tier, $imageOptions)
+                : $this->cloudflareImageService->generateImage($promptUsed, $tier, $imageOptions);
+            $modelUsed = $useKie
+                ? (config('services.kie.image_model') ?: 'nano-banana-3')
+                : (config('services.cloudflare.image_model') ?: '@cf/black-forest-labs/flux-2-dev');
             $stored = $this->storeGeneratedImage($project, $asset, $generated['base64'], $generated['mime_type']);
 
             try {
-                $result = DB::transaction(function () use ($user, $project, $asset, $stored, $promptUsed, $tier, $hasReference) {
+                $result = DB::transaction(function () use ($user, $project, $asset, $stored, $promptUsed, $tier, $hasReference, $modelUsed) {
                     $nextVersion = ((int) $asset->images()->max('version_number')) + 1;
 
                     $image = ProjectAssetImage::create([
@@ -207,14 +236,18 @@ class CharacterService
                         'ai_job_id' => null,
                     ]);
 
-                    $asset->update(['visual_prompt' => $promptUsed]);
+                    $assetUpdates = ['visual_prompt' => $promptUsed];
+                    if (! $asset->is_locked) {
+                        $assetUpdates['approved_image_id'] = $image->id;
+                    }
+                    $asset->update($assetUpdates);
 
                     $quota = $this->aiQuotaService->consumeImageTurn($user, $tier, $project->id, [
                         'asset_id' => $asset->id,
                         'image_id' => $image->id,
                         'version_number' => $nextVersion,
                         'with_reference' => $hasReference,
-                        'model' => config('services.cloudflare.image_model') ?: '@cf/black-forest-labs/flux-2-dev',
+                        'model' => $modelUsed,
                     ]);
 
                     DB::table('activity_logs')->insert([

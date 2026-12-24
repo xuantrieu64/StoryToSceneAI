@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\CloudflareImageService;
 use App\Services\Ai\GeminiService;
+use App\Services\Ai\KieService;
 use App\Services\Ai\PromptTemplateService;
 use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -37,6 +38,7 @@ class FrameService
         private AiQuotaService $aiQuotaService,
         private CloudinaryService $cloudinaryService,
         private ?PromptTemplateService $promptTemplateService = null,
+        private ?KieService $kieService = null,
     ) {}
 
     /**
@@ -107,7 +109,7 @@ class FrameService
 
             $this->aiQuotaService->ensureCanGenerateImage($user, $tier);
 
-            $model = $this->resolveCloudflareModel($tier);
+            $model = $this->resolveActiveImageModel($tier);
             $targetShotNumbers = $uncoveredTargets->pluck('shot_number')->map(fn ($n) => (int) $n)->values()->all();
 
             return DB::transaction(function () use ($user, $project, $episode, $model, $targetShotNumbers, $tier) {
@@ -201,12 +203,17 @@ class FrameService
         $skippedDueToQuota = max(0, $targets->count() - $targetsToRun->count());
 
         $imageProvider = strtolower(trim((string) config('services.image.provider', 'cloudflare')));
-        $useGeminiMultimodal = in_array($imageProvider, ['gemini', 'auto'], true) && $this->geminiService->isConfigured();
+        $kie = $this->kieService ?? app(KieService::class);
+        $useKie = $imageProvider === 'kie' && $kie->isConfigured();
+        $useGeminiMultimodal = ! $useKie && in_array($imageProvider, ['gemini', 'auto'], true) && $this->geminiService->isConfigured();
+        $kieProvider = $useKie
+            ? AiProvider::firstOrCreate(['provider_name' => 'kie'], ['is_active' => true])
+            : null;
         $geminiProvider = $useGeminiMultimodal
             ? AiProvider::firstOrCreate(['provider_name' => 'gemini'], ['is_active' => true])
             : null;
         $cloudflareProvider = AiProvider::firstOrCreate(['provider_name' => 'cloudflare'], ['is_active' => true]);
-        $providerId = $geminiProvider?->id ?? $aiJob->model?->provider_id ?? $cloudflareProvider->id;
+        $providerId = $kieProvider?->id ?? $geminiProvider?->id ?? $aiJob->model?->provider_id ?? $cloudflareProvider->id;
 
         $totalToRun = $targetsToRun->count();
         $processedCount = 0;
@@ -263,7 +270,10 @@ class FrameService
             $usedProviderId = $providerId;
 
             try {
-                if ($useGeminiMultimodal) {
+                if ($useKie) {
+                    $generated = $kie->generateImage($promptUsed, $tier, $frameOptions);
+                    $usedProviderId = $kieProvider?->id ?? $providerId;
+                } elseif ($useGeminiMultimodal) {
                     try {
                         $generated = $this->geminiService->generateImage($promptUsed, $tier, $frameOptions);
                         $usedProviderId = $geminiProvider?->id ?? $providerId;
@@ -292,7 +302,7 @@ class FrameService
                 ]);
 
                 try {
-                    $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds, $usedProviderId, $geminiProvider) {
+                    $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds, $usedProviderId, $geminiProvider, $kieProvider) {
                         $variant = ShotImageVariant::create([
                             'shot_id' => $shot->id,
                             'image_url' => $stored['url'],
@@ -307,6 +317,12 @@ class FrameService
                             'active_image_variant_id' => $variant->id,
                         ]);
 
+                        $modelUsed = match ($usedProviderId) {
+                            $kieProvider?->id => (string) config('services.kie.image_model', 'nano-banana-3'),
+                            $geminiProvider?->id => (string) config('services.gemini.image_model', 'gemini-3.1-flash-image'),
+                            default => (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE),
+                        };
+
                         $this->aiQuotaService->consumeImageTurn(
                             $user,
                             $tier,
@@ -315,9 +331,7 @@ class FrameService
                                 'feature' => 'shot_frame',
                                 'shot_id' => $shot->id,
                                 'variant_id' => $variant->id,
-                                'model' => $usedProviderId === $geminiProvider?->id
-                                    ? (string) config('services.gemini.image_model', 'gemini-3.1-flash-image')
-                                    : (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE),
+                                'model' => $modelUsed,
                             ],
                             "frame_job_{$aiJob->id}_shot_{$shot->id}",
                             $aiJob->id
@@ -401,6 +415,35 @@ class FrameService
         ]);
     }
 
+    private function resolveActiveImageModel(string $tier): AiModel
+    {
+        $imageProvider = strtolower(trim((string) config('services.image.provider', 'cloudflare')));
+        $kie = $this->kieService ?? app(KieService::class);
+        if ($imageProvider === 'kie' && $kie->isConfigured()) {
+            $provider = AiProvider::firstOrCreate(
+                ['provider_name' => 'kie'],
+                ['is_active' => true]
+            );
+            $modelCode = trim((string) (config('services.kie.image_model') ?: 'nano-banana-3'));
+
+            return AiModel::firstOrCreate(
+                [
+                    'provider_id' => $provider->id,
+                    'model_code' => $modelCode,
+                ],
+                [
+                    'display_name' => 'Kie Nano Banana 3',
+                    'model_type' => 'image',
+                    'tier' => $tier,
+                    'credits_per_unit' => 1,
+                    'is_active' => true,
+                ]
+            );
+        }
+
+        return $this->resolveCloudflareModel($tier);
+    }
+
     private function resolveCloudflareModel(string $tier): AiModel
     {
         $provider = AiProvider::firstOrCreate(
@@ -467,7 +510,7 @@ class FrameService
         return $storyboard->fresh([
             'shots' => fn ($q) => $q->orderBy('order_index'),
             'shots.scene',
-            'shots.assets',
+            'shots.assets.approvedImage',
             'shots.activeImageVariant',
             'shots.imageVariants',
             'shots.activeVideoVariant.aiModel.provider',

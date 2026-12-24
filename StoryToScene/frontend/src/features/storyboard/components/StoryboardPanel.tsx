@@ -96,6 +96,7 @@ type StoryboardPanelProps = {
     activeJobId?: string | null
     onRead: (lines: VoiceLine[]) => void
     onSaveLineText: (line: VoiceLine, text: string) => boolean
+    onChangeLineSpeaker?: (line: VoiceLine, speakerName: string) => boolean
     onUpdateSetting: (payload: {
       speaker_type: 'narrator' | 'character'
       asset_id?: string | null
@@ -319,6 +320,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
                 characterAssets={frames.characterAssets}
                 generating={voice.generating}
                 generatingShotNumbers={voice.generatingShotNumbers}
+                onChangeSpeaker={voice.onChangeLineSpeaker}
                 onRead={voice.onRead}
                 onSaveLineText={voice.onSaveLineText}
                 onUpdateSetting={voice.onUpdateSetting}

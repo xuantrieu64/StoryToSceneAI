@@ -52,6 +52,8 @@ class ShotResource extends JsonResource
                 'id' => (string) $asset->id,
                 'name' => $asset->name,
                 'asset_type' => $asset->asset_type,
+                'approved_image_id' => $asset->approved_image_id !== null ? (string) $asset->approved_image_id : null,
+                'approved_image_url' => $asset->relationLoaded('approvedImage') ? $asset->approvedImage?->image_url : null,
             ])->values()),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),

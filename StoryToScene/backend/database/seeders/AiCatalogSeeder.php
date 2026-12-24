@@ -166,6 +166,57 @@ class AiCatalogSeeder extends Seeder
             ]
         );
 
+        $kie = AiProvider::updateOrCreate(
+            ['provider_name' => 'kie'],
+            ['is_active' => true]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $kie->id,
+                'model_code' => 'nano-banana-3',
+            ],
+            [
+                'display_name' => 'Kie Nano Banana 3',
+                'model_type' => 'image',
+                'tier' => 'standard',
+                'credits_per_unit' => 1,
+                'pricing_unit' => 'per_clip',
+                'config_json' => [
+                    'supports_reference_images' => true,
+                    'max_reference_images' => 14,
+                    'supports_aspect_ratio' => true,
+                ],
+                'is_active' => true,
+                'sort_order' => 3,
+            ]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $kie->id,
+                'model_code' => 'kie-gemini-omni-1-2',
+            ],
+            [
+                'display_name' => 'Gemini Omni 1.2 Flash',
+                'model_type' => 'video',
+                'tier' => 'economy',
+                'credits_per_unit' => 0,
+                'pricing_unit' => 'per_clip',
+                'config_json' => [
+                    'is_free_test' => true,
+                    'driver' => 'kie_omni',
+                    'supports_lip_sync' => false,
+                    'exact_duration' => true,
+                    'min_duration_seconds' => 3,
+                    'max_duration_seconds' => 15,
+                    'description' => 'Gemini Omni 1.2 Flash qua Kie.ai (360p test, 3–15s).',
+                ],
+                'is_active' => true,
+                'sort_order' => 3,
+            ]
+        );
+
         $heygen = AiProvider::updateOrCreate(
             ['provider_name' => 'heygen'],
             ['is_active' => true]
@@ -191,7 +242,7 @@ class AiCatalogSeeder extends Seeder
                     'description' => 'Nhép môi & biểu cảm nhân vật nói chuyện (trả phí).',
                 ],
                 'is_active' => true,
-                'sort_order' => 3,
+                'sort_order' => 4,
             ]
         );
     }

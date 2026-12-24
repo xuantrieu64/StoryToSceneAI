@@ -113,6 +113,7 @@ class VideoService
             ->with([
                 'shots' => fn ($q) => $q->orderBy('order_index'),
                 'shots.activeImageVariant',
+                'shots.assets.approvedImage',
                 'shots.activeAudio',
                 'shots.activeVideoVariant',
             ])
@@ -347,7 +348,7 @@ class VideoService
         return $storyboard->fresh([
             'shots' => fn ($q) => $q->orderBy('order_index'),
             'shots.scene',
-            'shots.assets',
+            'shots.assets.approvedImage',
             'shots.activeImageVariant',
             'shots.activeVideoVariant.aiModel.provider',
             'shots.videoVariants.aiModel.provider',
@@ -383,6 +384,7 @@ class VideoService
                 ->with([
                     'shots' => fn ($q) => $q->orderBy('order_index'),
                     'shots.activeImageVariant',
+                    'shots.assets.approvedImage',
                     'shots.activeAudio',
                 ])
                 ->first();
@@ -457,12 +459,15 @@ class VideoService
                 $clipDuration = $this->promptSanitizer->resolveClipDuration((float) $shot->duration_seconds, $shotModel);
                 $motionPrompt = $this->promptSanitizer->sanitizeMotionPrompt($project, $shot);
                 $lipSync = $this->promptSanitizer->shouldUseLipSync($shot, $shotModel);
+                $references = $this->promptSanitizer->resolveShotCharacterReferences($shot);
+                $referenceSignature = $this->promptSanitizer->buildReferenceSignature($references);
                 $clipKey = $this->promptSanitizer->computeClipKey(
                     (int) $shot->active_image_variant_id,
                     $motionPrompt,
                     $clipDuration,
                     $shotModel->model_code,
-                    $lipSync ? $shot->active_audio_id : null
+                    $lipSync ? $shot->active_audio_id : null,
+                    $referenceSignature
                 );
 
                 $attemptNumber++;
@@ -488,6 +493,10 @@ class VideoService
                     }
 
                     $driver = $this->videoProviderFactory->resolveDriver($shotModel);
+                    $driverReferences = array_map(
+                        static fn (array $r): array => ['url' => $r['url'], 'label' => $r['label']],
+                        $references
+                    );
                     $videoResult = $driver->generateShotVideo(
                         $shot->activeImageVariant->image_url,
                         $motionPrompt,
@@ -495,7 +504,8 @@ class VideoService
                         $project->aspect_ratio ?: '16:9',
                         $lipSync ? $shot->activeAudio?->audio_url : null,
                         $lipSync,
-                        $shot->camera_movement
+                        $shot->camera_movement,
+                        $driverReferences
                     );
 
                     $stored = $this->storeVideoFile(
@@ -807,7 +817,7 @@ class VideoService
                 return $existing;
             }
 
-            if ($code !== 'heygen-v2' && $code !== self::DEFAULT_MODEL_CODE && $code !== 'wan-2.1-i2v-free') {
+            if (! in_array($code, ['heygen-v2', self::DEFAULT_MODEL_CODE, 'wan-2.1-i2v-free', 'kie-gemini-omni-1-2'], true)) {
                 throw new \RuntimeException("Model video '{$code}' không tồn tại hoặc đang bị vô hiệu hóa.");
             }
         }
@@ -854,6 +864,31 @@ class VideoService
                     'credits_per_unit' => CreditWalletService::VIDEO_CREDITS_PER_SHOT,
                     'pricing_unit' => 'per_clip',
                     'config_json' => ['driver' => 'heygen', 'supports_lip_sync' => true, 'supported_durations' => [5, 10, 15]],
+                    'is_active' => true,
+                    'sort_order' => 3,
+                ]
+            );
+        }
+
+        if ($targetCode === 'kie-gemini-omni-1-2') {
+            $provider = AiProvider::firstOrCreate(['provider_name' => 'kie'], ['is_active' => true]);
+
+            return AiModel::firstOrCreate(
+                ['provider_id' => $provider->id, 'model_code' => 'kie-gemini-omni-1-2'],
+                [
+                    'display_name' => 'Gemini Omni 1.2 Flash',
+                    'model_type' => 'video',
+                    'tier' => 'economy',
+                    'credits_per_unit' => 0,
+                    'pricing_unit' => 'per_clip',
+                    'config_json' => [
+                        'is_free_test' => true,
+                        'driver' => 'kie_omni',
+                        'supports_lip_sync' => false,
+                        'exact_duration' => true,
+                        'min_duration_seconds' => 3,
+                        'max_duration_seconds' => 15,
+                    ],
                     'is_active' => true,
                     'sort_order' => 3,
                 ]

@@ -103,6 +103,7 @@ export type Shot = {
   description: string
   motionPrompt?: string
   characters: string[]
+  assetRefs?: Array<{ id: string; name: string; approvedImageUrl: string | null }>
   character?: string
   dialogue?: string
   narration?: string

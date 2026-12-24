@@ -20,6 +20,7 @@ use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\ResonaService;
 use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -129,10 +130,8 @@ class VoiceService
 
             $speakerName = trim((string) ($data['speaker_name'] ?? ''));
             if (! $asset && $speakerName !== '') {
-                $asset = $project->assets()
-                    ->where('asset_type', 'character')
-                    ->whereRaw('LOWER(name) = ?', [mb_strtolower($speakerName, 'UTF-8')])
-                    ->first();
+                $characterAssets = $project->assets()->where('asset_type', 'character')->get();
+                $asset = $this->matchCharacterAsset($characterAssets, $speakerName);
             }
 
             if ($asset) {
@@ -724,6 +723,45 @@ class VoiceService
     }
 
     /**
+     * Khớp nhân vật theo 3 tầng: chính xác -> bỏ chú thích trong ngoặc -> chuỗi con.
+     *
+     * @param  Collection<int, ProjectAsset>  $assets
+     */
+    private function matchCharacterAsset($assets, string $speakerName): ?ProjectAsset
+    {
+        $targetKey = mb_strtolower(trim($speakerName), 'UTF-8');
+        if ($targetKey === '') {
+            return null;
+        }
+
+        $characters = $assets->filter(fn (ProjectAsset $item) => $item->asset_type === 'character');
+
+        $exact = $characters->first(
+            fn (ProjectAsset $item) => mb_strtolower(trim($item->name), 'UTF-8') === $targetKey
+        );
+        if ($exact) {
+            return $exact;
+        }
+
+        $stripped = trim((string) preg_replace('/\s*\(.*?\)\s*/u', '', $targetKey));
+        if ($stripped !== '') {
+            $strippedMatch = $characters->first(
+                fn (ProjectAsset $item) => mb_strtolower(trim($item->name), 'UTF-8') === $stripped
+            );
+            if ($strippedMatch) {
+                return $strippedMatch;
+            }
+        }
+
+        return $characters->first(function (ProjectAsset $item) use ($targetKey) {
+            $candidateName = mb_strtolower(trim($item->name), 'UTF-8');
+
+            return $candidateName !== ''
+                && (str_contains($targetKey, $candidateName) || str_contains($candidateName, $targetKey));
+        });
+    }
+
+    /**
      * @return array{0: TtsVoice, 1: string}
      */
     private function resolveShotVoiceAndSpeed(Project $project, Shot $shot, TtsVoice $fallbackVoice): array
@@ -743,11 +781,7 @@ class VoiceService
         }
 
         if (! $asset && $shot->speaker_name) {
-            $targetKey = mb_strtolower(trim($shot->speaker_name), 'UTF-8');
-            $asset = $project->assets->first(
-                fn (ProjectAsset $item) => $item->asset_type === 'character'
-                    && mb_strtolower(trim($item->name), 'UTF-8') === $targetKey
-            );
+            $asset = $this->matchCharacterAsset($project->assets, (string) $shot->speaker_name);
         }
 
         $voice = ($asset && $asset->tts_voice_id)

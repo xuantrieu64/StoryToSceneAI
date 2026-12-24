@@ -1,4 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Check, Clapperboard, Download, Film, LoaderCircle, Play, RefreshCw, TriangleAlert, Users } from 'lucide-react'
 import type { ApiFinalVideoRender, ApiVideoModel } from '@/services/storyboardService'
@@ -77,7 +78,7 @@ const slug = (value: string) =>
  * tổng quan clip · bản dựng 3 làn · danh sách cú máy theo cảnh · xem thử · xuất phim. Chỉ mô phỏng.
  */
 export function VideoWorkspace({
-  projectId: _projectId,
+  projectId,
   storyboard,
   episodeLabel,
   now,
@@ -401,6 +402,7 @@ export function VideoWorkspace({
                         ? (variantId) => onSelectVideoVariant(shot.number, variantId)
                         : undefined
                     }
+                    projectId={projectId}
                     recording={recording.has(shot.number)}
                     selected={shot.number === selected}
                     shot={shot}
@@ -482,6 +484,7 @@ export function VideoWorkspace({
 }
 
 type ClipCardProps = {
+  projectId: string
   shot: Shot
   heading: string
   now: number
@@ -499,7 +502,7 @@ type ClipCardProps = {
 }
 
 /** Thẻ ngang của một cú máy: khung hình · thông tin · trạng thái clip · Xem / Tải / Tạo lại. */
-function ClipCard({ shot, heading, now, creditsPerShot, maxModelDuration = 15, isJobGenerating = false, selected, recording, voiceCount, onSelect, onSelectVariant, onPreview, onDownload, onGenerate }: ClipCardProps) {
+function ClipCard({ projectId, shot, heading, now, creditsPerShot, maxModelDuration = 15, isJobGenerating = false, selected, recording, voiceCount, onSelect, onSelectVariant, onPreview, onDownload, onGenerate }: ClipCardProps) {
   const t = useT()
   const v = t.storyboard.video
   const status = isJobGenerating && !shot.clip?.videoUrl ? 'generating' : clipStatus(shot, now)
@@ -557,6 +560,34 @@ function ClipCard({ shot, heading, now, creditsPerShot, maxModelDuration = 15, i
         <p className="mb-0 mt-1 line-clamp-2 text-[13px] leading-5 text-[#1f2937]" title={shot.description}>
           {shot.description}
         </p>
+        {shot.assetRefs && shot.assetRefs.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-[#6b7280]">Tham chiếu:</span>
+            {shot.assetRefs.map((ref) =>
+              ref.approvedImageUrl ? (
+                <Link
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#d7efd5] bg-[#f6fbf5] py-0.5 pl-0.5 pr-2 text-[#166534] hover:border-[#39b536]"
+                  key={ref.id}
+                  title={`Ảnh tham chiếu nhân vật ${ref.name}`}
+                  to={`/projects/${projectId}/characters/${ref.id}`}
+                >
+                  <img alt={ref.name} className="size-4 rounded-full object-cover" src={ref.approvedImageUrl} />
+                  <span className="max-w-[120px] truncate font-medium">{ref.name}</span>
+                </Link>
+              ) : (
+                <Link
+                  className="inline-flex items-center gap-1 rounded-full border border-[#fde68a] bg-[#fffbeb] px-2 py-0.5 text-[#92400e] hover:border-[#f59e0b]"
+                  key={ref.id}
+                  title={`Nhân vật ${ref.name} chưa có ảnh mẫu — bấm để tạo ở Bước 4`}
+                  to={`/projects/${projectId}/characters/${ref.id}`}
+                >
+                  <span className="max-w-[120px] truncate font-medium">{ref.name}</span>
+                  <span>(chưa có ảnh)</span>
+                </Link>
+              ),
+            )}
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
           <Chip className={STATUS[status].chip}>
             {status === 'ready' && shot.clip

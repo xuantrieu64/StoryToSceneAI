@@ -41,6 +41,7 @@ class FrameTest extends TestCase
 
         Storage::fake('public');
         config([
+            'services.image.provider' => 'cloudflare',
             'services.gemini.api_key' => '',
             'services.cloudflare.account_id' => 'test-cf-account',
             'services.cloudflare.api_token' => 'test-cf-token',
