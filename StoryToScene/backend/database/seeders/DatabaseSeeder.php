@@ -15,7 +15,9 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $this->call([
+            SystemSettingSeeder::class,
             PlanSeeder::class,
+            CreditPackageSeeder::class,
             TtsVoiceSeeder::class,
             AiCatalogSeeder::class,
             StyleCatalogSeeder::class,

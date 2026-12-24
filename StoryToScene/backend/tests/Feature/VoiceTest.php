@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\GenerateShotVoicesJob;
 use App\Models\AiJob;
+use App\Models\CreditWallet;
 use App\Models\Episode;
 use App\Models\Plan;
 use App\Models\Project;
@@ -55,6 +56,12 @@ class VoiceTest extends TestCase
             'cycle_end_date' => now()->addDays(30)->toDateString(),
             'used_voice_chars' => 0,
             'last_daily_reset' => now()->toDateString(),
+        ]);
+
+        CreditWallet::create([
+            'user_id' => $user->id,
+            'plan_credits' => 200,
+            'usable_credits' => 0,
         ]);
 
         $visualStyle = VisualStyle::create([

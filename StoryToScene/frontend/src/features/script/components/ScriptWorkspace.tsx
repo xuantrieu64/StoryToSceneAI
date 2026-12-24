@@ -35,6 +35,7 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
   const t = useT()
   // Lưu theo ID dự án (xem lib/script-storage.ts) – component được gắn key theo project.id
   const [scripts, setScripts] = useState<Script[]>(() => loadScripts(project.id))
+  const [loadingScripts, setLoadingScripts] = useState<boolean>(() => loadScripts(project.id).length === 0)
   const [queryInput, setQueryInput] = useState('')
   const [query, setQuery] = useState('')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -55,6 +56,9 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
       })
       .catch(() => {
         // Giữ dữ liệu cache nếu chưa kết nối được
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingScripts(false)
       })
     return () => {
       cancelled = true
@@ -249,6 +253,10 @@ export function ScriptWorkspace({ project, onProjectChange }: ScriptWorkspacePro
             ))}
           </ul>
         )
+      ) : loadingScripts ? (
+        <div className="mt-7 grid min-h-[240px] place-items-center" role="status">
+          <div className="h-24 w-full max-w-[400px] animate-pulse rounded-xl bg-white ring-1 ring-[#e5e7eb]" />
+        </div>
       ) : (
         <section aria-labelledby="script-empty-title" className="grid min-h-[420px] place-items-center px-4 text-center">
           <div className="flex max-w-[420px] flex-col items-center">

@@ -5,6 +5,7 @@ namespace App\Services\ScriptAssistant;
 use App\Models\AdaptationStrategy;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
+use App\Models\AiModel;
 use App\Models\Episode;
 use App\Models\Project;
 use App\Models\ProjectAsset;
@@ -14,6 +15,7 @@ use App\Models\ScriptVersion;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\GeminiService;
+use App\Services\Ai\ProviderGuardService;
 use App\Services\Storyboard\CascadeCleanupService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Cache;
@@ -25,6 +27,7 @@ class ScriptAssistantService
         private GeminiService $geminiService,
         private AiQuotaService $aiQuotaService,
         private ?CascadeCleanupService $cascadeCleanup = null,
+        private ?ProviderGuardService $providerGuard = null,
     ) {}
 
     public function getWorkspaceState(User $user, Project $project): array
@@ -96,6 +99,9 @@ class ScriptAssistantService
         $this->authorizeProject($user, $project);
 
         return Cache::lock("ai_chat:user:{$user->id}", 30)->block(10, function () use ($user, $project, $messageText) {
+            $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+            $chatModel = $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
+
             // Kiểm tra hạn mức AI Chat theo gói (plans.daily_ai_chats_limit) trước khi gọi Gemini
             $this->aiQuotaService->ensureCanChat($user);
 
@@ -118,11 +124,25 @@ class ScriptAssistantService
             $systemPrompt = $this->buildSystemPrompt($project);
 
             // Gọi Gemini API trước; nếu lỗi thì không trừ lượt AI Chat của người dùng
-            $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, $history);
+            try {
+                $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, $history, $chatModel?->model_code);
+            } catch (\Throwable $e) {
+                $guard->recordUsageFailure([
+                    'user_id' => $user->id,
+                    'project_id' => $project->id,
+                    'provider_id' => $chatModel?->provider_id,
+                    'provider_name' => $chatModel?->provider?->provider_name ?? 'gemini',
+                    'model_id' => $chatModel?->id,
+                    'task_type' => AiModel::TASK_CHAT,
+                    'error_message' => $e->getMessage(),
+                ]);
+
+                throw $e;
+            }
 
             $reply = trim((string) ($aiPayload['reply'] ?? 'Đã cập nhật nội dung kịch bản theo yêu cầu của bạn.'));
 
-            DB::transaction(function () use ($user, $project, $conversation, $messageText, $aiPayload, $reply) {
+            DB::transaction(function () use ($user, $project, $conversation, $messageText, $aiPayload, $reply, $chatModel) {
                 AiMessage::create([
                     'conversation_id' => $conversation->id,
                     'sender' => 'user',
@@ -156,7 +176,7 @@ class ScriptAssistantService
 
                 // Trừ 1 lượt AI Chat vào user_quotas.used_ai_chats và ghi usage_logs
                 $this->aiQuotaService->consumeChatTurn($user, $project->id, [
-                    'model' => config('services.gemini.model'),
+                    'model' => $chatModel?->model_code ?? config('services.gemini.model'),
                     'conversation_id' => $conversation->id,
                 ]);
             });

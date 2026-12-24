@@ -17,6 +17,11 @@ const AdminSubscriptions = lazy(() => import('@/Page/admin/AdminSubscriptions'))
 const AdminUsers = lazy(() => import('@/Page/admin/AdminUsers'))
 const AdminVoices = lazy(() => import('@/Page/admin/AdminVoices'))
 const AdminStyles = lazy(() => import('@/Page/admin/AdminStyles'))
+const AdminCredits = lazy(() => import('@/Page/admin/AdminCredits'))
+const AdminAiProviders = lazy(() => import('@/Page/admin/AdminAiProviders'))
+const AdminAiModels = lazy(() => import('@/Page/admin/AdminAiModels'))
+const AdminAiUsage = lazy(() => import('@/Page/admin/AdminAiUsage'))
+const AdminSettings = lazy(() => import('@/Page/admin/AdminSettings'))
 const AdminModulePlaceholder = lazy(() => import('@/Page/admin/AdminModulePlaceholder'))
 const AdminNotFound = lazy(() => import('@/Page/admin/AdminNotFound'))
 
@@ -32,6 +37,12 @@ const pages: Partial<Record<AdminMenuItemId, ComponentType>> = {
   styles: AdminStyles,
   plans: AdminPlans,
   subscriptions: AdminSubscriptions,
+  credits: AdminCredits,
+  transactions: AdminAiUsage,
+  aiProviders: AdminAiProviders,
+  aiModels: AdminAiModels,
+  aiUsage: AdminAiUsage,
+  settings: AdminSettings,
 }
 
 /** Route không có mục menu riêng (vẫn được gán vào mục menu qua `match` để active/breadcrumb). */

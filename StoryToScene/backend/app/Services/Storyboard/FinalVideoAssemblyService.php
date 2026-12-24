@@ -2,9 +2,12 @@
 
 namespace App\Services\Storyboard;
 
+use App\Exceptions\AiServiceUnavailableException;
 use App\Jobs\ProcessFinalVideoExportJob;
+use App\Models\AiJob;
 use App\Models\AiModel;
 use App\Models\AiProvider;
+use App\Models\CreditReservation;
 use App\Models\Episode;
 use App\Models\FinalVideoRender;
 use App\Models\Project;
@@ -12,6 +15,8 @@ use App\Models\Shot;
 use App\Models\Storyboard;
 use App\Models\User;
 use App\Services\Ai\Json2VideoService;
+use App\Services\Ai\PricingService;
+use App\Services\Ai\ProviderGuardService;
 use App\Services\Billing\CreditWalletService;
 use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -27,6 +32,8 @@ class FinalVideoAssemblyService
         private Json2VideoService $json2VideoService,
         private CloudinaryService $cloudinaryService,
         private CreditWalletService $creditWalletService,
+        private ?ProviderGuardService $providerGuard = null,
+        private ?PricingService $pricingService = null,
     ) {}
 
     /**
@@ -135,35 +142,83 @@ class FinalVideoAssemblyService
             $moviePayload['elements'] = $existingMovieElements;
         }
 
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $pricing = $this->pricingService ?? app(PricingService::class);
+
+        $guard->ensureSystemEnabled();
         $assembleModel = $this->resolveAssembleModel();
+        $guard->ensureCanRunModel($assembleModel);
 
-        // Hiện giai đoạn test: ghép nối FinalVideoRender để 0 điểm (hoặc cấu hình trong ai_models)
-        $creditsCost = $this->creditWalletService->calculateModelShotCost(
+        // Hiện giai đoạn test: ghép nối FinalVideoRender theo bảng giá `ai_models`
+        $breakdown = $pricing->estimateBreakdown($assembleModel, $built['total_duration_seconds'], false);
+        $creditsCost = (int) $breakdown['credits'];
+        $providerCostVnd = (float) $breakdown['provider_cost_vnd'];
+
+        $render = DB::transaction(function () use (
+            $user,
+            $project,
+            $episode,
+            $storyboard,
             $assembleModel,
-            $built['total_duration_seconds'],
-            false
-        );
+            $aspectRatio,
+            $resolution,
+            $rawQuality,
+            $burnSubtitles,
+            $moviePayload,
+            $built,
+            $srtUrl,
+            $creditsCost,
+            $providerCostVnd
+        ) {
+            $aiJob = null;
+            if ($creditsCost > 0) {
+                $aiJob = AiJob::create([
+                    'user_id' => $user->id,
+                    'project_id' => $project->id,
+                    'ai_model_id' => $assembleModel->id,
+                    'job_type' => 'export_video',
+                    'subject_type' => 'episode',
+                    'subject_id' => $episode->id,
+                    'status' => 'QUEUED',
+                    'progress' => 0,
+                    'payload_json' => [
+                        'storyboard_id' => $storyboard->id,
+                        'credits_cost' => $creditsCost,
+                    ],
+                ]);
 
-        $render = FinalVideoRender::create([
-            'user_id' => $user->id,
-            'storyboard_id' => $storyboard->id,
-            'ai_model_id' => $assembleModel->id,
-            'manifest_json' => [
-                'settings' => [
-                    'aspect' => $aspectRatio,
-                    'resolution' => $resolution,
-                    'quality' => $rawQuality,
-                    'burn_subtitles' => $burnSubtitles,
+                $this->creditWalletService->reserveCredits(
+                    $user,
+                    $aiJob->id,
+                    $creditsCost,
+                    AiModel::TASK_EXPORT,
+                    "reserve_export_job_{$aiJob->id}"
+                );
+            }
+
+            return FinalVideoRender::create([
+                'user_id' => $user->id,
+                'storyboard_id' => $storyboard->id,
+                'ai_model_id' => $assembleModel->id,
+                'manifest_json' => [
+                    'ai_job_id' => $aiJob?->id,
+                    'provider_cost_vnd' => $providerCostVnd,
+                    'settings' => [
+                        'aspect' => $aspectRatio,
+                        'resolution' => $resolution,
+                        'quality' => $rawQuality,
+                        'burn_subtitles' => $burnSubtitles,
+                    ],
+                    'movie' => $moviePayload,
+                    'stats' => $built['stats'],
                 ],
-                'movie' => $moviePayload,
-                'stats' => $built['stats'],
-            ],
-            'render_status' => 'PENDING',
-            'progress_percent' => 5,
-            'srt_subtitle_url' => $srtUrl,
-            'total_duration_seconds' => $built['total_duration_seconds'],
-            'credits_consumed' => $creditsCost,
-        ]);
+                'render_status' => 'PENDING',
+                'progress_percent' => 5,
+                'srt_subtitle_url' => $srtUrl,
+                'total_duration_seconds' => $built['total_duration_seconds'],
+                'credits_consumed' => $creditsCost,
+            ]);
+        });
 
         ProcessFinalVideoExportJob::dispatch($render->id)->afterCommit();
 
@@ -172,11 +227,21 @@ class FinalVideoAssemblyService
 
     public function processExportJob(FinalVideoRender $render): void
     {
-        $render->loadMissing('storyboard.episode.project');
+        $render->loadMissing(['storyboard.episode.project', 'aiModel.provider', 'user']);
         $storyboard = $render->storyboard;
         $project = $storyboard?->episode?->project;
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $manifest = is_array($render->manifest_json) ? $render->manifest_json : [];
+        $aiJobId = is_string($manifest['ai_job_id'] ?? null) ? $manifest['ai_job_id'] : null;
+        $aiJob = $aiJobId !== null ? AiJob::find($aiJobId) : null;
+        $reservation = $aiJobId !== null ? CreditReservation::where('ai_job_id', $aiJobId)->first() : null;
+        $assembleModel = $render->aiModel ?? $this->resolveAssembleModel();
 
         if (! $storyboard || ! $project) {
+            if ($reservation && $reservation->status === 'holding') {
+                $this->creditWalletService->releaseCredits($reservation, AiModel::TASK_EXPORT);
+            }
+            $aiJob?->update(['status' => 'FAILED', 'progress' => 100, 'error_message' => 'Không tìm thấy Storyboard/Dự án.', 'finished_at' => now()]);
             $render->update([
                 'render_status' => 'FAILED',
                 'progress_percent' => 100,
@@ -186,10 +251,13 @@ class FinalVideoAssemblyService
             return;
         }
 
-        $manifest = is_array($render->manifest_json) ? $render->manifest_json : [];
         $moviePayload = is_array($manifest['movie'] ?? null) ? $manifest['movie'] : [];
 
         if (empty($moviePayload['scenes'])) {
+            if ($reservation && $reservation->status === 'holding') {
+                $this->creditWalletService->releaseCredits($reservation, AiModel::TASK_EXPORT);
+            }
+            $aiJob?->update(['status' => 'FAILED', 'progress' => 100, 'error_message' => 'Không có cảnh hợp lệ.', 'finished_at' => now()]);
             $render->update([
                 'render_status' => 'FAILED',
                 'progress_percent' => 100,
@@ -200,8 +268,10 @@ class FinalVideoAssemblyService
         }
 
         try {
+            $guard->ensureCanRunModel($assembleModel);
             $this->assertManifestUrlsPublic($moviePayload);
 
+            $aiJob?->update(['status' => 'RUNNING', 'started_at' => now(), 'progress' => 15]);
             $render->update([
                 'render_status' => 'RENDERING',
                 'progress_percent' => 15,
@@ -233,31 +303,93 @@ class FinalVideoAssemblyService
                 ? $movieStatus['duration']
                 : (float) $render->total_duration_seconds;
 
-            $render->update([
-                'render_status' => 'COMPLETED',
-                'progress_percent' => 100,
-                'final_video_url' => $stored['url'],
-                'total_duration_seconds' => $actualDuration,
-                'rendered_at' => now(),
-                'error_message' => null,
-            ]);
+            $providerCostVnd = (float) ($manifest['provider_cost_vnd'] ?? 0);
+            $creditsCharged = max(0, (int) $render->credits_consumed);
 
-            if ($render->user_id !== null) {
-                DB::table('activity_logs')->insert([
+            DB::transaction(function () use ($render, $aiJob, $reservation, $stored, $actualDuration, $creditsCharged, $providerCostVnd, $project, $storyboard, $externalId, $assembleModel, $guard) {
+                if ($reservation !== null && $creditsCharged > 0) {
+                    $this->creditWalletService->commitCredits(
+                        $reservation,
+                        $creditsCharged,
+                        AiModel::TASK_EXPORT,
+                        $providerCostVnd,
+                        "export_commit_{$aiJob->id}"
+                    );
+                }
+
+                $render->update([
+                    'render_status' => 'COMPLETED',
+                    'progress_percent' => 100,
+                    'final_video_url' => $stored['url'],
+                    'total_duration_seconds' => $actualDuration,
+                    'rendered_at' => now(),
+                    'error_message' => null,
+                ]);
+
+                $aiJob?->update([
+                    'status' => 'COMPLETED',
+                    'progress' => 100,
+                    'external_job_id' => $externalId,
+                    'finished_at' => now(),
+                ]);
+
+                $guard->recordUsageSuccess([
                     'user_id' => $render->user_id,
                     'project_id' => $project->id,
-                    'action' => 'EXPORT_FINAL_VIDEO',
-                    'entity_name' => 'final_video_renders',
-                    'entity_id' => (string) $render->id,
-                    'meta_json' => json_encode([
-                        'storyboard_id' => $storyboard->id,
-                        'external_job_id' => $externalId,
-                        'duration_seconds' => $actualDuration,
-                    ]),
-                    'created_at' => now(),
+                    'provider_id' => $assembleModel->provider_id,
+                    'provider_name' => $assembleModel->provider?->provider_name ?? 'json2video',
+                    'model_id' => $assembleModel->id,
+                    'ai_job_id' => $aiJob?->id,
+                    'task_type' => AiModel::TASK_EXPORT,
+                    'credits_charged' => $creditsCharged,
+                    'provider_cost_vnd' => $providerCostVnd,
                 ]);
+
+                if ($render->user_id !== null) {
+                    DB::table('activity_logs')->insert([
+                        'user_id' => $render->user_id,
+                        'project_id' => $project->id,
+                        'action' => 'EXPORT_FINAL_VIDEO',
+                        'entity_name' => 'final_video_renders',
+                        'entity_id' => (string) $render->id,
+                        'meta_json' => json_encode([
+                            'storyboard_id' => $storyboard->id,
+                            'external_job_id' => $externalId,
+                            'duration_seconds' => $actualDuration,
+                            'credits_consumed' => $creditsCharged,
+                        ]),
+                        'created_at' => now(),
+                    ]);
+                }
+            });
+        } catch (AiServiceUnavailableException $e) {
+            if ($reservation && $reservation->status === 'holding') {
+                $this->creditWalletService->releaseCredits($reservation, AiModel::TASK_EXPORT);
             }
+            $aiJob?->update(['status' => 'FAILED', 'progress' => 100, 'error_message' => $e->getMessage(), 'finished_at' => now()]);
+            $render->update([
+                'render_status' => 'FAILED',
+                'progress_percent' => 100,
+                'error_message' => $e->getMessage(),
+            ]);
+
+            throw $e;
         } catch (\Throwable $e) {
+            if ($reservation && $reservation->status === 'holding') {
+                $this->creditWalletService->releaseCredits($reservation, AiModel::TASK_EXPORT);
+            }
+            $aiJob?->update(['status' => 'FAILED', 'progress' => 100, 'error_message' => $e->getMessage(), 'finished_at' => now()]);
+            $guard->recordUsageFailure([
+                'user_id' => $render->user_id,
+                'project_id' => $project->id,
+                'provider_id' => $assembleModel->provider_id,
+                'provider_name' => $assembleModel->provider?->provider_name ?? 'json2video',
+                'model_id' => $assembleModel->id,
+                'ai_job_id' => $aiJob?->id,
+                'task_type' => AiModel::TASK_EXPORT,
+                'error_message' => $e->getMessage(),
+            ]);
+
             $render->update([
                 'render_status' => 'FAILED',
                 'progress_percent' => 100,
@@ -526,6 +658,12 @@ class FinalVideoAssemblyService
 
     private function resolveAssembleModel(): AiModel
     {
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $configured = $guard->resolveTaskModel(AiModel::TASK_EXPORT, null, 'json2video');
+        if ($configured !== null) {
+            return $configured;
+        }
+
         $provider = AiProvider::firstOrCreate(
             ['provider_name' => 'json2video'],
             ['is_active' => true]
@@ -539,6 +677,8 @@ class FinalVideoAssemblyService
             [
                 'display_name' => 'JSON2Video Ghép thành phẩm',
                 'model_type' => 'assemble',
+                'task_type' => AiModel::TASK_EXPORT,
+                'driver_key' => 'json2video',
                 'tier' => 'economy',
                 'credits_per_unit' => 0,
                 'pricing_unit' => 'per_job',

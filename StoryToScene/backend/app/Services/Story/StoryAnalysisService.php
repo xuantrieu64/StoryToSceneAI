@@ -2,12 +2,14 @@
 
 namespace App\Services\Story;
 
+use App\Models\AiModel;
 use App\Models\Chapter;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\GeminiService;
 use App\Services\Ai\PromptTemplateService;
+use App\Services\Ai\ProviderGuardService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +33,7 @@ class StoryAnalysisService
         private ?GeminiService $geminiService = null,
         private ?AiQuotaService $aiQuotaService = null,
         private ?PromptTemplateService $promptTemplateService = null,
+        private ?ProviderGuardService $providerGuard = null,
     ) {}
 
     /**
@@ -59,7 +62,15 @@ class StoryAnalysisService
         $defaultPlace = $project->context?->place ?: 'Không gian truyện';
         $gemini = $this->geminiService ?? app(GeminiService::class);
         $quota = $this->aiQuotaService ?? app(AiQuotaService::class);
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
         $useGemini = $gemini->isConfigured();
+        $chatModel = null;
+
+        if ($useGemini) {
+            $chatModel = $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
+        } else {
+            $guard->ensureSystemEnabled();
+        }
 
         $analyzedCount = 0;
         $totalEvents = 0;
@@ -77,10 +88,26 @@ class StoryAnalysisService
                     $defaultPlace,
                     $gemini,
                     $quota,
+                    $guard,
+                    $chatModel,
                     &$usedAiForChapter
                 ): array {
                     $quota->ensureCanChat($user);
-                    $aiAnalysis = $this->analyzeChapterWithGemini($project, $chapter, $content, $defaultPlace, $gemini);
+                    try {
+                        $aiAnalysis = $this->analyzeChapterWithGemini($project, $chapter, $content, $defaultPlace, $gemini, $chatModel?->model_code);
+                    } catch (\Throwable $e) {
+                        $guard->recordUsageFailure([
+                            'user_id' => $user->id,
+                            'project_id' => $project->id,
+                            'provider_id' => $chatModel?->provider_id,
+                            'provider_name' => $chatModel?->provider?->provider_name ?? 'gemini',
+                            'model_id' => $chatModel?->id,
+                            'task_type' => AiModel::TASK_CHAT,
+                            'error_message' => $e->getMessage(),
+                        ]);
+
+                        throw $e;
+                    }
                     if ($aiAnalysis !== null) {
                         $usedAiForChapter = true;
 
@@ -110,7 +137,7 @@ class StoryAnalysisService
                         'feature' => 'story_event_analysis',
                         'chapter_id' => $chapter->id,
                         'chapter_number' => $chapter->chapter_number,
-                        'model' => config('services.gemini.model'),
+                        'model' => $chatModel?->model_code ?? config('services.gemini.model'),
                     ]);
                 }
             });
@@ -149,7 +176,8 @@ class StoryAnalysisService
         Chapter $chapter,
         string $content,
         string $defaultPlace,
-        GeminiService $gemini
+        GeminiService $gemini,
+        ?string $modelCode = null
     ): ?array {
         $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
         $template = $templateService->getActive(PromptTemplateService::CODE_STORY_EVENT_ANALYSIS);
@@ -173,7 +201,7 @@ class StoryAnalysisService
 
         $payload = $gemini->generateStructuredScriptResponse($template['system_prompt'], [
             ['role' => 'user', 'text' => $rendered['prompt']],
-        ]);
+        ], $modelCode);
 
         $rawEvents = $payload['events'] ?? null;
         if (! is_array($rawEvents) || empty($rawEvents)) {

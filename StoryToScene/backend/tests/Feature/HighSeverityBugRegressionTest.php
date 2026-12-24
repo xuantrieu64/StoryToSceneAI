@@ -6,7 +6,6 @@ use App\Exceptions\QuotaExceededException;
 use App\Models\AiJob;
 use App\Models\AiModel;
 use App\Models\AiProvider;
-use App\Models\CreditReservation;
 use App\Models\CreditTransaction;
 use App\Models\CreditWallet;
 use App\Models\EmailOtp;
@@ -15,10 +14,8 @@ use App\Models\Plan;
 use App\Models\Project;
 use App\Models\ProjectAsset;
 use App\Models\Scene;
-use App\Models\ScriptLine;
 use App\Models\ScriptVersion;
 use App\Models\Shot;
-use App\Models\ShotAudio;
 use App\Models\ShotImageVariant;
 use App\Models\ShotVideoVariant;
 use App\Models\Storyboard;
@@ -38,7 +35,6 @@ use App\Services\Billing\SubscriptionOrderException;
 use App\Services\Character\CharacterService;
 use App\Services\Storyboard\FinalVideoAssemblyService;
 use App\Services\Storyboard\FrameService;
-use App\Services\Storyboard\StoryboardService;
 use App\Services\Storyboard\VideoService;
 use App\Services\Storyboard\VoiceService;
 use Database\Seeders\AiCatalogSeeder;
@@ -156,6 +152,11 @@ class HighSeverityBugRegressionTest extends TestCase
         ]);
 
         [$user, $project, $episode, $storyboard, $shot1] = $this->createStoryboardGraph();
+        CreditWallet::create([
+            'user_id' => $user->id,
+            'plan_credits' => 200,
+            'usable_credits' => 0,
+        ]);
         $shot2 = Shot::create([
             'storyboard_id' => $storyboard->id,
             'scene_id' => $shot1->scene_id,
@@ -220,6 +221,9 @@ class HighSeverityBugRegressionTest extends TestCase
         Storage::fake('public');
         config([
             'cloudinary.url' => '',
+            'services.image.provider' => 'cloudflare',
+            'services.kie.key' => '',
+            'services.gemini.api_key' => '',
             'services.cloudflare.api_token' => 'cf-token',
             'services.cloudflare.account_id' => 'cf-account',
         ]);
@@ -229,6 +233,11 @@ class HighSeverityBugRegressionTest extends TestCase
         ]);
 
         $user = $this->createVerifiedUser();
+        CreditWallet::create([
+            'user_id' => $user->id,
+            'plan_credits' => 100,
+            'usable_credits' => 0,
+        ]);
         [$visual, $storytelling] = $this->createStyles();
         $project = Project::create([
             'user_id' => $user->id,

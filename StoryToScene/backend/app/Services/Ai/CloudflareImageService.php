@@ -2,6 +2,7 @@
 
 namespace App\Services\Ai;
 
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
@@ -38,7 +39,7 @@ class CloudflareImageService
             throw new RuntimeException('Chưa cấu hình CLOUDFLARE_ACCOUNT_ID hoặc CLOUDFLARE_API_TOKEN trong file .env của backend.');
         }
 
-        $model = trim((string) (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL));
+        $model = trim((string) (($options['model_code'] ?? null) ?: (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL)));
         $url = "https://api.cloudflare.com/client/v4/accounts/{$accountId}/ai/run/{$model}";
 
         $qualityHint = $tier === 'premium'
@@ -131,7 +132,7 @@ class CloudflareImageService
         string $fullPrompt,
         string $tier,
         array $options
-    ): \Illuminate\Http\Client\Response {
+    ): Response {
         $aspectRatio = trim((string) ($options['aspect_ratio'] ?? '16:9'));
         [$width, $height] = $this->resolveFlux2Dimensions($aspectRatio, $tier);
         $steps = $tier === 'premium' ? 18 : 12;

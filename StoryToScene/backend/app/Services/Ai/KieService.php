@@ -28,7 +28,7 @@ class KieService implements VideoProviderDriverInterface
     public function generateImage(string $prompt, string $tier = 'standard', array $options = []): array
     {
         $apiKey = $this->requireApiKey();
-        $model = trim((string) config('services.kie.image_model', 'nano-banana-3')) ?: 'nano-banana-3';
+        $model = trim((string) (($options['model_code'] ?? null) ?: config('services.kie.image_model', 'nano-banana-3'))) ?: 'nano-banana-3';
         $resolution = $tier === 'premium'
             ? (string) config('services.kie.image_resolution_premium', '2K')
             : (string) config('services.kie.image_resolution_standard', '1K');

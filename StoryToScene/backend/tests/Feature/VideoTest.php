@@ -730,7 +730,7 @@ class VideoTest extends TestCase
             'https://cdn.kie.ai/omni-360p.mp4' => Http::response('kie-omni-mp4', 200, ['Content-Type' => 'video/mp4']),
         ]);
 
-        $data = $this->seedVideoWorkspace(0);
+        $data = $this->seedVideoWorkspace(20);
         Sanctum::actingAs($data['user']);
 
         // 1. Catalog exposes Kie Gemini Omni 1.2 Flash as free-test model

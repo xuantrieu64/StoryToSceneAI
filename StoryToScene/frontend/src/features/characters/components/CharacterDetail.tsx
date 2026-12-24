@@ -495,7 +495,8 @@ export function CharacterDetail({
               <p className="m-0 text-xs font-semibold text-[#111827]">{d.referenceTitle}</p>
               <input
                 accept="image/jpeg,image/png,image/webp"
-                className="sr-only"
+                aria-hidden="true"
+                className="hidden"
                 onChange={(event) => handlePickReferenceFile(event.target.files?.[0])}
                 ref={referenceInputRef}
                 tabIndex={-1}

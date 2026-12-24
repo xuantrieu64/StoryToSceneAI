@@ -2,12 +2,14 @@
 
 namespace App\Services\Storyboard;
 
+use App\Exceptions\AiServiceUnavailableException;
 use App\Exceptions\QuotaExceededException;
 use App\Jobs\GenerateShotFramesJob;
 use App\Models\AiJob;
 use App\Models\AiJobAttempt;
 use App\Models\AiModel;
 use App\Models\AiProvider;
+use App\Models\CreditReservation;
 use App\Models\Episode;
 use App\Models\Project;
 use App\Models\ProjectAsset;
@@ -19,7 +21,10 @@ use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\CloudflareImageService;
 use App\Services\Ai\GeminiService;
 use App\Services\Ai\KieService;
+use App\Services\Ai\PricingService;
 use App\Services\Ai\PromptTemplateService;
+use App\Services\Ai\ProviderGuardService;
+use App\Services\Billing\CreditWalletService;
 use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Cache;
@@ -39,6 +44,9 @@ class FrameService
         private CloudinaryService $cloudinaryService,
         private ?PromptTemplateService $promptTemplateService = null,
         private ?KieService $kieService = null,
+        private ?ProviderGuardService $providerGuard = null,
+        private ?PricingService $pricingService = null,
+        private ?CreditWalletService $creditWalletService = null,
     ) {}
 
     /**
@@ -74,7 +82,13 @@ class FrameService
             throw new \RuntimeException('Không tìm thấy cú máy phù hợp trong bảng phân cảnh của tập này. Vui lòng tải lại trang hoặc lập lại bảng phân cảnh.');
         }
 
-        return Cache::lock("dispatch:generate_frames:ep:{$episode->id}", 10)->block(5, function () use ($user, $project, $episode, $targets, $tier) {
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $pricing = $this->pricingService ?? app(PricingService::class);
+        $walletService = $this->creditWalletService ?? app(CreditWalletService::class);
+
+        $guard->ensureSystemEnabled();
+
+        return Cache::lock("dispatch:generate_frames:ep:{$episode->id}", 10)->block(5, function () use ($user, $project, $episode, $targets, $tier, $guard, $pricing, $walletService) {
             $activeJobs = AiJob::query()
                 ->where('project_id', $project->id)
                 ->where('job_type', 'generate_frames')
@@ -107,12 +121,26 @@ class FrameService
                 return $coveringJob;
             }
 
+            $model = $this->resolveActiveImageModel($tier);
+            $guard->ensureCanRunModel($model);
             $this->aiQuotaService->ensureCanGenerateImage($user, $tier);
 
-            $model = $this->resolveActiveImageModel($tier);
+            $unitCredits = $pricing->estimateCredits($model, 1);
+            $reservedCredits = 0;
+            if ($unitCredits > 0) {
+                $allowance = $walletService->calculateBatchAllowance($user, $uncoveredTargets->count(), $unitCredits);
+                if ($allowance['allowed_shots'] <= 0) {
+                    throw new QuotaExceededException(
+                        "Không đủ Điểm sáng tạo để tạo khung hình (cần {$unitCredits} Điểm/khung hình, hiện còn {$allowance['available_credits']} Điểm). Vui lòng nâng cấp gói hoặc nạp thêm Credit."
+                    );
+                }
+                $uncoveredTargets = $uncoveredTargets->take($allowance['allowed_shots'])->values();
+                $reservedCredits = (int) $allowance['required_credits'];
+            }
+
             $targetShotNumbers = $uncoveredTargets->pluck('shot_number')->map(fn ($n) => (int) $n)->values()->all();
 
-            return DB::transaction(function () use ($user, $project, $episode, $model, $targetShotNumbers, $tier) {
+            return DB::transaction(function () use ($user, $project, $episode, $model, $targetShotNumbers, $tier, $reservedCredits, $walletService) {
                 $aiJob = AiJob::create([
                     'user_id' => $user->id,
                     'project_id' => $project->id,
@@ -126,8 +154,19 @@ class FrameService
                         'episode_id' => $episode->id,
                         'shot_numbers' => $targetShotNumbers,
                         'tier' => $tier,
+                        'reserved_credits' => $reservedCredits,
                     ],
                 ]);
+
+                if ($reservedCredits > 0) {
+                    $walletService->reserveCredits(
+                        $user,
+                        $aiJob->id,
+                        $reservedCredits,
+                        AiModel::TASK_FRAME,
+                        "reserve_frame_job_{$aiJob->id}"
+                    );
+                }
 
                 GenerateShotFramesJob::dispatch($aiJob->id)->afterCommit();
 
@@ -155,270 +194,382 @@ class FrameService
         $user = User::findOrFail($aiJob->user_id);
         $project = Project::with(['visualStyle', 'context'])->findOrFail($aiJob->project_id);
         $episode = Episode::findOrFail($episodeId);
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $pricing = $this->pricingService ?? app(PricingService::class);
+        $walletService = $this->creditWalletService ?? app(CreditWalletService::class);
+        $reservation = CreditReservation::where('ai_job_id', $aiJob->id)->first();
 
-        /** @var Storyboard|null $storyboard */
-        $storyboard = $episode->storyboard()
-            ->with([
-                'shots' => fn ($q) => $q->orderBy('order_index'),
-                'shots.scene',
-                'shots.assets.approvedImage',
-            ])
-            ->first();
-
-        if (! $storyboard || $storyboard->shots->isEmpty()) {
-            $aiJob->update([
-                'status' => 'FAILED',
-                'progress' => 100,
-                'error_message' => 'Tập này chưa có bảng phân cảnh trong hệ thống.',
-                'finished_at' => now(),
-            ]);
-
-            return;
-        }
-
-        $targets = empty($shotNumbers)
-            ? $storyboard->shots->filter(fn (Shot $s) => $s->active_image_variant_id === null)->values()
-            : $storyboard->shots->filter(fn (Shot $s) => in_array((int) $s->shot_number, $shotNumbers, true))->values();
-
-        if ($targets->isEmpty()) {
-            $aiJob->update([
-                'status' => 'COMPLETED',
-                'progress' => 100,
-                'result_json' => [
-                    'generated_count' => 0,
-                    'variant_ids' => [],
-                    'failed_shots' => [],
-                    'skipped_due_to_quota' => 0,
-                    'tier' => $tier,
-                ],
-                'finished_at' => now(),
-            ]);
-
-            return;
-        }
-
-        $quotaInfo = $this->aiQuotaService->ensureCanGenerateImage($user, $tier);
-        $allowedCount = min($targets->count(), $quotaInfo['remaining']);
-        $targetsToRun = $targets->take($allowedCount);
-        $skippedDueToQuota = max(0, $targets->count() - $targetsToRun->count());
-
-        $imageProvider = strtolower(trim((string) config('services.image.provider', 'cloudflare')));
-        $kie = $this->kieService ?? app(KieService::class);
-        $useKie = $imageProvider === 'kie' && $kie->isConfigured();
-        $useGeminiMultimodal = ! $useKie && in_array($imageProvider, ['gemini', 'auto'], true) && $this->geminiService->isConfigured();
-        $kieProvider = $useKie
-            ? AiProvider::firstOrCreate(['provider_name' => 'kie'], ['is_active' => true])
-            : null;
-        $geminiProvider = $useGeminiMultimodal
-            ? AiProvider::firstOrCreate(['provider_name' => 'gemini'], ['is_active' => true])
-            : null;
-        $cloudflareProvider = AiProvider::firstOrCreate(['provider_name' => 'cloudflare'], ['is_active' => true]);
-        $providerId = $kieProvider?->id ?? $geminiProvider?->id ?? $aiJob->model?->provider_id ?? $cloudflareProvider->id;
-
-        $totalToRun = $targetsToRun->count();
-        $processedCount = 0;
-        $generatedVariantIds = [];
-        $failedShots = [];
-        $attemptNumber = (int) ($aiJob->attempts()->max('attempt_number') ?? 0);
-
-        foreach ($targetsToRun as $shot) {
-            /** @var Shot $shot */
-            $existingVariant = ShotImageVariant::where('ai_job_id', $aiJob->id)
-                ->where('shot_id', $shot->id)
+        try {
+            /** @var Storyboard|null $storyboard */
+            $storyboard = $episode->storyboard()
+                ->with([
+                    'shots' => fn ($q) => $q->orderBy('order_index'),
+                    'shots.scene',
+                    'shots.assets.approvedImage',
+                ])
                 ->first();
 
-            if ($existingVariant) {
-                $generatedVariantIds[] = $existingVariant->id;
+            if (! $storyboard || $storyboard->shots->isEmpty()) {
+                if ($reservation && $reservation->status === 'holding') {
+                    $walletService->releaseCredits($reservation, AiModel::TASK_FRAME);
+                }
+                $aiJob->update([
+                    'status' => 'FAILED',
+                    'progress' => 100,
+                    'error_message' => 'Tập này chưa có bảng phân cảnh trong hệ thống.',
+                    'finished_at' => now(),
+                ]);
+
+                return;
+            }
+
+            $targets = empty($shotNumbers)
+                ? $storyboard->shots->filter(fn (Shot $s) => $s->active_image_variant_id === null)->values()
+                : $storyboard->shots->filter(fn (Shot $s) => in_array((int) $s->shot_number, $shotNumbers, true))->values();
+
+            if ($targets->isEmpty()) {
+                if ($reservation && $reservation->status === 'holding') {
+                    $walletService->releaseCredits($reservation, AiModel::TASK_FRAME);
+                }
+                $aiJob->update([
+                    'status' => 'COMPLETED',
+                    'progress' => 100,
+                    'result_json' => [
+                        'generated_count' => 0,
+                        'variant_ids' => [],
+                        'failed_shots' => [],
+                        'skipped_due_to_quota' => 0,
+                        'tier' => $tier,
+                    ],
+                    'finished_at' => now(),
+                ]);
+
+                return;
+            }
+
+            $frameModel = $aiJob->model ?? $this->resolveActiveImageModel($tier);
+            $quotaInfo = $this->aiQuotaService->ensureCanGenerateImage($user, $tier);
+            $allowedCount = min($targets->count(), $quotaInfo['remaining']);
+            $targetsToRun = $targets->take($allowedCount);
+            $skippedDueToQuota = max(0, $targets->count() - $targetsToRun->count());
+
+            $imageProvider = strtolower(trim((string) config('services.image.provider', 'cloudflare')));
+            $kie = $this->kieService ?? app(KieService::class);
+            $modelDriver = strtolower(trim((string) ($frameModel->driver_key ?: $frameModel->provider?->provider_name ?: '')));
+            $useKie = ($modelDriver === 'kie' || $imageProvider === 'kie') && $kie->isConfigured();
+            $useGeminiMultimodal = ! $useKie && ($modelDriver === 'gemini' || in_array($imageProvider, ['gemini', 'auto'], true)) && $this->geminiService->isConfigured();
+            $kieProvider = $useKie
+                ? AiProvider::firstOrCreate(['provider_name' => 'kie'], ['is_active' => true])
+                : null;
+            $geminiProvider = $useGeminiMultimodal
+                ? AiProvider::firstOrCreate(['provider_name' => 'gemini'], ['is_active' => true])
+                : null;
+            $cloudflareProvider = AiProvider::firstOrCreate(['provider_name' => 'cloudflare'], ['is_active' => true]);
+            $providerId = $kieProvider?->id ?? $geminiProvider?->id ?? $frameModel->provider_id ?? $cloudflareProvider->id;
+
+            $breakdown = $pricing->estimateBreakdown($frameModel, 1);
+            $shotCredits = (int) $breakdown['credits'];
+            $shotProviderCostVnd = (float) $breakdown['provider_cost_vnd'];
+
+            $totalToRun = $targetsToRun->count();
+            $processedCount = 0;
+            $generatedVariantIds = [];
+            $failedShots = [];
+            $creditsCommitted = 0;
+            $attemptNumber = (int) ($aiJob->attempts()->max('attempt_number') ?? 0);
+
+            foreach ($targetsToRun as $shot) {
+                /** @var Shot $shot */
+                $existingVariant = ShotImageVariant::where('ai_job_id', $aiJob->id)
+                    ->where('shot_id', $shot->id)
+                    ->first();
+
+                if ($existingVariant) {
+                    $generatedVariantIds[] = $existingVariant->id;
+                    $processedCount++;
+                    $aiJob->update([
+                        'progress' => min(99, (int) floor(($processedCount / max(1, $totalToRun)) * 100)),
+                    ]);
+
+                    continue;
+                }
+
+                $referenceAssets = $shot->assets
+                    ->filter(fn ($asset) => $asset->approved_image_id !== null && is_string($asset->approvedImage?->image_url) && $asset->approvedImage->image_url !== '')
+                    ->take(4)
+                    ->values();
+
+                $referenceImageIds = $referenceAssets
+                    ->pluck('approved_image_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->values()
+                    ->all();
+
+                $referenceImages = $referenceAssets
+                    ->map(fn ($asset) => [
+                        'url' => (string) $asset->approvedImage->image_url,
+                        'label' => (string) $asset->name,
+                    ])
+                    ->all();
+
+                $referenceImageUrls = array_column($referenceImages, 'url');
+
+                $promptUsed = $this->buildFramePrompt($project, $shot, $referenceAssets->all());
+                $negativePrompt = $this->resolveNegativePrompt($project);
+                $frameOptions = [
+                    'aspect_ratio' => $project->aspect_ratio ?: '16:9',
+                    'negative_prompt' => $negativePrompt,
+                    'reference_image_urls' => $referenceImageUrls,
+                    'reference_images' => $referenceImages,
+                    'model_code' => $frameModel->model_code,
+                ];
+                $attemptNumber++;
+                $startedAtHr = hrtime(true);
+                $usedProviderId = $providerId;
+
+                try {
+                    $guard->ensureCanRunModel($frameModel);
+
+                    if ($shotCredits > 0 && $reservation !== null) {
+                        $remainingPreferredCost = max(1, $totalToRun - $processedCount) * $shotCredits;
+                        $reservation = $walletService->ensureActiveHoldingReservation(
+                            $user,
+                            $aiJob,
+                            $reservation,
+                            $shotCredits,
+                            $remainingPreferredCost,
+                            "frame_shot_{$shot->id}_att_{$attemptNumber}"
+                        );
+                    }
+
+                    if ($useKie) {
+                        $generated = $kie->generateImage($promptUsed, $tier, $frameOptions);
+                        $usedProviderId = $kieProvider?->id ?? $providerId;
+                    } elseif ($useGeminiMultimodal) {
+                        try {
+                            $generated = $this->geminiService->generateImage($promptUsed, $tier, $frameOptions);
+                            $usedProviderId = $geminiProvider?->id ?? $providerId;
+                        } catch (\Throwable $geminiError) {
+                            if (! $this->cloudflareImageService->isConfigured()) {
+                                throw $geminiError;
+                            }
+                            $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, $frameOptions);
+                            $usedProviderId = $cloudflareProvider->id;
+                        }
+                    } else {
+                        $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, $frameOptions);
+                        $usedProviderId = $cloudflareProvider->id;
+                    }
+
+                    $stored = $this->storeFrameImage($project, $shot, $generated['base64'], $generated['mime_type']);
+                    $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
+
+                    AiJobAttempt::create([
+                        'job_id' => $aiJob->id,
+                        'attempt_number' => $attemptNumber,
+                        'provider_id' => $usedProviderId,
+                        'response_code' => '200',
+                        'error_message' => null,
+                        'execution_time_ms' => $elapsedMs,
+                    ]);
+
+                    try {
+                        $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds, $usedProviderId, $geminiProvider, $kieProvider, $frameModel, $reservation, $shotCredits, $shotProviderCostVnd, $walletService, $guard) {
+                            if ($reservation !== null && $shotCredits > 0) {
+                                $walletService->commitCredits(
+                                    $reservation,
+                                    $shotCredits,
+                                    AiModel::TASK_FRAME,
+                                    $shotProviderCostVnd,
+                                    "frame_commit_{$aiJob->id}_shot_{$shot->id}"
+                                );
+                            }
+
+                            $variant = ShotImageVariant::create([
+                                'shot_id' => $shot->id,
+                                'image_url' => $stored['url'],
+                                'cloudinary_public_id' => $stored['public_id'],
+                                'prompt_used' => $promptUsed,
+                                'tier' => $tier,
+                                'reference_image_ids_json' => $referenceImageIds,
+                                'ai_job_id' => $aiJob->id,
+                            ]);
+
+                            $shot->update([
+                                'active_image_variant_id' => $variant->id,
+                            ]);
+
+                            $modelUsed = match ($usedProviderId) {
+                                $kieProvider?->id => (string) config('services.kie.image_model', 'nano-banana-3'),
+                                $geminiProvider?->id => (string) config('services.gemini.image_model', 'gemini-3.1-flash-image'),
+                                default => ($frameModel->model_code ?: (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE)),
+                            };
+
+                            $this->aiQuotaService->consumeImageTurn(
+                                $user,
+                                $tier,
+                                $project->id,
+                                [
+                                    'feature' => 'shot_frame',
+                                    'shot_id' => $shot->id,
+                                    'variant_id' => $variant->id,
+                                    'model' => $modelUsed,
+                                ],
+                                "frame_job_{$aiJob->id}_shot_{$shot->id}",
+                                $aiJob->id
+                            );
+
+                            $guard->recordUsageSuccess([
+                                'user_id' => $user->id,
+                                'project_id' => $project->id,
+                                'provider_id' => $usedProviderId,
+                                'model_id' => $frameModel->id,
+                                'ai_job_id' => $aiJob->id,
+                                'task_type' => AiModel::TASK_FRAME,
+                                'credits_charged' => $shotCredits,
+                                'provider_cost_vnd' => $shotProviderCostVnd,
+                            ]);
+
+                            return $variant;
+                        });
+                    } catch (\Throwable $persistError) {
+                        $this->cleanupStoredImage($stored['public_id'] ?? null);
+                        throw $persistError;
+                    }
+
+                    $creditsCommitted += $shotCredits;
+                    $generatedVariantIds[] = $variant->id;
+                } catch (AiServiceUnavailableException $e) {
+                    $failedShots[] = [
+                        'shot_number' => (int) $shot->shot_number,
+                        'error' => $e->getMessage(),
+                    ];
+                    break;
+                } catch (QuotaExceededException $e) {
+                    $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
+                    AiJobAttempt::create([
+                        'job_id' => $aiJob->id,
+                        'attempt_number' => $attemptNumber,
+                        'provider_id' => $usedProviderId,
+                        'response_code' => '403',
+                        'error_message' => $e->getMessage(),
+                        'execution_time_ms' => $elapsedMs,
+                    ]);
+
+                    $skippedDueToQuota += max(1, $totalToRun - $processedCount);
+                    break;
+                } catch (\Throwable $e) {
+                    $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
+                    AiJobAttempt::create([
+                        'job_id' => $aiJob->id,
+                        'attempt_number' => $attemptNumber,
+                        'provider_id' => $usedProviderId,
+                        'response_code' => $this->extractErrorCode($e),
+                        'error_message' => $e->getMessage(),
+                        'execution_time_ms' => $elapsedMs,
+                    ]);
+
+                    $guard->recordUsageFailure([
+                        'user_id' => $user->id,
+                        'project_id' => $project->id,
+                        'provider_id' => $usedProviderId,
+                        'model_id' => $frameModel->id,
+                        'ai_job_id' => $aiJob->id,
+                        'task_type' => AiModel::TASK_FRAME,
+                        'error_message' => $e->getMessage(),
+                    ]);
+
+                    $failedShots[] = [
+                        'shot_number' => (int) $shot->shot_number,
+                        'error' => $e->getMessage(),
+                    ];
+                }
+
                 $processedCount++;
                 $aiJob->update([
                     'progress' => min(99, (int) floor(($processedCount / max(1, $totalToRun)) * 100)),
                 ]);
-
-                continue;
             }
 
-            $referenceAssets = $shot->assets
-                ->filter(fn ($asset) => $asset->approved_image_id !== null && is_string($asset->approvedImage?->image_url) && $asset->approvedImage->image_url !== '')
-                ->take(4)
-                ->values();
-
-            $referenceImageIds = $referenceAssets
-                ->pluck('approved_image_id')
-                ->map(fn ($id) => (int) $id)
-                ->values()
-                ->all();
-
-            $referenceImages = $referenceAssets
-                ->map(fn ($asset) => [
-                    'url' => (string) $asset->approvedImage->image_url,
-                    'label' => (string) $asset->name,
-                ])
-                ->all();
-
-            $referenceImageUrls = array_column($referenceImages, 'url');
-
-            $promptUsed = $this->buildFramePrompt($project, $shot, $referenceAssets->all());
-            $negativePrompt = $this->resolveNegativePrompt($project);
-            $frameOptions = [
-                'aspect_ratio' => $project->aspect_ratio ?: '16:9',
-                'negative_prompt' => $negativePrompt,
-                'reference_image_urls' => $referenceImageUrls,
-                'reference_images' => $referenceImages,
-            ];
-            $attemptNumber++;
-            $startedAtHr = hrtime(true);
-            $usedProviderId = $providerId;
-
-            try {
-                if ($useKie) {
-                    $generated = $kie->generateImage($promptUsed, $tier, $frameOptions);
-                    $usedProviderId = $kieProvider?->id ?? $providerId;
-                } elseif ($useGeminiMultimodal) {
-                    try {
-                        $generated = $this->geminiService->generateImage($promptUsed, $tier, $frameOptions);
-                        $usedProviderId = $geminiProvider?->id ?? $providerId;
-                    } catch (\Throwable $geminiError) {
-                        if (! $this->cloudflareImageService->isConfigured()) {
-                            throw $geminiError;
-                        }
-                        $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, $frameOptions);
-                        $usedProviderId = $cloudflareProvider->id;
-                    }
-                } else {
-                    $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, $frameOptions);
-                    $usedProviderId = $cloudflareProvider->id;
+            $creditsRefunded = 0;
+            if ($reservation !== null) {
+                $freshReservation = $reservation->fresh();
+                $creditsRefunded = (int) ($freshReservation?->held_amount ?? 0);
+                if ($creditsRefunded > 0 || $freshReservation?->status === 'holding') {
+                    $walletService->releaseCredits($freshReservation, AiModel::TASK_FRAME);
                 }
-
-                $stored = $this->storeFrameImage($project, $shot, $generated['base64'], $generated['mime_type']);
-                $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
-
-                AiJobAttempt::create([
-                    'job_id' => $aiJob->id,
-                    'attempt_number' => $attemptNumber,
-                    'provider_id' => $usedProviderId,
-                    'response_code' => '200',
-                    'error_message' => null,
-                    'execution_time_ms' => $elapsedMs,
-                ]);
-
-                try {
-                    $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds, $usedProviderId, $geminiProvider, $kieProvider) {
-                        $variant = ShotImageVariant::create([
-                            'shot_id' => $shot->id,
-                            'image_url' => $stored['url'],
-                            'cloudinary_public_id' => $stored['public_id'],
-                            'prompt_used' => $promptUsed,
-                            'tier' => $tier,
-                            'reference_image_ids_json' => $referenceImageIds,
-                            'ai_job_id' => $aiJob->id,
-                        ]);
-
-                        $shot->update([
-                            'active_image_variant_id' => $variant->id,
-                        ]);
-
-                        $modelUsed = match ($usedProviderId) {
-                            $kieProvider?->id => (string) config('services.kie.image_model', 'nano-banana-3'),
-                            $geminiProvider?->id => (string) config('services.gemini.image_model', 'gemini-3.1-flash-image'),
-                            default => (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE),
-                        };
-
-                        $this->aiQuotaService->consumeImageTurn(
-                            $user,
-                            $tier,
-                            $project->id,
-                            [
-                                'feature' => 'shot_frame',
-                                'shot_id' => $shot->id,
-                                'variant_id' => $variant->id,
-                                'model' => $modelUsed,
-                            ],
-                            "frame_job_{$aiJob->id}_shot_{$shot->id}",
-                            $aiJob->id
-                        );
-
-                        return $variant;
-                    });
-                } catch (\Throwable $persistError) {
-                    $this->cleanupStoredImage($stored['public_id'] ?? null);
-                    throw $persistError;
-                }
-
-                $generatedVariantIds[] = $variant->id;
-            } catch (QuotaExceededException $e) {
-                $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
-                AiJobAttempt::create([
-                    'job_id' => $aiJob->id,
-                    'attempt_number' => $attemptNumber,
-                    'provider_id' => $usedProviderId,
-                    'response_code' => '403',
-                    'error_message' => $e->getMessage(),
-                    'execution_time_ms' => $elapsedMs,
-                ]);
-
-                $skippedDueToQuota += max(1, $totalToRun - $processedCount);
-                break;
-            } catch (\Throwable $e) {
-                $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
-                AiJobAttempt::create([
-                    'job_id' => $aiJob->id,
-                    'attempt_number' => $attemptNumber,
-                    'provider_id' => $usedProviderId,
-                    'response_code' => $this->extractErrorCode($e),
-                    'error_message' => $e->getMessage(),
-                    'execution_time_ms' => $elapsedMs,
-                ]);
-
-                $failedShots[] = [
-                    'shot_number' => (int) $shot->shot_number,
-                    'error' => $e->getMessage(),
-                ];
             }
 
-            $processedCount++;
-            $aiJob->update([
-                'progress' => min(99, (int) floor(($processedCount / max(1, $totalToRun)) * 100)),
-            ]);
-        }
-
-        $allFailed = empty($generatedVariantIds) && ! empty($failedShots);
-        $resultJson = [
-            'generated_count' => count($generatedVariantIds),
-            'variant_ids' => $generatedVariantIds,
-            'failed_shots' => $failedShots,
-            'skipped_due_to_quota' => $skippedDueToQuota,
-            'tier' => $tier,
-        ];
-
-        $aiJob->update([
-            'status' => $allFailed ? 'FAILED' : 'COMPLETED',
-            'progress' => 100,
-            'error_message' => $allFailed ? ($failedShots[0]['error'] ?? 'Không thể tạo khung hình.') : (! empty($failedShots) ? ($failedShots[0]['error'] ?? null) : null),
-            'result_json' => $resultJson,
-            'finished_at' => now(),
-        ]);
-
-        DB::table('activity_logs')->insert([
-            'user_id' => $user->id,
-            'project_id' => $project->id,
-            'action' => 'GENERATE_SHOT_FRAMES',
-            'entity_name' => 'shot_image_variants',
-            'entity_id' => (string) $storyboard->id,
-            'meta_json' => json_encode([
-                'ai_job_id' => $aiJob->id,
-                'episode_id' => $episode->id,
+            $allFailed = empty($generatedVariantIds) && ! empty($failedShots);
+            $resultJson = [
                 'generated_count' => count($generatedVariantIds),
-                'failed_count' => count($failedShots),
+                'variant_ids' => $generatedVariantIds,
+                'failed_shots' => $failedShots,
+                'skipped_due_to_quota' => $skippedDueToQuota,
+                'credits_committed' => $creditsCommitted,
+                'credits_refunded' => $creditsRefunded,
                 'tier' => $tier,
-            ]),
-            'created_at' => now(),
-        ]);
+            ];
+
+            $aiJob->update([
+                'status' => $allFailed ? 'FAILED' : 'COMPLETED',
+                'progress' => 100,
+                'error_message' => $allFailed ? ($failedShots[0]['error'] ?? 'Không thể tạo khung hình.') : (! empty($failedShots) ? ($failedShots[0]['error'] ?? null) : null),
+                'result_json' => $resultJson,
+                'finished_at' => now(),
+            ]);
+
+            DB::table('activity_logs')->insert([
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'action' => 'GENERATE_SHOT_FRAMES',
+                'entity_name' => 'shot_image_variants',
+                'entity_id' => (string) $storyboard->id,
+                'meta_json' => json_encode([
+                    'ai_job_id' => $aiJob->id,
+                    'episode_id' => $episode->id,
+                    'generated_count' => count($generatedVariantIds),
+                    'failed_count' => count($failedShots),
+                    'credits_committed' => $creditsCommitted,
+                    'tier' => $tier,
+                ]),
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            if ($reservation !== null) {
+                $freshReservation = $reservation->fresh();
+                if ($freshReservation && $freshReservation->status === 'holding') {
+                    $walletService->releaseCredits($freshReservation, AiModel::TASK_FRAME);
+                }
+            }
+
+            throw $e;
+        }
     }
 
     private function resolveActiveImageModel(string $tier): AiModel
     {
         $imageProvider = strtolower(trim((string) config('services.image.provider', 'cloudflare')));
         $kie = $this->kieService ?? app(KieService::class);
+
+        $defaultFrame = AiModel::with('provider')
+            ->where('task_type', AiModel::TASK_FRAME)
+            ->where('is_default_for_task', true)
+            ->where('is_active', true)
+            ->first();
+
+        if ($defaultFrame !== null) {
+            $driverName = strtolower(trim((string) ($defaultFrame->driver_key ?: $defaultFrame->provider?->provider_name ?: '')));
+            $driverReady = match ($driverName) {
+                'kie' => $kie->isConfigured(),
+                'gemini' => $this->geminiService->isConfigured(),
+                default => $this->cloudflareImageService->isConfigured(),
+            };
+            if ($driverReady) {
+                return $defaultFrame;
+            }
+        }
+
         if ($imageProvider === 'kie' && $kie->isConfigured()) {
             $provider = AiProvider::firstOrCreate(
                 ['provider_name' => 'kie'],
@@ -434,6 +585,8 @@ class FrameService
                 [
                     'display_name' => 'Kie Nano Banana 3',
                     'model_type' => 'image',
+                    'task_type' => AiModel::TASK_FRAME,
+                    'driver_key' => 'kie',
                     'tier' => $tier,
                     'credits_per_unit' => 1,
                     'is_active' => true,
@@ -544,7 +697,7 @@ class FrameService
         }
 
         if ($visualPrompt !== '' && ! $this->containsVietnameseDiacritics($visualPrompt)) {
-            $sceneVisual = rtrim($visualPrompt, '. ');
+            $sceneVisual = $this->stripLeadingShotSize($visualPrompt, $shotSizeEnglish);
         } else {
             $fallbackDesc = trim((string) ($shot->description ?? ''));
             if ($fallbackDesc !== '' && $this->containsVietnameseDiacritics($fallbackDesc)) {
@@ -554,7 +707,7 @@ class FrameService
                 );
             }
             $sceneVisual = ($fallbackDesc !== '' && ! $this->containsVietnameseDiacritics($fallbackDesc))
-                ? rtrim($fallbackDesc, '. ')
+                ? $this->stripLeadingShotSize($fallbackDesc, $shotSizeEnglish)
                 : 'Characters frozen in a dramatic storytelling pose, natural facial expression, cohesive scene staging';
         }
 
@@ -594,20 +747,52 @@ class FrameService
             ->implode('; ');
 
         $visualStyle = trim((string) ($project->visualStyle?->style_prompt ?: ($project->visualStyle?->name ?? '')));
+        if ($visualStyle !== '' && $this->containsVietnameseDiacritics($visualStyle) && $this->geminiService->isConfigured()) {
+            $visualStyle = $this->geminiService->translateVisualTextToEnglish(
+                $visualStyle,
+                "visual art style for project '{$project->title}'"
+            );
+        }
+        $visualStyle = ($visualStyle !== '' && ! $this->containsVietnameseDiacritics($visualStyle))
+            ? rtrim($visualStyle, '. ')
+            : '';
+
         $contextDetails = array_filter([
             $project->context?->era ? "era: {$project->context->era}" : null,
             $project->context?->place ? "setting: {$project->context->place}" : null,
             $project->context?->costume ? "costume: {$project->context->costume}" : null,
             $project->context?->architecture ? "architecture: {$project->context->architecture}" : null,
         ]);
+        $productionContext = implode(', ', $contextDetails);
+        if ($productionContext !== '' && $this->containsVietnameseDiacritics($productionContext)) {
+            if ($this->geminiService->isConfigured()) {
+                $translatedContext = $this->geminiService->translateVisualTextToEnglish(
+                    $productionContext,
+                    "production context (era, setting, costume, architecture) for project '{$project->title}'"
+                );
+                $productionContext = ! $this->containsVietnameseDiacritics($translatedContext) ? rtrim($translatedContext, '. ') : '';
+            } else {
+                // Bỏ qua các đoạn chưa dịch được khi tắt Gemini để tránh lọt chữ có dấu vào prompt ảnh tiếng Anh
+                $englishContextParts = array_values(array_filter(
+                    $contextDetails,
+                    fn (string $part): bool => ! $this->containsVietnameseDiacritics($part)
+                ));
+                $productionContext = implode(', ', $englishContextParts);
+            }
+        }
+
+        // Khử lặp nếu `visual_prompt` từ Stage 5 đã nhúng y nguyên mô tả style
+        if ($visualStyle !== '' && str_contains(strtolower($sceneVisual), strtolower($visualStyle))) {
+            $visualStyle = '';
+        }
 
         $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
         $rendered = $templateService->render(PromptTemplateService::CODE_SHOT_FRAME, [
             'shot_size_instruction' => $shotSizeEnglish,
             'scene_visual' => $sceneVisual,
             'reference_bindings' => $referenceBindings,
-            'visual_style' => rtrim($visualStyle, '. '),
-            'production_context' => implode(', ', $contextDetails),
+            'visual_style' => $visualStyle,
+            'production_context' => $productionContext,
             'aspect_ratio' => $project->aspect_ratio ?: '16:9',
             'quality_hint' => 'natural film lighting, realistic textures',
             'negative_prompt' => $this->resolveNegativePrompt($project),
@@ -622,11 +807,34 @@ class FrameService
         $defaultGuard = $templateService->getNegativeGuard(PromptTemplateService::CODE_SHOT_FRAME);
         $custom = trim((string) ($project->context?->negative_prompt ?? ''));
 
-        if ($custom === '') {
-            return $defaultGuard;
+        if ($custom !== '' && $this->containsVietnameseDiacritics($custom) && $this->geminiService->isConfigured()) {
+            $custom = $this->geminiService->translateVisualTextToEnglish(
+                $custom,
+                "negative prompt items to avoid for project '{$project->title}'"
+            );
+        }
+        if ($custom !== '' && $this->containsVietnameseDiacritics($custom)) {
+            $custom = '';
         }
 
-        return $defaultGuard !== '' ? "{$custom}, {$defaultGuard}" : $custom;
+        return PromptTemplateService::dedupeCommaList($custom, $defaultGuard);
+    }
+
+    private function stripLeadingShotSize(string $text, string $shotSizeEnglish): string
+    {
+        $clean = rtrim(trim($text), '. ');
+        if ($clean === '') {
+            return '';
+        }
+
+        $pattern = '/^(?:'.preg_quote($shotSizeEnglish, '/').'|extreme wide establishing shot|extreme wide shot|wide full establishing shot|wide establishing shot|over-the-shoulder cinematic framing shot|dynamic medium close-up action shot|close-up expressive portrait shot|extreme close-up detail shot)(?:\s+of\b\s*|\s*[:,.-]\s*|\s+)/iu';
+        $stripped = preg_replace($pattern, '', $clean, 1);
+
+        if (is_string($stripped) && trim($stripped) !== '') {
+            return ucfirst(trim($stripped));
+        }
+
+        return $clean;
     }
 
     private function containsVietnameseDiacritics(string $text): bool

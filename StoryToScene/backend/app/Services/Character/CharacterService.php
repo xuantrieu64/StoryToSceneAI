@@ -2,6 +2,10 @@
 
 namespace App\Services\Character;
 
+use App\Exceptions\AiServiceUnavailableException;
+use App\Models\AiJob;
+use App\Models\AiModel;
+use App\Models\AiProvider;
 use App\Models\Project;
 use App\Models\ProjectAsset;
 use App\Models\ProjectAssetImage;
@@ -11,7 +15,10 @@ use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\CloudflareImageService;
 use App\Services\Ai\GeminiService;
 use App\Services\Ai\KieService;
+use App\Services\Ai\PricingService;
 use App\Services\Ai\PromptTemplateService;
+use App\Services\Ai\ProviderGuardService;
+use App\Services\Billing\CreditWalletService;
 use App\Services\Media\CloudinaryService;
 use App\Services\Storyboard\CascadeCleanupService;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -32,6 +39,9 @@ class CharacterService
         private ?CascadeCleanupService $cascadeCleanup = null,
         private ?PromptTemplateService $promptTemplateService = null,
         private ?KieService $kieService = null,
+        private ?ProviderGuardService $providerGuard = null,
+        private ?PricingService $pricingService = null,
+        private ?CreditWalletService $creditWalletService = null,
     ) {}
 
     public function listCharacters(User $user, Project $project): array
@@ -194,36 +204,140 @@ class CharacterService
         $this->authorizeAsset($user, $project, $asset);
 
         $tier = $data['tier'];
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $pricing = $this->pricingService ?? app(PricingService::class);
+        $walletService = $this->creditWalletService ?? app(CreditWalletService::class);
 
-        return Cache::lock("char_image:user:{$user->id}", 30)->block(10, function () use ($user, $project, $asset, $data, $tier) {
+        return Cache::lock("char_image:user:{$user->id}", 30)->block(10, function () use ($user, $project, $asset, $data, $tier, $guard, $pricing, $walletService) {
+            $guard->ensureSystemEnabled();
+
             // Kiểm tra hạn mức tạo ảnh theo gói (plans.daily_std_images_limit / daily_prem_images_limit)
             $this->aiQuotaService->ensureCanGenerateImage($user, $tier);
+
+            $kie = $this->kieService ?? app(KieService::class);
+            [$portraitModel, $driverName, $modelUsed] = $this->resolvePortraitModelAndDriver($guard, $kie);
+
+            if ($portraitModel !== null) {
+                $guard->ensureCanRunModel($portraitModel);
+            } else {
+                $providerRow = AiProvider::where('provider_name', $driverName)->first();
+                if ($providerRow !== null) {
+                    $guard->ensureProviderReady($providerRow);
+                }
+            }
+
+            $breakdown = $portraitModel !== null
+                ? $pricing->estimateBreakdown($portraitModel, 1)
+                : ['credits' => 0, 'provider_cost_vnd' => 0.0];
+            $creditsCost = (int) $breakdown['credits'];
+            $providerCostVnd = (float) $breakdown['provider_cost_vnd'];
+
+            $aiJob = null;
+            $reservation = null;
+            if ($creditsCost > 0) {
+                [$aiJob, $reservation] = DB::transaction(function () use ($user, $project, $asset, $portraitModel, $creditsCost, $tier, $driverName, $modelUsed, $walletService) {
+                    $job = AiJob::create([
+                        'user_id' => $user->id,
+                        'project_id' => $project->id,
+                        'ai_model_id' => $portraitModel?->id,
+                        'job_type' => 'generate_portrait',
+                        'subject_type' => 'project_asset',
+                        'subject_id' => $asset->id,
+                        'status' => 'RUNNING',
+                        'progress' => 10,
+                        'started_at' => now(),
+                        'payload_json' => [
+                            'asset_id' => $asset->id,
+                            'tier' => $tier,
+                            'driver' => $driverName,
+                            'model_code' => $modelUsed,
+                        ],
+                    ]);
+
+                    $res = $walletService->reserveCredits(
+                        $user,
+                        $job->id,
+                        $creditsCost,
+                        AiModel::TASK_PORTRAIT,
+                        "reserve_portrait_job_{$job->id}"
+                    );
+
+                    return [$job, $res];
+                });
+            }
 
             $referenceImages = $this->resolveCharacterReferenceImages($asset, $data);
             $hasReference = ! empty($referenceImages);
             $promptUsed = $this->buildCharacterPrompt($project, $asset, $data['prompt'] ?? null, $hasReference);
             $negativePrompt = $this->resolveCharacterNegativePrompt($project, $hasReference);
 
-            $imageProvider = strtolower(trim((string) config('services.image.provider', 'cloudflare')));
-            $kie = $this->kieService ?? app(KieService::class);
-            $useKie = $imageProvider === 'kie' && $kie->isConfigured();
             $imageOptions = [
                 'aspect_ratio' => '3:4',
                 'negative_prompt' => $negativePrompt,
                 'reference_images' => $referenceImages,
+                'model_code' => $modelUsed,
             ];
 
-            // Gọi Kie.ai (`nano-banana-3`) hoặc Cloudflare Workers AI tạo ảnh (lỗi thì không trừ lượt)
-            $generated = $useKie
-                ? $kie->generateImage($promptUsed, $tier, $imageOptions)
-                : $this->cloudflareImageService->generateImage($promptUsed, $tier, $imageOptions);
-            $modelUsed = $useKie
-                ? (config('services.kie.image_model') ?: 'nano-banana-3')
-                : (config('services.cloudflare.image_model') ?: '@cf/black-forest-labs/flux-2-dev');
-            $stored = $this->storeGeneratedImage($project, $asset, $generated['base64'], $generated['mime_type']);
+            try {
+                $generated = match ($driverName) {
+                    'kie' => $kie->generateImage($promptUsed, $tier, $imageOptions),
+                    'gemini' => ($this->geminiService ?? app(GeminiService::class))->generateImage($promptUsed, $tier, $imageOptions),
+                    default => $this->cloudflareImageService->generateImage($promptUsed, $tier, $imageOptions),
+                };
+                $stored = $this->storeGeneratedImage($project, $asset, $generated['base64'], $generated['mime_type']);
+            } catch (AiServiceUnavailableException $e) {
+                if ($reservation !== null && $reservation->status === 'holding') {
+                    $walletService->releaseCredits($reservation, AiModel::TASK_PORTRAIT);
+                }
+                $aiJob?->update(['status' => 'FAILED', 'progress' => 100, 'error_message' => $e->getMessage(), 'finished_at' => now()]);
+                throw $e;
+            } catch (\Throwable $e) {
+                if ($reservation !== null && $reservation->status === 'holding') {
+                    $walletService->releaseCredits($reservation, AiModel::TASK_PORTRAIT);
+                }
+                $aiJob?->update(['status' => 'FAILED', 'progress' => 100, 'error_message' => $e->getMessage(), 'finished_at' => now()]);
+                $guard->recordUsageFailure([
+                    'user_id' => $user->id,
+                    'project_id' => $project->id,
+                    'provider_id' => $portraitModel?->provider_id,
+                    'provider_name' => $driverName,
+                    'model_id' => $portraitModel?->id,
+                    'ai_job_id' => $aiJob?->id,
+                    'task_type' => AiModel::TASK_PORTRAIT,
+                    'error_message' => $e->getMessage(),
+                ]);
+                throw $e;
+            }
 
             try {
-                $result = DB::transaction(function () use ($user, $project, $asset, $stored, $promptUsed, $tier, $hasReference, $modelUsed) {
+                $result = DB::transaction(function () use (
+                    $user,
+                    $project,
+                    $asset,
+                    $stored,
+                    $promptUsed,
+                    $tier,
+                    $hasReference,
+                    $modelUsed,
+                    $driverName,
+                    $portraitModel,
+                    $aiJob,
+                    $reservation,
+                    $creditsCost,
+                    $providerCostVnd,
+                    $walletService,
+                    $guard
+                ) {
+                    if ($reservation !== null && $creditsCost > 0) {
+                        $walletService->commitCredits(
+                            $reservation,
+                            $creditsCost,
+                            AiModel::TASK_PORTRAIT,
+                            $providerCostVnd,
+                            "portrait_commit_{$aiJob->id}"
+                        );
+                    }
+
                     $nextVersion = ((int) $asset->images()->max('version_number')) + 1;
 
                     $image = ProjectAssetImage::create([
@@ -233,7 +347,7 @@ class CharacterService
                         'cloudinary_public_id' => $stored['public_id'],
                         'prompt_used' => $promptUsed,
                         'tier' => $tier,
-                        'ai_job_id' => null,
+                        'ai_job_id' => $aiJob?->id,
                     ]);
 
                     $assetUpdates = ['visual_prompt' => $promptUsed];
@@ -248,6 +362,29 @@ class CharacterService
                         'version_number' => $nextVersion,
                         'with_reference' => $hasReference,
                         'model' => $modelUsed,
+                        'credits_charged' => $creditsCost,
+                    ]);
+
+                    $aiJob?->update([
+                        'status' => 'COMPLETED',
+                        'progress' => 100,
+                        'result_json' => [
+                            'image_id' => $image->id,
+                            'credits_charged' => $creditsCost,
+                        ],
+                        'finished_at' => now(),
+                    ]);
+
+                    $guard->recordUsageSuccess([
+                        'user_id' => $user->id,
+                        'project_id' => $project->id,
+                        'provider_id' => $portraitModel?->provider_id,
+                        'provider_name' => $driverName,
+                        'model_id' => $portraitModel?->id,
+                        'ai_job_id' => $aiJob?->id,
+                        'task_type' => AiModel::TASK_PORTRAIT,
+                        'credits_charged' => $creditsCost,
+                        'provider_cost_vnd' => $providerCostVnd,
                     ]);
 
                     DB::table('activity_logs')->insert([
@@ -256,7 +393,11 @@ class CharacterService
                         'action' => 'GENERATE_CHARACTER_IMAGE',
                         'entity_name' => 'project_asset_images',
                         'entity_id' => (string) $image->id,
-                        'meta_json' => json_encode(['version_number' => $nextVersion, 'tier' => $tier]),
+                        'meta_json' => json_encode([
+                            'version_number' => $nextVersion,
+                            'tier' => $tier,
+                            'credits_charged' => $creditsCost,
+                        ]),
                         'created_at' => now(),
                     ]);
 
@@ -267,6 +408,10 @@ class CharacterService
                 });
             } catch (\Throwable $persistError) {
                 $this->cleanupStoredImage($stored['public_id'] ?? null);
+                if ($reservation !== null && $reservation->fresh()?->status === 'holding') {
+                    $walletService->releaseCredits($reservation->fresh(), AiModel::TASK_PORTRAIT);
+                }
+                $aiJob?->update(['status' => 'FAILED', 'progress' => 100, 'error_message' => $persistError->getMessage(), 'finished_at' => now()]);
                 throw $persistError;
             }
 
@@ -281,6 +426,49 @@ class CharacterService
                 'quota' => $result['quota'],
             ];
         });
+    }
+
+    /**
+     * @return array{0: AiModel|null, 1: string, 2: string}
+     */
+    private function resolvePortraitModelAndDriver(ProviderGuardService $guard, KieService $kie): array
+    {
+        $configuredProvider = strtolower(trim((string) config('services.image.provider', 'cloudflare')));
+        $defaultPortrait = AiModel::with('provider')
+            ->where('task_type', AiModel::TASK_PORTRAIT)
+            ->where('is_default_for_task', true)
+            ->where('is_active', true)
+            ->first();
+
+        if ($defaultPortrait !== null) {
+            $driverName = strtolower(trim((string) ($defaultPortrait->driver_key ?: $defaultPortrait->provider?->provider_name ?: 'cloudflare')));
+            $isDriverConfigured = match ($driverName) {
+                'kie' => $kie->isConfigured(),
+                'gemini' => (bool) ($this->geminiService?->isConfigured()),
+                default => $this->cloudflareImageService->isConfigured(),
+            };
+
+            if ($isDriverConfigured) {
+                return [$defaultPortrait, $driverName, $defaultPortrait->model_code];
+            }
+        }
+
+        $preferredModel = $guard->resolveTaskModel(AiModel::TASK_PORTRAIT, null, $configuredProvider);
+        $useKie = $configuredProvider === 'kie' && $kie->isConfigured();
+        $driverName = $useKie ? 'kie' : ($configuredProvider === 'gemini' && ($this->geminiService?->isConfigured() ?? false) ? 'gemini' : 'cloudflare');
+        $modelUsed = $preferredModel !== null && strtolower((string) ($preferredModel->driver_key ?: $preferredModel->provider?->provider_name)) === $driverName
+            ? $preferredModel->model_code
+            : match ($driverName) {
+                'kie' => (string) (config('services.kie.image_model') ?: 'nano-banana-3'),
+                'gemini' => (string) (config('services.gemini.image_model') ?: 'gemini-3.1-flash-image'),
+                default => (string) (config('services.cloudflare.image_model') ?: '@cf/black-forest-labs/flux-2-dev'),
+            };
+
+        $matchedModel = ($preferredModel !== null && strtolower((string) ($preferredModel->driver_key ?: $preferredModel->provider?->provider_name)) === $driverName)
+            ? $preferredModel
+            : null;
+
+        return [$matchedModel, $driverName, $modelUsed];
     }
 
     private function cleanupStoredImage(?string $publicId): void

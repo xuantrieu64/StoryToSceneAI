@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\Admin\AdminAiManagementController;
 use App\Http\Controllers\Api\Admin\AdminPlanController;
 use App\Http\Controllers\Api\Admin\AdminStorytellingStyleController;
 use App\Http\Controllers\Api\Admin\AdminSubscriptionController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\Api\Admin\BlogUploadController;
 use App\Http\Controllers\Api\AuthController as AdminAuthController;
 use App\Http\Controllers\Api\Blog\PublicBlogController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\Billing\CreditPurchaseController;
 use App\Http\Controllers\Plan\PlanController;
 use App\Http\Controllers\Project\AiJobController;
 use App\Http\Controllers\Project\CharacterController;
@@ -75,6 +77,20 @@ Route::prefix('v1')->group(function () {
         ->middleware(['auth:sanctum', 'full_session', 'throttle:auth-me']);
 
     Route::get('/plans', [PlanController::class, 'index']);
+    Route::get('/credit-packages', [CreditPurchaseController::class, 'packages']);
+
+    Route::prefix('credits')->middleware(['auth:sanctum', 'full_session'])->group(function () {
+        Route::get('/orders', [CreditPurchaseController::class, 'index'])
+            ->middleware('throttle:subscription-poll');
+        Route::post('/orders', [CreditPurchaseController::class, 'store'])
+            ->middleware('throttle:subscription-orders');
+        Route::get('/orders/{order}', [CreditPurchaseController::class, 'show'])
+            ->whereNumber('order')
+            ->middleware('throttle:subscription-poll');
+        Route::post('/orders/{order}/cancel', [CreditPurchaseController::class, 'cancel'])
+            ->whereNumber('order')
+            ->middleware('throttle:subscription-orders');
+    });
 
     Route::prefix('subscriptions')->middleware(['auth:sanctum', 'full_session'])->group(function () {
         Route::get('/orders', [SubscriptionController::class, 'index'])
@@ -319,3 +335,37 @@ Route::prefix('admin/subscriptions')
 Route::get('/admin/webhook-logs', [AdminWebhookLogController::class, 'index'])
     ->middleware(['auth:sanctum', 'admin'])
     ->name('admin.webhook-logs.index');
+
+/* -------------------- Hệ thống AI, Credit & Hạn mức – quản trị ------------ */
+
+Route::prefix('admin/ai')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.ai.')
+    ->group(function () {
+        Route::get('/settings', [AdminAiManagementController::class, 'settings'])->name('settings');
+        Route::put('/settings', [AdminAiManagementController::class, 'updateSettings'])->name('settings.update');
+
+        Route::get('/providers', [AdminAiManagementController::class, 'providers'])->name('providers.index');
+        Route::put('/providers/{provider}', [AdminAiManagementController::class, 'updateProvider'])->whereNumber('provider')->name('providers.update');
+        Route::patch('/providers/{provider}/toggle', [AdminAiManagementController::class, 'toggleProvider'])->whereNumber('provider')->name('providers.toggle');
+        Route::post('/providers/{provider}/reset-budget', [AdminAiManagementController::class, 'resetProviderBudget'])->whereNumber('provider')->name('providers.reset-budget');
+
+        Route::get('/models', [AdminAiManagementController::class, 'models'])->name('models.index');
+        Route::post('/models', [AdminAiManagementController::class, 'storeModel'])->name('models.store');
+        Route::put('/models/{model}', [AdminAiManagementController::class, 'updateModel'])->whereNumber('model')->name('models.update');
+        Route::patch('/models/{model}/toggle', [AdminAiManagementController::class, 'toggleModel'])->whereNumber('model')->name('models.toggle');
+        Route::patch('/models/{model}/set-default', [AdminAiManagementController::class, 'setDefaultModel'])->whereNumber('model')->name('models.set-default');
+        Route::delete('/models/{model}', [AdminAiManagementController::class, 'destroyModel'])->whereNumber('model')->name('models.destroy');
+
+        Route::get('/usage', [AdminAiManagementController::class, 'usage'])->name('usage');
+    });
+
+Route::prefix('admin/credits')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.credits.')
+    ->group(function () {
+        Route::get('/transactions', [AdminAiManagementController::class, 'creditTransactions'])->name('transactions');
+        Route::get('/packages', [AdminAiManagementController::class, 'creditPackages'])->name('packages');
+        Route::post('/packages', [AdminAiManagementController::class, 'storeCreditPackage'])->name('packages.store');
+        Route::put('/packages/{package}', [AdminAiManagementController::class, 'updateCreditPackage'])->whereNumber('package')->name('packages.update');
+    });

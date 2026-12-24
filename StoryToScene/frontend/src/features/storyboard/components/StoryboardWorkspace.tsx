@@ -161,6 +161,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
         saveScripts(projectId, syncedScripts)
         hydrateMessages(projectId, data.messages)
         setVersion((v) => v + 1)
+        onStoryboardsChange()
       })
       .catch(() => {
         // Fallback giữ nguyên dữ liệu local nếu chưa kết nối

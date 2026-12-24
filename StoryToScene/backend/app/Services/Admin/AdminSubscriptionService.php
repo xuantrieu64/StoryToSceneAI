@@ -347,7 +347,7 @@ class AdminSubscriptionService
                     ? "Gia hạn gói {$plan->name} thành công"
                     : "Kích hoạt gói {$plan->name} thành công",
                 'message' => sprintf(
-                    'Đơn hàng %s đã được đối soát và kích hoạt (%s đ). Tài khoản được cộng +%s Điểm tạo video (hạn dùng đến %s).',
+                    'Đơn hàng %s đã được đối soát và kích hoạt (%s đ). Tài khoản được cộng +%s Điểm sáng tạo (hạn dùng đến %s).',
                     $order->order_code,
                     number_format((int) round($finalReceivedAmount), 0, ',', '.'),
                     number_format($creditsAdded, 0, ',', '.'),

@@ -20,14 +20,14 @@ class GeminiService
      * @param  array<int, array{role: string, text: string}>  $messages
      * @return array<string, mixed>
      */
-    public function generateStructuredScriptResponse(string $systemPrompt, array $messages): array
+    public function generateStructuredScriptResponse(string $systemPrompt, array $messages, ?string $modelOverride = null): array
     {
         $apiKey = (string) config('services.gemini.api_key');
         if (trim($apiKey) === '') {
             throw new RuntimeException('Chưa cấu hình GEMINI_API_KEY trong file .env của backend.');
         }
 
-        $model = (string) config('services.gemini.model', 'gemini-3.5-flash-lite');
+        $model = trim((string) ($modelOverride ?: config('services.gemini.model', 'gemini-3.5-flash-lite')));
         $baseUrl = rtrim((string) config('services.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta'), '/');
         $url = "{$baseUrl}/models/{$model}:generateContent?key={$apiKey}";
 
@@ -97,7 +97,7 @@ class GeminiService
             throw new RuntimeException('Chưa cấu hình GEMINI_API_KEY trong file .env của backend.');
         }
 
-        $model = (string) config('services.gemini.image_model', 'gemini-3.1-flash-image');
+        $model = trim((string) ($options['model_code'] ?? config('services.gemini.image_model', 'gemini-3.1-flash-image')));
         $baseUrl = rtrim((string) config('services.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta'), '/');
         $aspectRatio = trim((string) ($options['aspect_ratio'] ?? ''));
         if ($aspectRatio === '') {

@@ -9,13 +9,38 @@ use Illuminate\Database\Seeder;
 class AiCatalogSeeder extends Seeder
 {
     /**
-     * Đăng ký danh mục AI Provider và AI Model chuẩn cho tạo ảnh, lồng tiếng, tạo video cú máy và ghép thành phẩm.
+     * Đăng ký danh mục AI Provider và AI Model chuẩn cho từng tác vụ (chat, portrait, frame, tts, video, export).
      */
     public function run(): void
     {
         $gemini = AiProvider::updateOrCreate(
             ['provider_name' => 'gemini'],
-            ['is_active' => true]
+            ['is_active' => true, 'health_status' => AiProvider::HEALTH_OK]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $gemini->id,
+                'model_code' => 'gemini-3.5-flash-lite',
+            ],
+            [
+                'display_name' => 'Gemini 3.5 Flash Lite (Chat & Kịch bản)',
+                'model_type' => 'chat',
+                'task_type' => AiModel::TASK_CHAT,
+                'driver_key' => 'gemini',
+                'is_default_for_task' => true,
+                'tier' => 'standard',
+                'credits_per_unit' => 0,
+                'provider_cost_vnd' => 15.00,
+                'margin_pct' => null,
+                'pricing_unit' => 'per_turn',
+                'config_json' => [
+                    'is_free_test' => true,
+                    'description' => 'Phân tích chương truyện, trợ lý kịch bản và đạo diễn storyboard.',
+                ],
+                'is_active' => true,
+                'sort_order' => 1,
+            ]
         );
 
         AiModel::updateOrCreate(
@@ -26,8 +51,13 @@ class AiCatalogSeeder extends Seeder
             [
                 'display_name' => 'Gemini Multimodal Image (Giữ mặt nhân vật)',
                 'model_type' => 'image',
+                'task_type' => AiModel::TASK_FRAME,
+                'driver_key' => 'gemini',
+                'is_default_for_task' => false,
                 'tier' => 'premium',
-                'credits_per_unit' => 2,
+                'credits_per_unit' => 20,
+                'provider_cost_vnd' => 180.00,
+                'margin_pct' => null,
                 'pricing_unit' => 'per_clip',
                 'config_json' => [
                     'supports_reference_images' => true,
@@ -41,7 +71,7 @@ class AiCatalogSeeder extends Seeder
 
         $cloudflare = AiProvider::updateOrCreate(
             ['provider_name' => 'cloudflare'],
-            ['is_active' => true]
+            ['is_active' => true, 'health_status' => AiProvider::HEALTH_OK]
         );
 
         AiModel::updateOrCreate(
@@ -52,8 +82,13 @@ class AiCatalogSeeder extends Seeder
             [
                 'display_name' => 'Cloudflare Flux 1 Schnell',
                 'model_type' => 'image',
+                'task_type' => AiModel::TASK_FRAME,
+                'driver_key' => 'cloudflare',
+                'is_default_for_task' => true,
                 'tier' => 'standard',
-                'credits_per_unit' => 1,
+                'credits_per_unit' => 6,
+                'provider_cost_vnd' => 50.00,
+                'margin_pct' => null,
                 'pricing_unit' => 'per_clip',
                 'config_json' => [
                     'supports_reference_images' => false,
@@ -65,7 +100,7 @@ class AiCatalogSeeder extends Seeder
 
         $resona = AiProvider::updateOrCreate(
             ['provider_name' => 'resona'],
-            ['is_active' => true]
+            ['is_active' => true, 'health_status' => AiProvider::HEALTH_OK]
         );
 
         AiModel::updateOrCreate(
@@ -76,9 +111,14 @@ class AiCatalogSeeder extends Seeder
             [
                 'display_name' => 'Resona TTS v2',
                 'model_type' => 'tts',
+                'task_type' => AiModel::TASK_TTS,
+                'driver_key' => 'resona',
+                'is_default_for_task' => true,
                 'tier' => null,
-                'credits_per_unit' => 1,
-                'pricing_unit' => 'per_clip',
+                'credits_per_unit' => 10,
+                'provider_cost_vnd' => 90.00,
+                'margin_pct' => null,
+                'pricing_unit' => 'per_1k_chars',
                 'config_json' => null,
                 'is_active' => true,
                 'sort_order' => 1,
@@ -87,7 +127,7 @@ class AiCatalogSeeder extends Seeder
 
         $json2video = AiProvider::updateOrCreate(
             ['provider_name' => 'json2video'],
-            ['is_active' => true]
+            ['is_active' => true, 'health_status' => AiProvider::HEALTH_OK]
         );
 
         AiModel::updateOrCreate(
@@ -98,8 +138,13 @@ class AiCatalogSeeder extends Seeder
             [
                 'display_name' => 'JSON2Video Economy',
                 'model_type' => 'video',
+                'task_type' => AiModel::TASK_VIDEO,
+                'driver_key' => 'json2video',
+                'is_default_for_task' => true,
                 'tier' => 'economy',
                 'credits_per_unit' => 0,
+                'provider_cost_vnd' => 0,
+                'margin_pct' => null,
                 'pricing_unit' => 'per_clip',
                 'config_json' => [
                     'is_free_test' => true,
@@ -123,8 +168,13 @@ class AiCatalogSeeder extends Seeder
             [
                 'display_name' => 'JSON2Video Ghép thành phẩm',
                 'model_type' => 'assemble',
+                'task_type' => AiModel::TASK_EXPORT,
+                'driver_key' => 'json2video',
+                'is_default_for_task' => true,
                 'tier' => 'economy',
                 'credits_per_unit' => 0,
+                'provider_cost_vnd' => 0,
+                'margin_pct' => null,
                 'pricing_unit' => 'per_job',
                 'config_json' => [
                     'is_free_test' => true,
@@ -138,7 +188,7 @@ class AiCatalogSeeder extends Seeder
 
         $huggingface = AiProvider::updateOrCreate(
             ['provider_name' => 'huggingface'],
-            ['is_active' => true]
+            ['is_active' => true, 'health_status' => AiProvider::HEALTH_OK]
         );
 
         AiModel::updateOrCreate(
@@ -149,8 +199,13 @@ class AiCatalogSeeder extends Seeder
             [
                 'display_name' => 'Wan 2.1 I2V',
                 'model_type' => 'video',
+                'task_type' => AiModel::TASK_VIDEO,
+                'driver_key' => 'huggingface',
+                'is_default_for_task' => false,
                 'tier' => 'standard',
                 'credits_per_unit' => 0,
+                'provider_cost_vnd' => 0,
+                'margin_pct' => null,
                 'pricing_unit' => 'per_clip',
                 'config_json' => [
                     'is_free_test' => true,
@@ -168,7 +223,7 @@ class AiCatalogSeeder extends Seeder
 
         $kie = AiProvider::updateOrCreate(
             ['provider_name' => 'kie'],
-            ['is_active' => true]
+            ['is_active' => true, 'health_status' => AiProvider::HEALTH_OK]
         );
 
         AiModel::updateOrCreate(
@@ -179,8 +234,13 @@ class AiCatalogSeeder extends Seeder
             [
                 'display_name' => 'Kie Nano Banana 3',
                 'model_type' => 'image',
+                'task_type' => AiModel::TASK_PORTRAIT,
+                'driver_key' => 'kie',
+                'is_default_for_task' => true,
                 'tier' => 'standard',
-                'credits_per_unit' => 1,
+                'credits_per_unit' => 12,
+                'provider_cost_vnd' => 100.00,
+                'margin_pct' => null,
                 'pricing_unit' => 'per_clip',
                 'config_json' => [
                     'supports_reference_images' => true,
@@ -200,8 +260,13 @@ class AiCatalogSeeder extends Seeder
             [
                 'display_name' => 'Gemini Omni 1.2 Flash',
                 'model_type' => 'video',
+                'task_type' => AiModel::TASK_VIDEO,
+                'driver_key' => 'kie',
+                'is_default_for_task' => false,
                 'tier' => 'economy',
                 'credits_per_unit' => 0,
+                'provider_cost_vnd' => 0,
+                'margin_pct' => null,
                 'pricing_unit' => 'per_clip',
                 'config_json' => [
                     'is_free_test' => true,
@@ -219,7 +284,7 @@ class AiCatalogSeeder extends Seeder
 
         $heygen = AiProvider::updateOrCreate(
             ['provider_name' => 'heygen'],
-            ['is_active' => true]
+            ['is_active' => true, 'health_status' => AiProvider::HEALTH_OK]
         );
 
         AiModel::updateOrCreate(
@@ -230,8 +295,13 @@ class AiCatalogSeeder extends Seeder
             [
                 'display_name' => 'HeyGen',
                 'model_type' => 'video',
+                'task_type' => AiModel::TASK_VIDEO,
+                'driver_key' => 'heygen',
+                'is_default_for_task' => false,
                 'tier' => 'premium',
                 'credits_per_unit' => 10,
+                'provider_cost_vnd' => 90.00,
+                'margin_pct' => null,
                 'pricing_unit' => 'per_clip',
                 'config_json' => [
                     'driver' => 'heygen',

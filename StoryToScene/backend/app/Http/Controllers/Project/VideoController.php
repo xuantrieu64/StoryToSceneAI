@@ -74,7 +74,7 @@ class VideoController extends Controller
 
             $message = "Đã đưa {$result['allowed_shots']} cú máy vào tạo video ({$result['reserved_credits']} Điểm).";
             if ($result['skipped_due_to_credits'] > 0) {
-                $message .= " {$result['skipped_due_to_credits']} cú máy còn lại tạm bỏ qua do chưa đủ Điểm tạo video.";
+                $message .= " {$result['skipped_due_to_credits']} cú máy còn lại tạm bỏ qua do chưa đủ Điểm sáng tạo.";
             }
 
             return response()->json([

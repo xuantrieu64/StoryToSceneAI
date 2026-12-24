@@ -1,16 +1,39 @@
 import { Link } from 'react-router-dom'
 import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import type { Project } from '@/features/Dashboard/types/project'
+import { loadScripts } from '@/features/script/lib/script-storage'
+import { episodeClipProgress } from '@/features/storyboard/lib/clips'
+import { episodeFrameProgress } from '@/features/storyboard/lib/frames'
+import { storyboardProgress } from '@/features/storyboard/lib/storyboard-storage'
+import { episodeVoiceProgress } from '@/features/storyboard/lib/voice'
 import { useT } from '@/i18n'
 
-/** Khung "BƯỚC KẾ TIẾP" dựa trên nội dung dự án đã tải từ API. */
+/** Khung "BƯỚC KẾ TIẾP" dựa trên tiến độ thực tế của các công đoạn trong dự án. */
 export function NextStepCard({ project }: { project: Project }) {
   const t = useT()
-  const stage = project.chapterCount === 0
-    ? { title: t.project.stages.story.next.title, description: t.project.storyNextDescription, cta: t.project.stages.story.next.cta, href: projectPaths.story(project.id) }
-    : project.scriptCount === 0
-      ? { title: t.project.stages.scriptAssistant.next.title, description: t.project.stages.scriptAssistant.next.description, cta: t.project.stages.scriptAssistant.next.cta, href: projectPaths.scriptAssistant(project.id) }
-      : { title: t.project.charactersNextTitle, description: t.project.charactersNextDescription, cta: t.project.stages.characters.next.cta, href: projectPaths.characters(project.id) }
+  const scripts = loadScripts(project.id)
+  const boards = storyboardProgress(project.id, scripts)
+  const frames = boards.done > 0 ? episodeFrameProgress(project.id, scripts) : { ready: 0, total: 0 }
+  const voices = boards.done > 0 ? episodeVoiceProgress(project.id, scripts) : { ready: 0, total: 0 }
+  const clips = boards.done > 0 ? episodeClipProgress(project.id, scripts) : { ready: 0, total: 0 }
+
+  let stage: { title: string; description: string; cta: string; href: string }
+
+  if (project.chapterCount === 0) {
+    stage = { title: t.project.stages.story.next.title, description: t.project.storyNextDescription, cta: t.project.stages.story.next.cta, href: projectPaths.story(project.id) }
+  } else if (project.scriptCount === 0) {
+    stage = { title: t.project.stages.scriptAssistant.next.title, description: t.project.stages.scriptAssistant.next.description, cta: t.project.stages.scriptAssistant.next.cta, href: projectPaths.scriptAssistant(project.id) }
+  } else if (boards.done === 0) {
+    stage = { title: t.project.charactersNextTitle, description: t.project.charactersNextDescription, cta: t.project.stages.characters.next.cta, href: projectPaths.characters(project.id) }
+  } else if (frames.total > 0 && frames.ready < frames.total) {
+    stage = { ...t.project.stages.frames.next, href: projectPaths.frames(project.id) }
+  } else if (voices.total > 0 && voices.ready < voices.total) {
+    stage = { ...t.project.stages.voice.next, href: projectPaths.voice(project.id) }
+  } else if (clips.total > 0 && clips.ready < clips.total) {
+    stage = { ...t.project.stages.video.next, href: projectPaths.video(project.id) }
+  } else {
+    stage = { ...t.project.stages.video.next, href: projectPaths.video(project.id) }
+  }
 
   return (
     <section

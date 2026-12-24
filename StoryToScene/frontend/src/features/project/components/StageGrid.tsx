@@ -22,9 +22,9 @@ export function StageGrid({ project }: { project: Project }) {
           <div className="h-full rounded-full bg-[#39b536] transition-[width]" style={{ width: `${(completed / stages.length) * 100}%` }} />
         </div>
       </div>
-      <ol className="m-0 mt-4 grid list-none grid-cols-4 gap-3.5 p-0 max-[1180px]:grid-cols-2 max-[560px]:grid-cols-1">
+      <ol className="m-0 mt-4 grid auto-rows-fr list-none grid-cols-4 gap-3.5 p-0 max-[1180px]:grid-cols-2 max-[560px]:grid-cols-1">
         {stages.map((stage) => (
-          <li key={stage.key}>
+          <li className="flex min-w-0" key={stage.key}>
             <StageCard
               description={stage.description}
               done={stage.done}
@@ -59,15 +59,15 @@ function StageCard({
   href: string
 }) {
   const t = useT()
-  const className = `flex w-full gap-3.5 rounded-xl border bg-white p-4 text-left transition-colors ${isNext ? 'border-2 border-[#39b536] p-[15px]' : 'border-[#e5e7eb]'} hover:border-[#39b536] hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]`
+  const className = `flex h-full w-full gap-3.5 rounded-xl border bg-white p-4 text-left transition-colors ${isNext ? 'border-2 border-[#39b536] p-[15px]' : 'border-[#e5e7eb]'} hover:border-[#39b536] hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]`
 
   return (
     <Link aria-label={t.project.stageLabel(Number(number), title, status)} className={className} to={href}>
       <span aria-hidden="true" className={`grid size-9 shrink-0 place-items-center rounded-lg text-base font-bold ${done ? 'bg-[#39b536] text-white' : isNext ? 'bg-[#eaf7e9] text-[#39b536]' : 'bg-[#f3f4f6] text-[#4b5563]'}`}>{number}</span>
-      <span className="flex min-w-0 flex-col">
-        <strong className="text-[15px] font-bold leading-[22px] text-[#111827]">{title}</strong>
-        <span className="mt-0.5 text-[13px] leading-5 text-[#6b7280]">{description}</span>
-        <span className={`mt-2 text-xs font-semibold leading-4 ${done ? 'text-[#39b536]' : 'text-[#374151]'}`}>{status}</span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <strong className="truncate text-[15px] font-bold leading-[22px] text-[#111827]" title={title}>{title}</strong>
+        <span className="mt-0.5 line-clamp-2 min-h-10 text-[13px] leading-5 text-[#6b7280]" title={description}>{description}</span>
+        <span className={`mt-auto truncate pt-2 text-xs font-semibold leading-4 ${done ? 'text-[#39b536]' : 'text-[#374151]'}`} title={status}>{status}</span>
       </span>
     </Link>
   )

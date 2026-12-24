@@ -16,7 +16,7 @@ export const subscription = {
     unknownError: 'Lỗi không xác định.',
     empty: 'Hiện chưa có gói dịch vụ nào.',
     perDays: (days: number) => `/ ${days} ngày`,
-    videoCredits: (credits: string) => `${credits} Điểm tạo video`,
+    videoCredits: (credits: string) => `${credits} Điểm sáng tạo`,
     signupBonus: (shots: number, seconds: number) => `(tặng khi đăng ký · ~${shots} cú máy / ${seconds} giây)`,
     perMonthCredits: (shots: number, seconds: number) => `/ tháng (~${shots} cú máy / ${seconds} giây)`,
     activeProjects: 'dự án hoạt động cùng lúc',
@@ -51,6 +51,7 @@ export const subscription = {
   creditsBadge: {
     label: (credits: string) => `Điểm sáng tạo: ${credits} điểm`,
     credits: (credits: string) => `${credits} Điểm sáng tạo`,
+    unit: 'Điểm sáng tạo',
   },
   devSampleNotice: 'Dev: gói hiện tại và mức sử dụng đang là dữ liệu mẫu (chưa nối backend).',
   choosePlan: 'Chọn gói nâng cấp',

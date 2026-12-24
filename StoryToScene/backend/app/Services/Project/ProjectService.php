@@ -4,12 +4,14 @@ namespace App\Services\Project;
 
 use App\Exceptions\QuotaExceededException;
 use App\Models\AiMessage;
+use App\Models\AiModel;
 use App\Models\FinalVideoRender;
 use App\Models\Project;
 use App\Models\ProjectContext;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\GeminiService;
+use App\Services\Ai\ProviderGuardService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Cache;
@@ -21,6 +23,7 @@ class ProjectService
     public function __construct(
         private GeminiService $gemini,
         private AiQuotaService $aiQuotaService,
+        private ?ProviderGuardService $providerGuard = null,
     ) {}
 
     public function getProjectQuota(User $user): array
@@ -283,20 +286,36 @@ class ProjectService
             throw new RuntimeException('Dự án chưa có nội dung truyện. Vui lòng nhập truyện ở Công đoạn 1 trước khi nhờ AI đề xuất bối cảnh.');
         }
 
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $chatModel = $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
         $this->aiQuotaService->ensureCanChat($user);
 
         [$systemPrompt, $userPrompt] = $this->buildSuggestContextPrompts($project, $storyDigest);
 
-        $response = $this->gemini->generateStructuredScriptResponse($systemPrompt, [
-            ['role' => 'user', 'text' => $userPrompt],
-        ]);
+        try {
+            $response = $this->gemini->generateStructuredScriptResponse($systemPrompt, [
+                ['role' => 'user', 'text' => $userPrompt],
+            ], $chatModel?->model_code);
+        } catch (\Throwable $e) {
+            $guard->recordUsageFailure([
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'provider_id' => $chatModel?->provider_id,
+                'provider_name' => $chatModel?->provider?->provider_name ?? 'gemini',
+                'model_id' => $chatModel?->id,
+                'task_type' => AiModel::TASK_CHAT,
+                'error_message' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
 
         $normalized = $this->normalizeSuggestedContext($response);
         if (empty(array_filter($normalized, fn (?string $v) => $v !== null && $v !== ''))) {
             throw new RuntimeException('AI chưa trích xuất được bối cảnh hợp lệ từ truyện. Vui lòng thử lại.');
         }
 
-        return DB::transaction(function () use ($user, $project, $normalized) {
+        return DB::transaction(function () use ($user, $project, $normalized, $chatModel) {
             /** @var ProjectContext $context */
             $context = $project->context()->updateOrCreate(
                 ['project_id' => $project->id],
@@ -305,7 +324,7 @@ class ProjectService
 
             $quota = $this->aiQuotaService->consumeChatTurn($user, $project->id, [
                 'feature' => 'suggest_context',
-                'model' => config('services.gemini.model', 'gemini-3.5-flash-lite'),
+                'model' => $chatModel?->model_code ?? config('services.gemini.model', 'gemini-3.5-flash-lite'),
             ]);
 
             DB::table('activity_logs')->insert([

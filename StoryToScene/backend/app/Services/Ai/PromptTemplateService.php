@@ -181,6 +181,32 @@ PROMPT,
         return trim($this->getActive($templateCode)['system_prompt']);
     }
 
+    /**
+     * Khử trùng lặp các cụm phân cách bằng dấu phẩy theo thứ tự xuất hiện đầu tiên.
+     */
+    public static function dedupeCommaList(string ...$sources): string
+    {
+        $seen = [];
+        $unique = [];
+
+        foreach ($sources as $source) {
+            foreach (explode(',', $source) as $part) {
+                $token = trim($part, " \t\n\r\0\x0B.");
+                if ($token === '') {
+                    continue;
+                }
+                $key = mb_strtolower($token, 'UTF-8');
+                if (isset($seen[$key])) {
+                    continue;
+                }
+                $seen[$key] = true;
+                $unique[] = $token;
+            }
+        }
+
+        return implode(', ', $unique);
+    }
+
     public function forgetCache(string $templateCode): void
     {
         try {

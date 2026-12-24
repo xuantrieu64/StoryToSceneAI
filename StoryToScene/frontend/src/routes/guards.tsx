@@ -2,16 +2,6 @@ import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/auth/useAuth'
 import { paths } from './paths'
-import { useT } from '@/i18n'
-
-function AuthLoadingScreen() {
-  const t = useT()
-  return (
-    <div className="grid min-h-svh place-items-center text-sm text-slate-600">
-      {t.auth.restoringSession}
-    </div>
-  )
-}
 
 export function ProtectedRoute({
   children,
@@ -23,7 +13,8 @@ export function ProtectedRoute({
   const { user, isAuthenticated, isLoading } = useAuth()
   const location = useLocation()
 
-  if (isLoading) return <AuthLoadingScreen />
+  // Duy trì/khôi phục phiên chạy ngầm: không hiển thị trang chờ phiên cho người dùng
+  if (isLoading) return null
   if (! isAuthenticated) {
     return (
       <Navigate
@@ -43,7 +34,7 @@ export function ProtectedRoute({
 export function GuestOnlyRoute({ children }: { children: ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth()
 
-  if (isLoading) return <AuthLoadingScreen />
+  if (isLoading) return null
   if (isAuthenticated) return <Navigate to={paths.dashboard} replace />
 
   return children

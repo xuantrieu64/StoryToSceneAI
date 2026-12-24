@@ -4,6 +4,7 @@ namespace App\Services\Storyboard;
 
 use App\Models\AiConversation;
 use App\Models\AiMessage;
+use App\Models\AiModel;
 use App\Models\Episode;
 use App\Models\Project;
 use App\Models\ProjectAsset;
@@ -14,6 +15,7 @@ use App\Models\Storyboard;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\GeminiService;
+use App\Services\Ai\ProviderGuardService;
 use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
@@ -28,6 +30,7 @@ class StoryboardService
         private GeminiService $geminiService,
         private AiQuotaService $aiQuotaService,
         private CascadeCleanupService $cascadeCleanup,
+        private ?ProviderGuardService $providerGuard = null,
     ) {}
 
     public function getWorkspaceData(User $user, Project $project): array
@@ -92,6 +95,8 @@ class StoryboardService
     public function generateForEpisode(User $user, Project $project, Episode $episode): array
     {
         $this->authorizeEpisode($user, $project, $episode);
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $chatModel = $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
         $this->aiQuotaService->ensureCanChat($user);
 
         $episode->load([
@@ -112,12 +117,26 @@ class StoryboardService
             ->keyBy(fn (ProjectAsset $asset) => mb_strtolower(trim($asset->name)));
 
         $systemPrompt = $this->buildGenerateSystemPrompt($project, $episode, $scriptVersion->scenes, $characterAssets);
-        $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, [
-            [
-                'role' => 'user',
-                'text' => "Hãy lập bảng phân cảnh chi tiết cho Tập {$episode->episode_number}: {$episode->title}.",
-            ],
-        ]);
+        try {
+            $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, [
+                [
+                    'role' => 'user',
+                    'text' => "Hãy lập bảng phân cảnh chi tiết cho Tập {$episode->episode_number}: {$episode->title}.",
+                ],
+            ], $chatModel?->model_code);
+        } catch (\Throwable $e) {
+            $guard->recordUsageFailure([
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'provider_id' => $chatModel?->provider_id,
+                'provider_name' => $chatModel?->provider?->provider_name ?? 'gemini',
+                'model_id' => $chatModel?->id,
+                'task_type' => AiModel::TASK_CHAT,
+                'error_message' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
 
         $scenesByOrder = $scriptVersion->scenes->keyBy('scene_order');
         $defaultScene = $scriptVersion->scenes->first();
@@ -141,7 +160,8 @@ class StoryboardService
             $directorPlan,
             $characterAssets,
             $conversation,
-            $aiPayload
+            $aiPayload,
+            $chatModel
         ) {
             $storyboard = Storyboard::updateOrCreate(
                 ['episode_id' => $episode->id],
@@ -240,7 +260,7 @@ class StoryboardService
             $this->aiQuotaService->consumeChatTurn($user, $project->id, [
                 'feature' => 'storyboard_generate',
                 'episode_id' => $episode->id,
-                'model' => config('services.gemini.model'),
+                'model' => $chatModel?->model_code ?? config('services.gemini.model'),
             ]);
 
             DB::table('activity_logs')->insert([
@@ -356,6 +376,8 @@ class StoryboardService
     public function chatWithDirector(User $user, Project $project, Episode $episode, string $messageText): array
     {
         $this->authorizeEpisode($user, $project, $episode);
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $chatModel = $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
         $this->aiQuotaService->ensureCanChat($user);
 
         $storyboard = $episode->storyboard()
@@ -379,12 +401,26 @@ class StoryboardService
         $history[] = ['role' => 'user', 'text' => $messageText];
 
         $systemPrompt = $this->buildDirectorChatSystemPrompt($project, $episode, $storyboard);
-        $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, $history);
+        try {
+            $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, $history, $chatModel?->model_code);
+        } catch (\Throwable $e) {
+            $guard->recordUsageFailure([
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'provider_id' => $chatModel?->provider_id,
+                'provider_name' => $chatModel?->provider?->provider_name ?? 'gemini',
+                'model_id' => $chatModel?->id,
+                'task_type' => AiModel::TASK_CHAT,
+                'error_message' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
 
         $reply = trim((string) ($aiPayload['reply'] ?? 'Đã cập nhật bảng phân cảnh theo yêu cầu của bạn.'));
         $shotUpdates = is_array($aiPayload['shot_updates'] ?? null) ? $aiPayload['shot_updates'] : [];
 
-        DB::transaction(function () use ($user, $project, $conversation, $messageText, $reply, $storyboard, $shotUpdates) {
+        DB::transaction(function () use ($user, $project, $conversation, $messageText, $reply, $storyboard, $shotUpdates, $chatModel) {
             AiMessage::create([
                 'conversation_id' => $conversation->id,
                 'sender' => 'user',
@@ -394,7 +430,7 @@ class StoryboardService
 
             if ($storyboard && ! empty($shotUpdates)) {
                 $characterAssets = $project->assets()
-                    ->get(['id', 'name'])
+                    ->get(['id', 'name', 'asset_type'])
                     ->keyBy(fn ($a) => mb_strtolower(trim((string) $a->name)));
 
                 foreach ($shotUpdates as $update) {
@@ -441,7 +477,7 @@ class StoryboardService
             $this->aiQuotaService->consumeChatTurn($user, $project->id, [
                 'feature' => 'director_chat',
                 'conversation_id' => $conversation->id,
-                'model' => config('services.gemini.model'),
+                'model' => $chatModel?->model_code ?? config('services.gemini.model'),
             ]);
         });
 

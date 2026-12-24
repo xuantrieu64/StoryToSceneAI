@@ -15,7 +15,7 @@ export const admin: Messages['admin'] = {
   login: {
     docTitle: 'Admin login | StoryToScene',
     title: 'Admin login',
-    description: 'Blog content management.',
+    description: 'StoryToScene administration console.',
     password: 'Password',
     submit: 'Log in',
     notAdmin: "This account doesn't have admin permissions.",
@@ -308,7 +308,7 @@ export const admin: Messages['admin'] = {
       daily_std_images_limit: { label: 'Standard images per day', unit: 'images' },
       daily_prem_images_limit: { label: 'Premium images per day', unit: 'images' },
       voice_chars_per_cycle: { label: 'Voice characters per cycle', unit: 'chars' },
-      included_video_credits: { label: 'Included video credits', unit: 'credits' },
+      included_video_credits: { label: 'Included Creative Credits', unit: 'credits' },
     },
     form: {
       editTitle: (name: string) => `Edit plan “${name}”`,

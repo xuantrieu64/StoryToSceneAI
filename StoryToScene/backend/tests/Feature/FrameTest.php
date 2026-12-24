@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\GenerateShotFramesJob;
 use App\Models\AiJob;
+use App\Models\CreditWallet;
 use App\Models\Episode;
 use App\Models\Plan;
 use App\Models\Project;
@@ -73,6 +74,12 @@ class FrameTest extends TestCase
             'used_std_images_today' => 0,
             'used_prem_images_today' => 0,
             'last_daily_reset' => now()->toDateString(),
+        ]);
+
+        CreditWallet::create([
+            'user_id' => $user->id,
+            'plan_credits' => 200,
+            'usable_credits' => 0,
         ]);
 
         $visualStyle = VisualStyle::create([

@@ -17,7 +17,8 @@ export function CreativeCreditsBadge() {
   return (
     <Link
       aria-label={b.label(formattedCredits)}
-      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#b9e3b6] bg-[#f3faf2] px-3 text-xs font-medium text-[#111827] shadow-2xs transition-colors hover:border-[#39b536] hover:bg-[#eaf7e9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536]"
+      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#b9e3b6] bg-[#f3faf2] px-2.5 text-xs font-medium text-[#111827] shadow-2xs transition-colors hover:border-[#39b536] hover:bg-[#eaf7e9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] sm:px-3"
+      title={b.label(formattedCredits)}
       to={siteLinks.upgrade ?? '/upgrade'}
     >
       <span aria-hidden="true">🎬</span>
@@ -28,7 +29,8 @@ export function CreativeCreditsBadge() {
             : 'font-semibold text-[#dc2626] tabular-nums'
         }
       >
-        {b.credits(formattedCredits)}
+        {formattedCredits}
+        <span className="hidden sm:inline"> {b.unit}</span>
       </span>
     </Link>
   )

@@ -2,12 +2,14 @@
 
 namespace App\Services\Storyboard;
 
+use App\Exceptions\AiServiceUnavailableException;
 use App\Exceptions\QuotaExceededException;
 use App\Jobs\GenerateShotVoicesJob;
 use App\Models\AiJob;
 use App\Models\AiJobAttempt;
 use App\Models\AiModel;
 use App\Models\AiProvider;
+use App\Models\CreditReservation;
 use App\Models\Episode;
 use App\Models\Project;
 use App\Models\ProjectAsset;
@@ -17,7 +19,10 @@ use App\Models\Storyboard;
 use App\Models\TtsVoice;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
+use App\Services\Ai\PricingService;
+use App\Services\Ai\ProviderGuardService;
 use App\Services\Ai\ResonaService;
+use App\Services\Billing\CreditWalletService;
 use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
@@ -46,6 +51,9 @@ class VoiceService
         private ResonaService $resonaService,
         private CloudinaryService $cloudinaryService,
         private AiQuotaService $aiQuotaService,
+        private ?ProviderGuardService $providerGuard = null,
+        private ?PricingService $pricingService = null,
+        private ?CreditWalletService $creditWalletService = null,
     ) {}
 
     public function getWorkspaceData(User $user, Project $project): array
@@ -203,7 +211,13 @@ class VoiceService
             throw new \RuntimeException('Hệ thống chưa có danh mục giọng đọc khả dụng.');
         }
 
-        return Cache::lock("dispatch:generate_voices:ep:{$episode->id}", 10)->block(5, function () use ($user, $project, $episode, $targets) {
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $pricing = $this->pricingService ?? app(PricingService::class);
+        $walletService = $this->creditWalletService ?? app(CreditWalletService::class);
+
+        $guard->ensureSystemEnabled();
+
+        return Cache::lock("dispatch:generate_voices:ep:{$episode->id}", 10)->block(5, function () use ($user, $project, $episode, $targets, $normalizedShotNumbers, $defaultVoice, $guard, $pricing, $walletService) {
             $activeJobs = AiJob::query()
                 ->where('project_id', $project->id)
                 ->where('job_type', 'generate_voices')
@@ -233,12 +247,51 @@ class VoiceService
                 return $coveringJob;
             }
 
+            $model = $this->resolveResonaModel();
+            $guard->ensureCanRunModel($model);
             $this->aiQuotaService->ensureCanGenerateVoice($user, 1);
 
-            $model = $this->resolveResonaModel();
-            $targetShotNumbers = $uncoveredTargets->pluck('shot_number')->map(fn ($n) => (int) $n)->values()->all();
+            $project->loadMissing('assets');
+            $shotCosts = [];
+            $affordableShotNumbers = [];
+            foreach ($uncoveredTargets as $shot) {
+                $text = trim((string) $shot->dialogue_text);
+                $hash = hash('sha256', $text);
+                [$voice, $speedRate] = $this->resolveShotVoiceAndSpeed($project, $shot, $defaultVoice);
 
-            return DB::transaction(function () use ($user, $project, $episode, $model, $targetShotNumbers) {
+                if (empty($normalizedShotNumbers) && $shot->activeAudio) {
+                    $active = $shot->activeAudio;
+                    if (
+                        $active->source_text_hash === $hash
+                        && (int) $active->tts_voice_id === (int) $voice->id
+                        && $active->speed_rate === $speedRate
+                    ) {
+                        $affordableShotNumbers[] = (int) $shot->shot_number;
+                        $shotCosts[] = 0;
+
+                        continue;
+                    }
+                }
+
+                $affordableShotNumbers[] = (int) $shot->shot_number;
+                $shotCosts[] = $pricing->estimateCredits($model, mb_strlen($text, 'UTF-8'));
+            }
+
+            $reservedCredits = 0;
+            $targetShotNumbers = $affordableShotNumbers;
+            if (array_sum($shotCosts) > 0) {
+                $allowance = $walletService->calculateDynamicBatchAllowance($user, $shotCosts);
+                if ($allowance['allowed_count'] <= 0) {
+                    $firstCost = (int) collect($shotCosts)->first(fn ($c) => $c > 0, 1);
+                    throw new QuotaExceededException(
+                        "Không đủ Điểm sáng tạo để lồng tiếng (cần {$firstCost} Điểm, hiện còn {$allowance['available_credits']} Điểm). Vui lòng nâng cấp gói hoặc nạp thêm Credit."
+                    );
+                }
+                $targetShotNumbers = array_slice($affordableShotNumbers, 0, $allowance['allowed_count']);
+                $reservedCredits = (int) $allowance['required_credits'];
+            }
+
+            return DB::transaction(function () use ($user, $project, $episode, $model, $targetShotNumbers, $reservedCredits, $walletService) {
                 $aiJob = AiJob::create([
                     'user_id' => $user->id,
                     'project_id' => $project->id,
@@ -251,8 +304,19 @@ class VoiceService
                     'payload_json' => [
                         'episode_id' => $episode->id,
                         'shot_numbers' => $targetShotNumbers,
+                        'reserved_credits' => $reservedCredits,
                     ],
                 ]);
+
+                if ($reservedCredits > 0) {
+                    $walletService->reserveCredits(
+                        $user,
+                        $aiJob->id,
+                        $reservedCredits,
+                        AiModel::TASK_TTS,
+                        "reserve_tts_job_{$aiJob->id}"
+                    );
+                }
 
                 GenerateShotVoicesJob::dispatch($aiJob->id)->afterCommit();
 
@@ -279,111 +343,104 @@ class VoiceService
         $user = User::findOrFail($aiJob->user_id);
         $project = Project::with('assets')->findOrFail($aiJob->project_id);
         $episode = Episode::findOrFail($episodeId);
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $pricing = $this->pricingService ?? app(PricingService::class);
+        $walletService = $this->creditWalletService ?? app(CreditWalletService::class);
+        $reservation = CreditReservation::where('ai_job_id', $aiJob->id)->first();
 
-        $this->ensureResonaVoicesSynced();
+        try {
+            $this->ensureResonaVoicesSynced();
 
-        /** @var Storyboard|null $storyboard */
-        $storyboard = $episode->storyboard()
-            ->with([
-                'shots' => fn ($q) => $q->orderBy('order_index'),
-                'shots.activeAudio',
-            ])
-            ->first();
-
-        if (! $storyboard || $storyboard->shots->isEmpty()) {
-            $aiJob->update([
-                'status' => 'FAILED',
-                'progress' => 100,
-                'error_message' => 'Tập này chưa có bảng phân cảnh trong hệ thống.',
-                'finished_at' => now(),
-            ]);
-
-            return;
-        }
-
-        $allSpeakableShots = $storyboard->shots->filter(
-            fn (Shot $shot) => trim((string) $shot->dialogue_text) !== ''
-        )->values();
-
-        $targets = empty($shotNumbers)
-            ? $allSpeakableShots
-            : $allSpeakableShots->filter(
-                fn (Shot $shot) => in_array((int) $shot->shot_number, $shotNumbers, true)
-            )->values();
-
-        if ($targets->isEmpty()) {
-            $aiJob->update([
-                'status' => 'COMPLETED',
-                'progress' => 100,
-                'result_json' => [
-                    'generated_count' => 0,
-                    'audio_ids' => [],
-                    'failed_shots' => [],
-                    'skipped_due_to_quota' => 0,
-                    'skipped_up_to_date' => 0,
-                ],
-                'finished_at' => now(),
-            ]);
-
-            return;
-        }
-
-        $defaultVoice = $this->resolveDefaultVoice($project->target_language ?: 'vi');
-        if (! $defaultVoice) {
-            $aiJob->update([
-                'status' => 'FAILED',
-                'progress' => 100,
-                'error_message' => 'Hệ thống chưa có danh mục giọng đọc khả dụng.',
-                'finished_at' => now(),
-            ]);
-
-            return;
-        }
-
-        $quotaInfo = $this->aiQuotaService->ensureCanGenerateVoice($user, 1);
-        $remainingChars = $quotaInfo['remaining'];
-        $providerId = $aiJob->model?->provider_id
-            ?? AiProvider::firstOrCreate(['provider_name' => 'resona'], ['is_active' => true])->id;
-
-        $totalTargets = $targets->count();
-        $processedCount = 0;
-        $generatedAudioIds = [];
-        $failedShots = [];
-        $skippedDueToQuota = 0;
-        $skippedUpToDate = 0;
-        $attemptNumber = (int) ($aiJob->attempts()->max('attempt_number') ?? 0);
-
-        foreach ($targets as $shot) {
-            /** @var Shot $shot */
-            $existingAudio = ShotAudio::where('ai_job_id', $aiJob->id)
-                ->where('shot_id', $shot->id)
+            /** @var Storyboard|null $storyboard */
+            $storyboard = $episode->storyboard()
+                ->with([
+                    'shots' => fn ($q) => $q->orderBy('order_index'),
+                    'shots.activeAudio',
+                ])
                 ->first();
 
-            if ($existingAudio) {
-                $generatedAudioIds[] = $existingAudio->id;
-                $processedCount++;
+            if (! $storyboard || $storyboard->shots->isEmpty()) {
+                if ($reservation && $reservation->status === 'holding') {
+                    $walletService->releaseCredits($reservation, AiModel::TASK_TTS);
+                }
                 $aiJob->update([
-                    'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
+                    'status' => 'FAILED',
+                    'progress' => 100,
+                    'error_message' => 'Tập này chưa có bảng phân cảnh trong hệ thống.',
+                    'finished_at' => now(),
                 ]);
 
-                continue;
+                return;
             }
 
-            $text = trim((string) $shot->dialogue_text);
-            $charCount = mb_strlen($text, 'UTF-8');
-            $sourceTextHash = hash('sha256', $text);
+            $allSpeakableShots = $storyboard->shots->filter(
+                fn (Shot $shot) => trim((string) $shot->dialogue_text) !== ''
+            )->values();
 
-            [$voice, $speedRate] = $this->resolveShotVoiceAndSpeed($project, $shot, $defaultVoice);
+            $targets = empty($shotNumbers)
+                ? $allSpeakableShots
+                : $allSpeakableShots->filter(
+                    fn (Shot $shot) => in_array((int) $shot->shot_number, $shotNumbers, true)
+                )->values();
 
-            // Khi lồng tiếng hàng loạt (không chỉ định shot cụ thể), bỏ qua câu đã khớp hash + giọng + tốc độ
-            if (empty($shotNumbers) && $shot->activeAudio) {
-                $active = $shot->activeAudio;
-                if (
-                    $active->source_text_hash === $sourceTextHash
-                    && (int) $active->tts_voice_id === (int) $voice->id
-                    && $active->speed_rate === $speedRate
-                ) {
-                    $skippedUpToDate++;
+            if ($targets->isEmpty()) {
+                if ($reservation && $reservation->status === 'holding') {
+                    $walletService->releaseCredits($reservation, AiModel::TASK_TTS);
+                }
+                $aiJob->update([
+                    'status' => 'COMPLETED',
+                    'progress' => 100,
+                    'result_json' => [
+                        'generated_count' => 0,
+                        'audio_ids' => [],
+                        'failed_shots' => [],
+                        'skipped_due_to_quota' => 0,
+                        'skipped_up_to_date' => 0,
+                    ],
+                    'finished_at' => now(),
+                ]);
+
+                return;
+            }
+
+            $defaultVoice = $this->resolveDefaultVoice($project->target_language ?: 'vi');
+            if (! $defaultVoice) {
+                if ($reservation && $reservation->status === 'holding') {
+                    $walletService->releaseCredits($reservation, AiModel::TASK_TTS);
+                }
+                $aiJob->update([
+                    'status' => 'FAILED',
+                    'progress' => 100,
+                    'error_message' => 'Hệ thống chưa có danh mục giọng đọc khả dụng.',
+                    'finished_at' => now(),
+                ]);
+
+                return;
+            }
+
+            $ttsModel = $aiJob->model ?? $this->resolveResonaModel();
+            $quotaInfo = $this->aiQuotaService->ensureCanGenerateVoice($user, 1);
+            $remainingChars = $quotaInfo['remaining'];
+            $providerId = $ttsModel->provider_id
+                ?? AiProvider::firstOrCreate(['provider_name' => 'resona'], ['is_active' => true])->id;
+
+            $totalTargets = $targets->count();
+            $processedCount = 0;
+            $generatedAudioIds = [];
+            $failedShots = [];
+            $skippedDueToQuota = 0;
+            $skippedUpToDate = 0;
+            $creditsCommitted = 0;
+            $attemptNumber = (int) ($aiJob->attempts()->max('attempt_number') ?? 0);
+
+            foreach ($targets as $shot) {
+                /** @var Shot $shot */
+                $existingAudio = ShotAudio::where('ai_job_id', $aiJob->id)
+                    ->where('shot_id', $shot->id)
+                    ->first();
+
+                if ($existingAudio) {
+                    $generatedAudioIds[] = $existingAudio->id;
                     $processedCount++;
                     $aiJob->update([
                         'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
@@ -391,193 +448,300 @@ class VoiceService
 
                     continue;
                 }
-            }
 
-            if ($charCount > $remainingChars) {
-                $skippedDueToQuota++;
+                $text = trim((string) $shot->dialogue_text);
+                $charCount = mb_strlen($text, 'UTF-8');
+                $sourceTextHash = hash('sha256', $text);
+
+                [$voice, $speedRate] = $this->resolveShotVoiceAndSpeed($project, $shot, $defaultVoice);
+
+                // Khi lồng tiếng hàng loạt (không chỉ định shot cụ thể), bỏ qua câu đã khớp hash + giọng + tốc độ
+                if (empty($shotNumbers) && $shot->activeAudio) {
+                    $active = $shot->activeAudio;
+                    if (
+                        $active->source_text_hash === $sourceTextHash
+                        && (int) $active->tts_voice_id === (int) $voice->id
+                        && $active->speed_rate === $speedRate
+                    ) {
+                        $skippedUpToDate++;
+                        $processedCount++;
+                        $aiJob->update([
+                            'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
+                        ]);
+
+                        continue;
+                    }
+                }
+
+                if ($charCount > $remainingChars) {
+                    $skippedDueToQuota++;
+                    $processedCount++;
+                    $aiJob->update([
+                        'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
+                    ]);
+
+                    continue;
+                }
+
+                $breakdown = $pricing->estimateBreakdown($ttsModel, $charCount);
+                $shotCredits = (int) $breakdown['credits'];
+                $shotProviderCostVnd = (float) $breakdown['provider_cost_vnd'];
+
+                $attemptNumber++;
+                $startedAtHr = hrtime(true);
+
+                try {
+                    $guard->ensureCanRunModel($ttsModel);
+
+                    if ($shotCredits > 0 && $reservation !== null) {
+                        $reservation = $walletService->ensureActiveHoldingReservation(
+                            $user,
+                            $aiJob,
+                            $reservation,
+                            $shotCredits,
+                            $shotCredits,
+                            "tts_shot_{$shot->id}_att_{$attemptNumber}"
+                        );
+                    }
+
+                    $ttsResult = $this->resonaService->synthesize(
+                        $voice->provider_voice_id,
+                        $text,
+                        $project->target_language ?: 'vi',
+                        $speedRate
+                    );
+
+                    $stored = $this->storeAudioFile(
+                        $project,
+                        $shot,
+                        $ttsResult['audio_bytes'],
+                        $ttsResult['extension']
+                    );
+                    $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
+
+                    AiJobAttempt::create([
+                        'job_id' => $aiJob->id,
+                        'attempt_number' => $attemptNumber,
+                        'provider_id' => $providerId,
+                        'response_code' => '200',
+                        'error_message' => null,
+                        'execution_time_ms' => $elapsedMs,
+                    ]);
+
+                    $previousAudio = $shot->activeAudio;
+
+                    try {
+                        $shotAudio = DB::transaction(function () use (
+                            $aiJob,
+                            $user,
+                            $project,
+                            $shot,
+                            $stored,
+                            $voice,
+                            $speedRate,
+                            $sourceTextHash,
+                            $charCount,
+                            $ttsResult,
+                            $ttsModel,
+                            $providerId,
+                            $reservation,
+                            $shotCredits,
+                            $shotProviderCostVnd,
+                            $walletService,
+                            $guard
+                        ) {
+                            if ($reservation !== null && $shotCredits > 0) {
+                                $walletService->commitCredits(
+                                    $reservation,
+                                    $shotCredits,
+                                    AiModel::TASK_TTS,
+                                    $shotProviderCostVnd,
+                                    "tts_commit_{$aiJob->id}_shot_{$shot->id}"
+                                );
+                            }
+
+                            $audio = ShotAudio::create([
+                                'shot_id' => $shot->id,
+                                'audio_url' => $stored['url'],
+                                'cloudinary_public_id' => $stored['public_id'],
+                                'tts_voice_id' => $voice->id,
+                                'speed_rate' => $speedRate,
+                                'source_text_hash' => $sourceTextHash,
+                                'char_count' => $charCount,
+                                'audio_duration_seconds' => $ttsResult['duration_seconds'],
+                                'ai_job_id' => $aiJob->id,
+                            ]);
+
+                            $syncedDuration = min(
+                                60.0,
+                                max((float) $shot->duration_seconds, (float) ceil((float) $ttsResult['duration_seconds'] + 0.4))
+                            );
+
+                            $shot->update([
+                                'active_audio_id' => $audio->id,
+                                'duration_seconds' => $syncedDuration,
+                            ]);
+
+                            $this->aiQuotaService->consumeVoiceChars(
+                                $user,
+                                $charCount,
+                                $project->id,
+                                "tts_shot_audio_{$audio->id}",
+                                $aiJob->id
+                            );
+
+                            $guard->recordUsageSuccess([
+                                'user_id' => $user->id,
+                                'project_id' => $project->id,
+                                'provider_id' => $providerId,
+                                'model_id' => $ttsModel->id,
+                                'ai_job_id' => $aiJob->id,
+                                'task_type' => AiModel::TASK_TTS,
+                                'credits_charged' => $shotCredits,
+                                'provider_cost_vnd' => $shotProviderCostVnd,
+                            ]);
+
+                            return $audio;
+                        });
+                    } catch (\Throwable $persistError) {
+                        $this->cleanupStoredAudio($stored['public_id'] ?? null);
+                        throw $persistError;
+                    }
+
+                    if ($previousAudio && $previousAudio->id !== $shotAudio->id) {
+                        if ($previousAudio->cloudinary_public_id && ! str_starts_with($previousAudio->cloudinary_public_id, 'local:')) {
+                            try {
+                                $this->cloudinaryService->deleteAudio($previousAudio->cloudinary_public_id);
+                            } catch (\Throwable) {
+                                // Bỏ qua lỗi dọn file cũ để không làm gián đoạn luồng chính
+                            }
+                        }
+                        $previousAudio->delete();
+                    }
+
+                    $remainingChars -= $charCount;
+                    $creditsCommitted += $shotCredits;
+                    $generatedAudioIds[] = $shotAudio->id;
+                } catch (AiServiceUnavailableException $e) {
+                    $failedShots[] = [
+                        'shot_number' => (int) $shot->shot_number,
+                        'error' => $e->getMessage(),
+                    ];
+                    break;
+                } catch (QuotaExceededException $e) {
+                    $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
+                    AiJobAttempt::create([
+                        'job_id' => $aiJob->id,
+                        'attempt_number' => $attemptNumber,
+                        'provider_id' => $providerId,
+                        'response_code' => '403',
+                        'error_message' => $e->getMessage(),
+                        'execution_time_ms' => $elapsedMs,
+                    ]);
+
+                    $skippedDueToQuota++;
+                } catch (\Throwable $e) {
+                    $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
+                    AiJobAttempt::create([
+                        'job_id' => $aiJob->id,
+                        'attempt_number' => $attemptNumber,
+                        'provider_id' => $providerId,
+                        'response_code' => $this->extractErrorCode($e),
+                        'error_message' => $e->getMessage(),
+                        'execution_time_ms' => $elapsedMs,
+                    ]);
+
+                    $guard->recordUsageFailure([
+                        'user_id' => $user->id,
+                        'project_id' => $project->id,
+                        'provider_id' => $providerId,
+                        'model_id' => $ttsModel->id,
+                        'ai_job_id' => $aiJob->id,
+                        'task_type' => AiModel::TASK_TTS,
+                        'error_message' => $e->getMessage(),
+                    ]);
+
+                    $failedShots[] = [
+                        'shot_number' => (int) $shot->shot_number,
+                        'error' => $e->getMessage(),
+                    ];
+                }
+
                 $processedCount++;
                 $aiJob->update([
                     'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
                 ]);
-
-                continue;
             }
 
-            $attemptNumber++;
-            $startedAtHr = hrtime(true);
-
-            try {
-                $ttsResult = $this->resonaService->synthesize(
-                    $voice->provider_voice_id,
-                    $text,
-                    $project->target_language ?: 'vi',
-                    $speedRate
-                );
-
-                $stored = $this->storeAudioFile(
-                    $project,
-                    $shot,
-                    $ttsResult['audio_bytes'],
-                    $ttsResult['extension']
-                );
-                $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
-
-                AiJobAttempt::create([
-                    'job_id' => $aiJob->id,
-                    'attempt_number' => $attemptNumber,
-                    'provider_id' => $providerId,
-                    'response_code' => '200',
-                    'error_message' => null,
-                    'execution_time_ms' => $elapsedMs,
-                ]);
-
-                $previousAudio = $shot->activeAudio;
-
-                try {
-                    $shotAudio = DB::transaction(function () use (
-                        $aiJob,
-                        $user,
-                        $project,
-                        $shot,
-                        $stored,
-                        $voice,
-                        $speedRate,
-                        $sourceTextHash,
-                        $charCount,
-                        $ttsResult
-                    ) {
-                        $audio = ShotAudio::create([
-                            'shot_id' => $shot->id,
-                            'audio_url' => $stored['url'],
-                            'cloudinary_public_id' => $stored['public_id'],
-                            'tts_voice_id' => $voice->id,
-                            'speed_rate' => $speedRate,
-                            'source_text_hash' => $sourceTextHash,
-                            'char_count' => $charCount,
-                            'audio_duration_seconds' => $ttsResult['duration_seconds'],
-                            'ai_job_id' => $aiJob->id,
-                        ]);
-
-                        $syncedDuration = min(
-                            60.0,
-                            max((float) $shot->duration_seconds, (float) ceil((float) $ttsResult['duration_seconds'] + 0.4))
-                        );
-
-                        $shot->update([
-                            'active_audio_id' => $audio->id,
-                            'duration_seconds' => $syncedDuration,
-                        ]);
-
-                        $this->aiQuotaService->consumeVoiceChars(
-                            $user,
-                            $charCount,
-                            $project->id,
-                            "tts_shot_audio_{$audio->id}",
-                            $aiJob->id
-                        );
-
-                        return $audio;
-                    });
-                } catch (\Throwable $persistError) {
-                    $this->cleanupStoredAudio($stored['public_id'] ?? null);
-                    throw $persistError;
+            $creditsRefunded = 0;
+            if ($reservation !== null) {
+                $freshReservation = $reservation->fresh();
+                $creditsRefunded = (int) ($freshReservation?->held_amount ?? 0);
+                if ($creditsRefunded > 0 || $freshReservation?->status === 'holding') {
+                    $walletService->releaseCredits($freshReservation, AiModel::TASK_TTS);
                 }
-
-                if ($previousAudio && $previousAudio->id !== $shotAudio->id) {
-                    if ($previousAudio->cloudinary_public_id && ! str_starts_with($previousAudio->cloudinary_public_id, 'local:')) {
-                        try {
-                            $this->cloudinaryService->deleteAudio($previousAudio->cloudinary_public_id);
-                        } catch (\Throwable) {
-                            // Bỏ qua lỗi dọn file cũ để không làm gián đoạn luồng chính
-                        }
-                    }
-                    $previousAudio->delete();
-                }
-
-                $remainingChars -= $charCount;
-                $generatedAudioIds[] = $shotAudio->id;
-            } catch (QuotaExceededException $e) {
-                $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
-                AiJobAttempt::create([
-                    'job_id' => $aiJob->id,
-                    'attempt_number' => $attemptNumber,
-                    'provider_id' => $providerId,
-                    'response_code' => '403',
-                    'error_message' => $e->getMessage(),
-                    'execution_time_ms' => $elapsedMs,
-                ]);
-
-                $skippedDueToQuota++;
-            } catch (\Throwable $e) {
-                $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
-                AiJobAttempt::create([
-                    'job_id' => $aiJob->id,
-                    'attempt_number' => $attemptNumber,
-                    'provider_id' => $providerId,
-                    'response_code' => $this->extractErrorCode($e),
-                    'error_message' => $e->getMessage(),
-                    'execution_time_ms' => $elapsedMs,
-                ]);
-
-                $failedShots[] = [
-                    'shot_number' => (int) $shot->shot_number,
-                    'error' => $e->getMessage(),
-                ];
             }
 
-            $processedCount++;
+            if (! empty($generatedAudioIds)) {
+                $totalDuration = (float) $storyboard->shots()->sum('duration_seconds');
+                $storyboard->update(['total_duration_seconds' => round($totalDuration, 2)]);
+            }
+
+            $allFailed = empty($generatedAudioIds) && ! empty($failedShots);
+            $quotaExhaustedAll = empty($generatedAudioIds) && $skippedDueToQuota > 0 && $skippedUpToDate === 0;
+            $isFailed = $allFailed || $quotaExhaustedAll;
+
+            $errorMessage = null;
+            if ($allFailed) {
+                $errorMessage = $failedShots[0]['error'] ?? 'Không thể tạo giọng đọc bằng Resona.';
+            } elseif ($quotaExhaustedAll) {
+                $errorMessage = 'Số ký tự còn lại trong chu kỳ không đủ để đọc các câu đã chọn.';
+            } elseif (! empty($failedShots)) {
+                $errorMessage = $failedShots[0]['error'] ?? null;
+            }
+
             $aiJob->update([
-                'progress' => min(99, (int) floor(($processedCount / max(1, $totalTargets)) * 100)),
+                'status' => $isFailed ? 'FAILED' : 'COMPLETED',
+                'progress' => 100,
+                'error_message' => $errorMessage,
+                'result_json' => [
+                    'generated_count' => count($generatedAudioIds),
+                    'audio_ids' => $generatedAudioIds,
+                    'failed_shots' => $failedShots,
+                    'skipped_due_to_quota' => $skippedDueToQuota,
+                    'skipped_up_to_date' => $skippedUpToDate,
+                    'credits_committed' => $creditsCommitted,
+                    'credits_refunded' => $creditsRefunded,
+                ],
+                'finished_at' => now(),
             ]);
+
+            DB::table('activity_logs')->insert([
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'action' => 'GENERATE_SHOT_VOICES',
+                'entity_name' => 'shot_audios',
+                'entity_id' => (string) $storyboard->id,
+                'meta_json' => json_encode([
+                    'ai_job_id' => $aiJob->id,
+                    'episode_id' => $episode->id,
+                    'generated_count' => count($generatedAudioIds),
+                    'failed_count' => count($failedShots),
+                    'skipped_due_to_quota' => $skippedDueToQuota,
+                    'credits_committed' => $creditsCommitted,
+                ]),
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            if ($reservation !== null) {
+                $freshReservation = $reservation->fresh();
+                if ($freshReservation && $freshReservation->status === 'holding') {
+                    $walletService->releaseCredits($freshReservation, AiModel::TASK_TTS);
+                }
+            }
+
+            throw $e;
         }
-
-        if (! empty($generatedAudioIds)) {
-            $totalDuration = (float) $storyboard->shots()->sum('duration_seconds');
-            $storyboard->update(['total_duration_seconds' => round($totalDuration, 2)]);
-        }
-
-        $allFailed = empty($generatedAudioIds) && ! empty($failedShots);
-        $quotaExhaustedAll = empty($generatedAudioIds) && $skippedDueToQuota > 0 && $skippedUpToDate === 0;
-        $isFailed = $allFailed || $quotaExhaustedAll;
-
-        $errorMessage = null;
-        if ($allFailed) {
-            $errorMessage = $failedShots[0]['error'] ?? 'Không thể tạo giọng đọc bằng Resona.';
-        } elseif ($quotaExhaustedAll) {
-            $errorMessage = 'Số ký tự còn lại trong chu kỳ không đủ để đọc các câu đã chọn.';
-        } elseif (! empty($failedShots)) {
-            $errorMessage = $failedShots[0]['error'] ?? null;
-        }
-
-        $aiJob->update([
-            'status' => $isFailed ? 'FAILED' : 'COMPLETED',
-            'progress' => 100,
-            'error_message' => $errorMessage,
-            'result_json' => [
-                'generated_count' => count($generatedAudioIds),
-                'audio_ids' => $generatedAudioIds,
-                'failed_shots' => $failedShots,
-                'skipped_due_to_quota' => $skippedDueToQuota,
-                'skipped_up_to_date' => $skippedUpToDate,
-            ],
-            'finished_at' => now(),
-        ]);
-
-        DB::table('activity_logs')->insert([
-            'user_id' => $user->id,
-            'project_id' => $project->id,
-            'action' => 'GENERATE_SHOT_VOICES',
-            'entity_name' => 'shot_audios',
-            'entity_id' => (string) $storyboard->id,
-            'meta_json' => json_encode([
-                'ai_job_id' => $aiJob->id,
-                'episode_id' => $episode->id,
-                'generated_count' => count($generatedAudioIds),
-                'failed_count' => count($failedShots),
-                'skipped_due_to_quota' => $skippedDueToQuota,
-            ]),
-            'created_at' => now(),
-        ]);
     }
 
     private function cleanupStoredAudio(?string $publicId): void
@@ -601,6 +765,12 @@ class VoiceService
 
     private function resolveResonaModel(): AiModel
     {
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $configured = $guard->resolveTaskModel(AiModel::TASK_TTS, null, 'resona');
+        if ($configured !== null) {
+            return $configured;
+        }
+
         $provider = AiProvider::firstOrCreate(
             ['provider_name' => 'resona'],
             ['is_active' => true]
@@ -614,8 +784,11 @@ class VoiceService
             [
                 'display_name' => 'Resona TTS v2',
                 'model_type' => 'tts',
+                'task_type' => AiModel::TASK_TTS,
+                'driver_key' => 'resona',
                 'tier' => null,
                 'credits_per_unit' => 1,
+                'pricing_unit' => 'per_1k_chars',
                 'is_active' => true,
             ]
         );

@@ -1,0 +1,528 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AiModel;
+use App\Models\AiProvider;
+use App\Models\CreditPackage;
+use App\Models\CreditWallet;
+use App\Models\Episode;
+use App\Models\Plan;
+use App\Models\Project;
+use App\Models\ProjectAsset;
+use App\Models\ProjectContext;
+use App\Models\Scene;
+use App\Models\ScriptVersion;
+use App\Models\Shot;
+use App\Models\ShotImageVariant;
+use App\Models\ShotVideoVariant;
+use App\Models\Storyboard;
+use App\Models\StorytellingStyle;
+use App\Models\SystemSetting;
+use App\Models\TtsVoice;
+use App\Models\User;
+use App\Models\UserQuota;
+use App\Models\VisualStyle;
+use App\Services\Ai\PricingService;
+use App\Services\Plan\PlanService;
+use Database\Seeders\AiCatalogSeeder;
+use Database\Seeders\CreditPackageSeeder;
+use Database\Seeders\PlanSeeder;
+use Database\Seeders\SystemSettingSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class AiModelCreditManagementTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function seedEnvironment(int $planCredits = 500): array
+    {
+        $this->seed([
+            SystemSettingSeeder::class,
+            PlanSeeder::class,
+            CreditPackageSeeder::class,
+            AiCatalogSeeder::class,
+        ]);
+
+        config([
+            'services.gemini.api_key' => 'test-gemini-key',
+            'services.cloudflare.account_id' => 'test-cf-account',
+            'services.cloudflare.api_token' => 'test-cf-token',
+            'services.image.provider' => 'cloudflare',
+            'services.kie.key' => 'test-kie-key',
+            'services.resona.base_url' => 'https://resona.live',
+            'services.resona.api_key' => 'test-resona-key',
+            'services.json2video.key' => 'test-j2v-key',
+            'services.vietqr.bank_id' => 'MB',
+            'services.vietqr.account_no' => '0123456789',
+            'services.vietqr.webhook_api_key' => 'test-webhook-key',
+            'cloudinary.url' => '',
+        ]);
+
+        Storage::fake('public');
+
+        $admin = User::factory()->create([
+            'role' => User::ROLE_ADMIN,
+            'status' => User::STATUS_ACTIVE,
+            'email_verified_at' => now(),
+        ]);
+
+        $plan = Plan::where('code', 'pro')->firstOrFail();
+        $user = User::factory()->create([
+            'role' => User::ROLE_USER,
+            'status' => User::STATUS_ACTIVE,
+            'email_verified_at' => now(),
+        ]);
+
+        UserQuota::create([
+            'user_id' => $user->id,
+            'current_plan_id' => $plan->id,
+            'cycle_start_date' => now()->toDateString(),
+            'cycle_end_date' => now()->addDays(30)->toDateString(),
+            'last_daily_reset' => now()->toDateString(),
+        ]);
+
+        $wallet = CreditWallet::create([
+            'user_id' => $user->id,
+            'plan_credits' => $planCredits,
+            'usable_credits' => 0,
+        ]);
+
+        $vs = VisualStyle::create(['name' => 'Cinema', 'style_prompt' => 'cinema', 'sort_order' => 1, 'is_active' => true]);
+        $ss = StorytellingStyle::create(['name' => 'Drama', 'narration_prompt' => 'drama', 'sort_order' => 1, 'is_active' => true]);
+
+        $project = Project::create([
+            'user_id' => $user->id,
+            'project_type' => 'Novel',
+            'title' => 'Tấm Cám',
+            'genre' => 'Cổ tích',
+            'visual_style_id' => $vs->id,
+            'storytelling_style_id' => $ss->id,
+            'target_language' => 'vi',
+            'aspect_ratio' => '16:9',
+            'status' => 'draft',
+        ]);
+
+        $hero = ProjectAsset::create([
+            'project_id' => $project->id,
+            'asset_type' => 'character',
+            'name' => 'Tấm',
+            'description' => 'Cô gái hiền hậu mặc áo tứ thân.',
+        ]);
+
+        $episode = Episode::create([
+            'project_id' => $project->id,
+            'episode_number' => 1,
+            'title' => 'Tập 1',
+        ]);
+
+        $version = ScriptVersion::create([
+            'episode_id' => $episode->id,
+            'version_number' => 1,
+            'source' => 'manual',
+            'created_by' => $user->id,
+        ]);
+        $episode->update(['active_script_version_id' => $version->id]);
+
+        $scene = Scene::create([
+            'script_version_id' => $version->id,
+            'scene_order' => 1,
+            'title' => 'Cảnh 1',
+        ]);
+
+        $storyboard = Storyboard::create([
+            'episode_id' => $episode->id,
+            'script_version_id' => $version->id,
+            'total_scenes' => 1,
+            'total_shots' => 1,
+            'total_duration_seconds' => 4,
+        ]);
+
+        $shot = Shot::create([
+            'storyboard_id' => $storyboard->id,
+            'scene_id' => $scene->id,
+            'shot_number' => 1,
+            'order_index' => 1,
+            'description' => 'Tấm nhìn xuống giếng.',
+            'visual_prompt' => 'Tam looking into the well',
+            'motion_prompt' => 'Subtle breeze moves hair',
+            'shot_size' => 'Trung cảnh',
+            'camera_movement' => 'Đẩy chậm vào',
+            'dialogue_kind' => 'dialogue',
+            'speaker_asset_id' => $hero->id,
+            'speaker_name' => 'Tấm',
+            'dialogue_text' => 'Bống ơi lên ăn cơm vàng cơm bạc nhà ta.',
+            'duration_seconds' => 4,
+        ]);
+        $shot->assets()->attach($hero->id);
+
+        TtsVoice::create([
+            'provider_voice_id' => 'resona-vi-female-1',
+            'label' => 'Mai Phương',
+            'gender' => 'female',
+            'language' => 'vi',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
+        return compact('admin', 'user', 'wallet', 'project', 'hero', 'episode', 'storyboard', 'shot');
+    }
+
+    public function test_checklist_1_kill_switch_blocks_all_ai_endpoints_with_503_and_preserves_credits(): void
+    {
+        $env = $this->seedEnvironment(200);
+        Sanctum::actingAs($env['admin']);
+
+        // Admin turns off app_ai_enabled
+        $this->putJson('/api/admin/ai/settings', [
+            'app_ai_enabled' => false,
+            'maintenance_message' => 'Hệ thống AI đang bảo trì nâng cấp.',
+        ])->assertOk()
+            ->assertJsonPath('data.app_ai_enabled', false);
+
+        Sanctum::actingAs($env['user']);
+
+        $this->postJson("/api/v1/projects/{$env['project']->id}/script-assistant/messages", [
+            'message' => 'Viết tập 1',
+        ])->assertStatus(503)
+            ->assertJsonPath('code', 'ai_service_unavailable')
+            ->assertJsonPath('reason', 'maintenance');
+
+        $this->postJson("/api/v1/projects/{$env['project']->id}/characters/{$env['hero']->id}/generate-image", [
+            'tier' => 'standard',
+        ])->assertStatus(503);
+
+        $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/frames/generate", [
+            'tier' => 'standard',
+            'shot_numbers' => [1],
+        ])->assertStatus(503);
+
+        $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/voice/generate", [
+            'shot_numbers' => [1],
+        ])->assertStatus(503);
+
+        $img = ShotImageVariant::create([
+            'shot_id' => $env['shot']->id,
+            'image_url' => 'https://example.com/frame.png',
+            'cloudinary_public_id' => 'demo/frame',
+            'prompt_used' => 'frame',
+            'tier' => 'standard',
+        ]);
+        $env['shot']->update(['active_image_variant_id' => $img->id]);
+
+        $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/video/generate", [
+            'shot_numbers' => [1],
+            'model_code' => 'json2video-motion',
+        ])->assertStatus(503);
+
+        $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/video/export")
+            ->assertStatus(503);
+
+        // Wallet credits untouched
+        $this->assertSame(200, $env['wallet']->fresh()->availableCredits());
+    }
+
+    public function test_checklist_2_admin_no_code_model_creation_calculates_credits_from_provider_cost(): void
+    {
+        $env = $this->seedEnvironment();
+        Sanctum::actingAs($env['admin']);
+
+        $res = $this->postJson('/api/admin/ai/models', [
+            'task_type' => 'portrait',
+            'driver_key' => 'kie',
+            'model_code' => 'nano-banana-pro',
+            'display_name' => 'Nano Banana Pro Portrait',
+            'provider_cost_vnd' => 400,
+            'pricing_unit' => 'per_clip',
+            'is_default_for_task' => true,
+        ])->assertCreated()
+            ->assertJsonPath('data.credits_per_unit', 45)
+            ->assertJsonPath('data.is_default_for_task', true)
+            ->assertJsonPath('data.task_type', 'portrait');
+
+        $model = AiModel::findOrFail($res->json('data.id'));
+        $this->assertSame(45, app(PricingService::class)->estimateCredits($model, 1));
+
+        // Verify TTS exact-before-ceil calculation: 90đ / 1,000 chars -> 100 chars = ceil(9 / 9) = 1 Credit
+        $ttsModel = AiModel::where('model_code', 'resona-tts-v2')->firstOrFail();
+        $this->assertSame(1, app(PricingService::class)->estimateCredits($ttsModel, 100));
+        $this->assertSame(5, app(PricingService::class)->estimateCredits($ttsModel, 450)); // 450/1000 * 90 = 40.5đ; 40.5/9 = 4.5 -> 5 Credits
+    }
+
+    public function test_checklist_3_provider_budget_exhaustion_blocks_requests_with_503(): void
+    {
+        $env = $this->seedEnvironment(300);
+        $kieProvider = AiProvider::where('provider_name', 'kie')->firstOrFail();
+
+        Sanctum::actingAs($env['admin']);
+        $this->putJson("/api/admin/ai/providers/{$kieProvider->id}", [
+            'monthly_budget_vnd' => 100,
+        ])->assertOk();
+
+        // Simulate used budget already hitting 100đ
+        $kieProvider->update(['used_budget_vnd' => 100]);
+
+        Sanctum::actingAs($env['user']);
+        $this->postJson("/api/v1/projects/{$env['project']->id}/characters/{$env['hero']->id}/generate-image", [
+            'tier' => 'standard',
+        ])->assertStatus(503)
+            ->assertJsonPath('code', 'ai_service_unavailable')
+            ->assertJsonPath('reason', 'low_credit');
+
+        $this->assertSame('low_credit', $kieProvider->fresh()->health_status);
+        $this->assertSame(300, $env['wallet']->fresh()->availableCredits());
+    }
+
+    public function test_checklist_4_5_7_unified_credit_reserve_commit_release_chat_0_credits_and_admin_usage(): void
+    {
+        $env = $this->seedEnvironment(200);
+
+        // Make json2video-assemble priced (200đ / job -> ceil(200/9) = 23 Credits) to test Stage 8b credit billing too
+        $assembleModel = AiModel::where('model_code', 'json2video-assemble')->firstOrFail();
+        $assembleModel->update([
+            'provider_cost_vnd' => 200,
+            'credits_per_unit' => 23,
+            'config_json' => ['is_free_test' => false, 'driver' => 'json2video_assemble'],
+        ]);
+
+        Http::fake([
+            // Gemini Script Chat
+            'https://generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [[
+                        'text' => json_encode(['reply' => 'Đã cập nhật kịch bản.']),
+                    ]]],
+                ]],
+            ], 200),
+            // Kie Portrait (nano-banana-3 -> 12 Credits, cost 100đ)
+            'https://api.kie.ai/api/v1/jobs/createTask' => Http::response(['code' => 200, 'data' => ['taskId' => 'kie-p-1']], 200),
+            'https://api.kie.ai/api/v1/jobs/recordInfo*' => Http::response([
+                'code' => 200,
+                'data' => ['taskId' => 'kie-p-1', 'state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.ai/p1.png']])],
+            ], 200),
+            'https://cdn.kie.ai/p1.png' => Http::response('portrait-png', 200, ['Content-Type' => 'image/png']),
+            // Cloudflare Frame (flux-1-schnell -> 6 Credits, cost 50đ): 1st succeeds, 2nd fails 500 for release test
+            'https://api.cloudflare.com/*' => Http::sequence()
+                ->push(['result' => ['image' => base64_encode('frame-png')], 'success' => true], 200)
+                ->push(['errors' => [['message' => 'Cloudflare model quota error']]], 500),
+            // Resona TTS (resona-tts-v2 -> 1 Credit for 42 chars, cost 3.78đ)
+            'https://resona.live/api/v2/text-to-speech' => Http::response(['request_id' => 'tts-1'], 200),
+            'https://resona.live/api/v2/text-to-speech/tts-1' => Http::response([
+                'status' => 'completed',
+                'audio_urls' => ['https://resona.live/audio/tts-1.mp3'],
+            ], 200),
+            'https://resona.live/audio/tts-1.mp3' => Http::response(str_repeat("\xFF\xFB\x90\x00", 2000), 200, ['Content-Type' => 'audio/mpeg']),
+            // JSON2Video Export (json2video-assemble -> 23 Credits, cost 200đ)
+            'https://api.json2video.com/v2/movies' => Http::response(['project' => 'j2v-exp-1'], 200),
+            'https://api.json2video.com/v2/movies?project=j2v-exp-1' => Http::response([
+                'movie' => ['status' => 'done', 'url' => 'https://cdn.json2video.com/final.mp4', 'duration' => 5.0],
+            ], 200),
+            'https://cdn.json2video.com/final.mp4' => Http::response('final-mp4-bytes', 200, ['Content-Type' => 'video/mp4']),
+        ]);
+
+        Sanctum::actingAs($env['user']);
+
+        // Checklist 5: Chat Gemini consumes 0 Credits, 1 daily chat, logs to ai_usage_logs
+        $this->postJson("/api/v1/projects/{$env['project']->id}/script-assistant/messages", [
+            'message' => 'Gợi ý tình tiết cao trào',
+        ])->assertOk();
+        $this->assertSame(200, $env['wallet']->fresh()->availableCredits());
+        $this->assertDatabaseHas('ai_usage_logs', [
+            'task_type' => 'chat',
+            'credits_charged' => 0,
+            'provider_cost_vnd' => 15.00,
+            'status' => 'success',
+        ]);
+
+        // Checklist 4A: Stage 4 Portrait (12 Credits)
+        $this->postJson("/api/v1/projects/{$env['project']->id}/characters/{$env['hero']->id}/generate-image", [
+            'tier' => 'standard',
+        ])->assertCreated();
+        $this->assertSame(188, $env['wallet']->fresh()->availableCredits());
+        $this->assertDatabaseHas('credit_transactions', ['type' => 'COMMIT', 'task_type' => 'portrait']);
+
+        // Checklist 4B: Stage 6 Frame (6 Credits)
+        $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/frames/generate", [
+            'tier' => 'standard',
+            'shot_numbers' => [1],
+        ])->assertStatus(202);
+        $this->assertSame(182, $env['wallet']->fresh()->availableCredits());
+        $this->assertDatabaseHas('credit_transactions', ['type' => 'COMMIT', 'task_type' => 'frame']);
+
+        // Checklist 4C: Stage 7 TTS (1 Credit for ~42 chars)
+        $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/voice/generate", [
+            'shot_numbers' => [1],
+        ])->assertStatus(202);
+        $this->assertSame(181, $env['wallet']->fresh()->availableCredits());
+        $this->assertDatabaseHas('credit_transactions', ['type' => 'COMMIT', 'task_type' => 'tts']);
+
+        // Checklist 4D: Stage 8b Export (23 Credits)
+        $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/video/export")
+            ->assertStatus(202);
+        $this->assertSame(158, $env['wallet']->fresh()->availableCredits());
+        $this->assertDatabaseHas('credit_transactions', ['type' => 'COMMIT', 'task_type' => 'export']);
+
+        // Checklist 4E: Error handling -> Release refund back to user wallet + logs error (2nd Cloudflare call returns 500)
+        $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/frames/generate", [
+            'tier' => 'standard',
+            'shot_numbers' => [1],
+        ])->assertStatus(202);
+        // Credits remain 158 (6 credits released!)
+        $this->assertSame(158, $env['wallet']->fresh()->availableCredits());
+        $this->assertDatabaseHas('ai_usage_logs', ['task_type' => 'frame', 'status' => 'failed']);
+
+        // Checklist 7: Admin analytics & transactions dashboard
+        Sanctum::actingAs($env['admin']);
+        $usageRes = $this->getJson('/api/admin/ai/usage')->assertOk();
+        // Total credits charged = 12 (portrait) + 6 (frame) + 1 (tts) + 23 (export) = 42
+        $this->assertSame(42, $usageRes->json('data.summary.total_credits_charged'));
+        $this->assertSame(1, $usageRes->json('data.summary.failed_requests'));
+        $this->assertNotEmpty($usageRes->json('data.recent_errors'));
+
+        $this->getJson('/api/admin/credits/transactions')
+            ->assertOk()
+            ->assertJsonStructure(['data', 'meta']);
+    }
+
+    public function test_checklist_6_credit_package_topup_via_vietqr_webhook_credits_wallet_and_deduplicates(): void
+    {
+        $env = $this->seedEnvironment(30);
+        $pkg = CreditPackage::where('code', 'topup-1000')->firstOrFail();
+
+        Sanctum::actingAs($env['user']);
+        $orderRes = $this->postJson('/api/v1/credits/orders', [
+            'package_code' => $pkg->code,
+        ])->assertCreated();
+
+        $orderCode = (string) $orderRes->json('order.order_code');
+        $this->assertStringStartsWith('TOP', $orderCode);
+
+        $webhookPayload = [
+            'id' => 99001,
+            'transferType' => 'in',
+            'accountNumber' => '0123456789',
+            'transferAmount' => 10000,
+            'content' => "Thanh toan {$orderCode}",
+        ];
+
+        $this->withHeaders(['X-Api-Key' => 'test-webhook-key'])
+            ->postJson('/api/v1/webhooks/vietqr', $webhookPayload)
+            ->assertOk()
+            ->assertJsonPath('status', 'paid')
+            ->assertJsonPath('results.0.order_code', $orderCode);
+
+        $wallet = $env['wallet']->fresh();
+        $this->assertSame(30, (int) $wallet->plan_credits);
+        $this->assertSame(1000, (int) $wallet->usable_credits);
+
+        // Sending duplicate transaction is safely ignored
+        $this->withHeaders(['X-Api-Key' => 'test-webhook-key'])
+            ->postJson('/api/v1/webhooks/vietqr', $webhookPayload)
+            ->assertOk()
+            ->assertJsonPath('status', 'duplicate_ignored');
+
+        $this->assertSame(1000, (int) $wallet->fresh()->usable_credits);
+    }
+
+    public function test_stage_6_and_stage_8_prompt_cleanup_deduplicates_tokens_and_translates_vietnamese_context(): void
+    {
+        $env = $this->seedEnvironment(200);
+        ProjectContext::create([
+            'project_id' => $env['project']->id,
+            'era' => 'Thời kỳ phong kiến cổ tích Việt Nam',
+            'place' => 'Làng chài ven biển nghèo',
+            'costume' => 'Áo vải thô dân gian',
+            'architecture' => 'Nhà tranh vách đất',
+            'negative_prompt' => 'modern architecture, deformed hands, watermark, text, blurry',
+        ]);
+
+        $env['shot']->update([
+            'shot_size' => 'Viễn cảnh',
+            'camera_movement' => 'Nâng máy chậm',
+            'visual_prompt' => 'Extreme wide establishing shot of a weathered thatched cottage beside a gnarled starfruit tree',
+            'motion_prompt' => 'Slow vertical crane up. Atmospheric morning mist slowly drifting across the rustic courtyard',
+        ]);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [[
+                        'text' => 'era: Feudal rural Vietnam, setting: Poor coastal fishing village, costume: Rustic peasant fabric, architecture: Thatched mud-wall cottage',
+                    ]]],
+                ]],
+            ], 200),
+            'https://api.cloudflare.com/*' => Http::response([
+                'result' => ['image' => base64_encode('frame-clean-png')],
+                'success' => true,
+            ], 200),
+            'https://api.json2video.com/v2/movies' => Http::response(['project' => 'j2v-clean-1'], 200),
+            'https://api.json2video.com/v2/movies?project=j2v-clean-1' => Http::response([
+                'movie' => ['status' => 'done', 'url' => 'https://cdn.json2video.com/clean.mp4', 'duration' => 4.0],
+            ], 200),
+            'https://cdn.json2video.com/clean.mp4' => Http::response('clean-mp4-bytes', 200, ['Content-Type' => 'video/mp4']),
+        ]);
+
+        Sanctum::actingAs($env['user']);
+
+        // Stage 6 Frame: shot_size not duplicated, Vietnamese context translated to English, Avoid tokens deduplicated
+        $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/frames/generate", [
+            'tier' => 'standard',
+            'shot_numbers' => [1],
+        ])->assertStatus(202);
+
+        $frameVariant = ShotImageVariant::where('shot_id', $env['shot']->id)->latest('id')->firstOrFail();
+        $framePrompt = (string) $frameVariant->prompt_used;
+        $this->assertSame(1, substr_count(strtolower($framePrompt), 'extreme wide establishing shot'));
+        $this->assertStringContainsString('Feudal rural Vietnam', $framePrompt);
+        $this->assertStringNotContainsString('Thời kỳ phong kiến', $framePrompt);
+        $avoidFrame = explode('Avoid:', $framePrompt)[1] ?? '';
+        $this->assertSame(1, substr_count(strtolower($avoidFrame), 'deformed hands'));
+        $this->assertSame(1, substr_count(strtolower($avoidFrame), 'blurry'));
+
+        // Stage 8 Video: Camera not duplicated when motion_prompt already specifies it, Avoid tokens deduplicated
+        $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/video/generate", [
+            'shot_numbers' => [1],
+            'model_code' => 'json2video-motion',
+        ])->assertStatus(202);
+
+        $videoVariant = ShotVideoVariant::where('shot_id', $env['shot']->id)->latest('id')->firstOrFail();
+        $motionPrompt = (string) $videoVariant->motion_prompt_used;
+        $this->assertSame(1, substr_count(strtolower($motionPrompt), 'slow vertical crane up'));
+        $this->assertStringNotContainsString('Camera: Slow vertical crane up', $motionPrompt);
+        $avoidMotion = explode('Avoid:', $motionPrompt)[1] ?? '';
+        $this->assertSame(1, substr_count(strtolower($avoidMotion), 'deformed hands'));
+        $this->assertSame(1, substr_count(strtolower($avoidMotion), 'blurry'));
+    }
+
+    public function test_cached_system_setting_and_plans_rehydrate_safely_with_strict_cache_serialization(): void
+    {
+        $env = $this->seedEnvironment(50);
+
+        // Enforce file cache store where PHP serialize/unserialize runs under Laravel 13 serializable_classes = false
+        config(['cache.default' => 'file', 'cache.serializable_classes' => false]);
+        Cache::setDefaultDriver('file');
+        Cache::flush();
+
+        // Prime & hit cache twice -> must always rehydrate real models/collections, never __PHP_Incomplete_Class
+        $firstSettings = SystemSetting::current();
+        $secondSettings = SystemSetting::current();
+        $this->assertInstanceOf(SystemSetting::class, $firstSettings);
+        $this->assertInstanceOf(SystemSetting::class, $secondSettings);
+
+        $planService = app(PlanService::class);
+        $firstPlans = $planService->getActivePlans();
+        $secondPlans = $planService->getActivePlans();
+        $this->assertCount(3, $firstPlans);
+        $this->assertCount(3, $secondPlans);
+        $this->assertInstanceOf(Plan::class, $secondPlans->first());
+
+        Sanctum::actingAs($env['admin']);
+        $this->getJson('/api/admin/users?per_page=15&page=1')->assertOk();
+        $this->getJson('/api/admin/users?per_page=15&page=1')->assertOk();
+    }
+}

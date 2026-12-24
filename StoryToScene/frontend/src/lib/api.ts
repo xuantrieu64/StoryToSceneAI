@@ -89,6 +89,15 @@ function normalizeApiError(error: unknown): ApiError {
       ? Object.values(fieldErrors).flat().find((msg) => msg.trim().length > 0)
       : undefined
 
+    const status = error.response?.status ?? 0
+    if (status >= 500) {
+      return {
+        code: 'server_error',
+        message: getT().common.genericError,
+        status,
+      }
+    }
+
     return {
       code: typeof record.code === 'string' ? record.code : 'unknown_error',
       message: firstFieldError
@@ -98,7 +107,7 @@ function normalizeApiError(error: unknown): ApiError {
           : error.response
             ? getT().common.genericError
             : getT().common.networkError,
-      status: error.response?.status ?? 0,
+      status,
       fieldErrors,
     }
   }

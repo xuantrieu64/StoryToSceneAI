@@ -2,6 +2,7 @@
 
 namespace App\Services\Storyboard;
 
+use App\Exceptions\AiServiceUnavailableException;
 use App\Exceptions\QuotaExceededException;
 use App\Jobs\GenerateShotVideosJob;
 use App\Models\AiJob;
@@ -15,6 +16,8 @@ use App\Models\Shot;
 use App\Models\ShotVideoVariant;
 use App\Models\Storyboard;
 use App\Models\User;
+use App\Services\Ai\PricingService;
+use App\Services\Ai\ProviderGuardService;
 use App\Services\Ai\VideoProviderFactory;
 use App\Services\Billing\CreditWalletService;
 use App\Services\Media\CloudinaryService;
@@ -35,6 +38,8 @@ class VideoService
         private CreditWalletService $creditWalletService,
         private CloudinaryService $cloudinaryService,
         private VideoPromptSanitizer $promptSanitizer,
+        private ?ProviderGuardService $providerGuard = null,
+        private ?PricingService $pricingService = null,
     ) {}
 
     /**
@@ -134,6 +139,9 @@ class VideoService
             throw new \RuntimeException('Không tìm thấy cú máy phù hợp trong bảng phân cảnh của tập này.');
         }
 
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $guard->ensureSystemEnabled();
+
         return Cache::lock("dispatch:generate_videos:ep:{$episode->id}", 10)->block(5, function () use (
             $user,
             $project,
@@ -142,7 +150,8 @@ class VideoService
             $targets,
             $isExplicitSelection,
             $modelCode,
-            $shotModels
+            $shotModels,
+            $guard
         ) {
             $activeJobs = AiJob::query()
                 ->where('project_id', $project->id)
@@ -195,6 +204,10 @@ class VideoService
             $defaultModel = $this->resolveVideoModel($modelCode);
             $resolvedShotModels = $this->resolvePerShotModels($uncoveredTargets, $defaultModel, $shotModels);
 
+            foreach ($resolvedShotModels as $shotModel) {
+                $guard->ensureCanRunModel($shotModel);
+            }
+
             $preFlight = $this->runPerShotPreFlight(
                 $project,
                 $storyboard,
@@ -228,7 +241,7 @@ class VideoService
             if ($allowance['allowed_count'] <= 0) {
                 $firstCost = (int) ($shotCosts[0] ?? 1);
                 throw new QuotaExceededException(
-                    "Không đủ Điểm tạo video (cần {$firstCost} Điểm cho cú máy đầu tiên, hiện còn {$allowance['available_credits']} Điểm). Bạn có thể chuyển sang model Economy / Free Test hoặc nâng cấp gói."
+                    "Không đủ Điểm sáng tạo để tạo video (cần {$firstCost} Điểm cho cú máy đầu tiên, hiện còn {$allowance['available_credits']} Điểm). Bạn có thể chuyển sang model Economy / Free Test hoặc nạp thêm Credit."
                 );
             }
 
@@ -377,6 +390,8 @@ class VideoService
         $project = Project::with('context')->findOrFail($aiJob->project_id);
         $episode = Episode::findOrFail($episodeId);
         $reservation = CreditReservation::where('ai_job_id', $aiJob->id)->first();
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $pricing = $this->pricingService ?? app(PricingService::class);
 
         try {
             /** @var Storyboard|null $storyboard */
@@ -474,6 +489,11 @@ class VideoService
                 $startedAtHr = hrtime(true);
 
                 try {
+                    $guard->ensureCanRunModel($shotModel);
+
+                    $shotBreakdown = $pricing->estimateBreakdown($shotModel, $clipDuration, $lipSync);
+                    $shotProviderCostVnd = (float) $shotBreakdown['provider_cost_vnd'];
+
                     if ($shotCost > 0) {
                         $remainingPreferredCost = $shotCost;
                         foreach ($targets->slice($processedCount + 1) as $remShot) {
@@ -528,21 +548,27 @@ class VideoService
                     try {
                         $variant = DB::transaction(function () use (
                             $aiJob,
+                            $user,
+                            $project,
                             $shot,
                             $shotModel,
+                            $providerId,
                             $stored,
                             $motionPrompt,
                             $clipDuration,
                             $videoResult,
                             $shotCost,
+                            $shotProviderCostVnd,
                             $clipKey,
-                            $reservation
+                            $reservation,
+                            $guard
                         ) {
                             if ($reservation && $shotCost > 0) {
                                 $this->creditWalletService->commitVideoShot(
                                     $reservation,
                                     $shotCost,
-                                    "video_commit_{$aiJob->id}_shot_{$shot->id}"
+                                    "video_commit_{$aiJob->id}_shot_{$shot->id}",
+                                    $shotProviderCostVnd
                                 );
                             }
 
@@ -563,6 +589,17 @@ class VideoService
                                 'active_video_variant_id' => $variant->id,
                             ]);
 
+                            $guard->recordUsageSuccess([
+                                'user_id' => $user->id,
+                                'project_id' => $project->id,
+                                'provider_id' => $providerId,
+                                'model_id' => $shotModel->id,
+                                'ai_job_id' => $aiJob->id,
+                                'task_type' => AiModel::TASK_VIDEO,
+                                'credits_charged' => $shotCost,
+                                'provider_cost_vnd' => $shotProviderCostVnd,
+                            ]);
+
                             return $variant;
                         });
                     } catch (\Throwable $persistError) {
@@ -572,6 +609,12 @@ class VideoService
 
                     $creditsCommitted += $shotCost;
                     $generatedVariantIds[] = $variant->id;
+                } catch (AiServiceUnavailableException $e) {
+                    $failedShots[] = [
+                        'shot_number' => (int) $shot->shot_number,
+                        'error' => $e->getMessage(),
+                    ];
+                    break;
                 } catch (\Throwable $e) {
                     $elapsedMs = (int) round((hrtime(true) - $startedAtHr) / 1_000_000);
                     AiJobAttempt::create([
@@ -581,6 +624,16 @@ class VideoService
                         'response_code' => $this->extractErrorCode($e),
                         'error_message' => $e->getMessage(),
                         'execution_time_ms' => $elapsedMs,
+                    ]);
+
+                    $guard->recordUsageFailure([
+                        'user_id' => $user->id,
+                        'project_id' => $project->id,
+                        'provider_id' => $providerId,
+                        'model_id' => $shotModel->id,
+                        'ai_job_id' => $aiJob->id,
+                        'task_type' => AiModel::TASK_VIDEO,
+                        'error_message' => $e->getMessage(),
                     ]);
 
                     $failedShots[] = [

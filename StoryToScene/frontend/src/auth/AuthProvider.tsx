@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { authService } from '@/services/authService'
-import { getToken } from '@/lib/auth-token'
+import { clearToken, getCachedUser, getToken, saveCachedUser } from '@/lib/auth-token'
 import { clearAiChatQuota, publishAiChatQuota } from '@/lib/ai-quota-store'
 import { clearUserLocalCaches, syncCacheOwner } from '@/lib/clear-user-caches'
 
@@ -21,14 +21,15 @@ import type {
 import { AuthContext } from './AuthContext'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  const [user, setUser] = useState<User | null>(() => (getToken() ? getCachedUser<User>() : null))
+  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(getToken()) && !getCachedUser<User>())
 
   useEffect(() => {
     let active = true
     const handleSessionExpired = () => {
       clearAiChatQuota()
       clearUserLocalCaches()
+      clearToken()
       setUser(null)
     }
     window.addEventListener('auth:session-expired', handleSessionExpired)
@@ -43,11 +44,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const current = await authService.getCurrentUser()
         if (active) {
           syncCacheOwner(current.user.id)
+          saveCachedUser(current.user)
           setUser(current.user)
           publishAiChatQuota(current.user.ai_quota)
         }
       } catch {
-        if (active) setUser(null)
+        if (active) {
+          clearToken()
+          setUser(null)
+        }
       } finally {
         if (active) setIsLoading(false)
       }
@@ -87,6 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if ('requires_2fa' in result) return result
 
     syncCacheOwner(result.user.id)
+    saveCachedUser(result.user)
     setUser(result.user)
     publishAiChatQuota(result.user.ai_quota)
     return result
@@ -98,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   function acceptSession(session: SessionResponse): void {
     syncCacheOwner(session.user.id)
+    saveCachedUser(session.user)
     setUser(session.user)
     publishAiChatQuota(session.user.ai_quota)
   }
@@ -128,6 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function refreshCurrentUser(): Promise<void> {
     const current = await authService.getCurrentUser()
+    saveCachedUser(current.user)
     setUser(current.user)
     publishAiChatQuota(current.user.ai_quota)
   }

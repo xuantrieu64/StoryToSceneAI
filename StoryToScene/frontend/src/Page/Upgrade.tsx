@@ -1,16 +1,25 @@
 import { useEffect, useRef } from 'react'
-import { CalendarClock, Check, Coins, Crown, FolderKanban, Minus, Sparkles } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { CalendarClock, Check, Coins, Crown, FolderKanban, Minus, Sparkles, Zap } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '@/auth/useAuth'
 import { Sidebar } from '@/features/Dashboard/Sidebar/Sidebar'
 import { PlanCTA } from '@/features/home/components/shared/PlanCTA'
+import { homeButton } from '@/features/home/components/shared/button-styles'
 import { BillingHistory } from '@/features/subscription/components/BillingHistory'
 import { usePlans } from '@/hooks/usePlans'
 import { formatDate, formatNumber, useT } from '@/i18n'
 import { cn } from '@/lib/utils'
+import { paths } from '@/routes/paths'
+import { getCreditPackages } from '@/services/subscriptionService'
 
 function Upgrade() {
   const { user, refreshCurrentUser } = useAuth()
   const { data: plans, isPending, isError, error } = usePlans()
+  const { data: creditPackages } = useQuery({
+    queryKey: ['credit-packages'],
+    queryFn: getCreditPackages,
+  })
   const t = useT().subscription
   const p = t.plans
   const refreshRef = useRef(refreshCurrentUser)
@@ -233,6 +242,57 @@ function Upgrade() {
           </section>
 
           <BillingHistory />
+
+          {creditPackages && creditPackages.length > 0 && (
+            <section aria-labelledby="topup-credit-title" className="rounded-2xl border border-slate-200/70 bg-white p-6 shadow-xs max-sm:p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 id="topup-credit-title" className="m-0 flex items-center gap-2.5 text-xl leading-7 font-bold text-slate-900">
+                    <Coins aria-hidden="true" className="size-6 text-jade-500" />
+                    Nạp thêm Credit vĩnh viễn (Top-Up)
+                  </h2>
+                  <p className="mt-1 mb-0 text-sm text-slate-500">
+                    Credit nạp lẻ được cộng vào số dư tích lũy, không hết hạn theo chu kỳ tháng.
+                  </p>
+                </div>
+              </div>
+              <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
+                {creditPackages.map((pkg) => (
+                  <article
+                    key={pkg.id}
+                    className={cn(
+                      'flex flex-col justify-between gap-4 rounded-2xl border bg-white p-5 shadow-xs',
+                      pkg.is_featured ? 'border-jade-400 ring-1 ring-jade-400/20' : 'border-slate-200/80',
+                    )}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="m-0 text-lg font-bold text-slate-900">{pkg.name}</h3>
+                        {pkg.is_featured && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-jade-50 px-2.5 py-0.5 text-xs font-semibold text-jade-700">
+                            <Zap className="size-3" />
+                            Phổ biến
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-3 mb-0 text-3xl font-bold text-jade-600 tabular-nums">
+                        +{formatNumber(pkg.credit_amount)} <span className="text-sm font-semibold text-slate-600">Credit</span>
+                      </p>
+                      <p className="mt-1 mb-0 text-lg font-semibold text-slate-800 tabular-nums">
+                        {formatNumber(pkg.price_vnd)} đ
+                      </p>
+                    </div>
+                    <Link
+                      to={`${paths.checkout}?type=credits&package=${encodeURIComponent(pkg.code)}`}
+                      className={homeButton({ variant: pkg.is_featured ? 'primary' : 'outline', size: 'md', className: 'w-full justify-center' })}
+                    >
+                      Nạp ngay qua VietQR
+                    </Link>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
 
           <p className="m-0 text-sm leading-6 text-slate-500">{p.footer}</p>
         </div>

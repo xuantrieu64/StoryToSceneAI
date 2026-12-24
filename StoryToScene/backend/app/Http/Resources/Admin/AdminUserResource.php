@@ -75,9 +75,26 @@ class AdminUserResource extends JsonResource
             return $this->quota->currentPlan;
         }
 
-        return Cache::remember('admin_users:default_free_plan', 60, static function (): ?Plan {
-            return Plan::query()->whereRaw('LOWER(code) = ?', ['free'])->first()
-                ?? Plan::query()->orderBy('price_vnd')->first();
-        });
+        $cacheKey = 'admin_users:default_free_plan';
+        $cached = Cache::get($cacheKey);
+        if ($cached !== null && ! is_array($cached)) {
+            Cache::forget($cacheKey);
+            $cached = null;
+        }
+
+        if ($cached === null) {
+            $cached = Cache::remember($cacheKey, 60, static function (): ?array {
+                $plan = Plan::query()->whereRaw('LOWER(code) = ?', ['free'])->first()
+                    ?? Plan::query()->orderBy('price_vnd')->first();
+
+                return $plan?->getAttributes();
+            });
+        }
+
+        if (! is_array($cached)) {
+            return null;
+        }
+
+        return (new Plan)->newFromBuilder($cached);
     }
 }

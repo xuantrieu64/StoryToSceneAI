@@ -104,17 +104,28 @@ class VideoPromptSanitizer
         $sanitized = $this->downgradeRiskyMotionTerms($raw);
         $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
 
-        $hasCamera = str_contains(strtolower($sanitized), 'camera:');
-        $cameraInstruction = $hasCamera ? '' : $this->mapCameraMovement($shot->camera_movement);
+        $mappedCamera = $this->mapCameraMovement($shot->camera_movement);
+        $lowerSanitized = mb_strtolower($sanitized, 'UTF-8');
+        $hasCamera = str_contains($lowerSanitized, 'camera:')
+            || str_contains($lowerSanitized, mb_strtolower($mappedCamera, 'UTF-8'));
+        $cameraInstruction = $hasCamera ? '' : $mappedCamera;
 
-        $hasAvoid = str_contains(strtolower($sanitized), 'avoid:');
+        $hasAvoid = str_contains($lowerSanitized, 'avoid:');
         $avoidClause = '';
         if (! $hasAvoid) {
             $defaultGuard = $templateService->getNegativeGuard(PromptTemplateService::CODE_VIDEO_MOTION_WRAPPER);
             $negative = trim((string) ($project->context?->negative_prompt ?? ''));
-            $avoidClause = $negative !== '' && $defaultGuard !== ''
-                ? "{$negative}, {$defaultGuard}"
-                : ($negative !== '' ? $negative : $defaultGuard);
+            if ($negative !== '' && $this->containsVietnameseDiacritics($negative) && $this->geminiService?->isConfigured()) {
+                $negative = $this->geminiService->translateVisualTextToEnglish(
+                    $negative,
+                    "negative items to avoid in video motion for project '{$project->title}'"
+                );
+            }
+            if ($negative !== '' && $this->containsVietnameseDiacritics($negative)) {
+                $negative = '';
+            }
+
+            $avoidClause = PromptTemplateService::dedupeCommaList($negative, $defaultGuard);
         }
 
         $motionBody = rtrim($sanitized, ". \t\n\r\0\x0B");
