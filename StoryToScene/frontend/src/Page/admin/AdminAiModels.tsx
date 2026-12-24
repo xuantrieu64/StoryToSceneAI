@@ -32,6 +32,7 @@ const TASK_TABS: { value: '' | AiTaskType; label: string }[] = [
 
 const UNIT_LABELS: Record<string, string> = {
   per_clip: '1 ảnh / clip',
+  per_5s: 'Mỗi 5 giây',
   per_second: '1 giây',
   per_1k_chars: '1.000 ký tự',
   per_job: '1 lần xuất',
@@ -69,8 +70,9 @@ function AdminAiModels() {
   const [modelCode, setModelCode] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [providerCostVnd, setProviderCostVnd] = useState('400')
+  const [manualCredits, setManualCredits] = useState('10')
   const [marginPctStr, setMarginPctStr] = useState('')
-  const [pricingUnit, setPricingUnit] = useState<'per_clip' | 'per_second' | 'per_1k_chars' | 'per_job' | 'per_turn'>('per_clip')
+  const [pricingUnit, setPricingUnit] = useState<'per_clip' | 'per_5s' | 'per_second' | 'per_1k_chars' | 'per_job' | 'per_turn'>('per_clip')
   const [isDefault, setIsDefault] = useState(true)
 
   const modelsData = query.data
@@ -83,6 +85,7 @@ function AdminAiModels() {
     setModelCode('')
     setDisplayName('')
     setProviderCostVnd('400')
+    setManualCredits('10')
     setMarginPctStr('')
     setPricingUnit('per_clip')
     setIsDefault(true)
@@ -95,6 +98,7 @@ function AdminAiModels() {
     setModelCode(m.model_code)
     setDisplayName(m.display_name || m.model_code)
     setProviderCostVnd(String(m.provider_cost_vnd ?? 0))
+    setManualCredits(String(m.credits_per_unit ?? 0))
     setMarginPctStr(m.margin_pct !== null ? String(Math.round(m.margin_pct * 10000) / 100) : '')
     setPricingUnit(m.pricing_unit || 'per_clip')
     setIsDefault(Boolean(m.is_default_for_task))
@@ -108,12 +112,16 @@ function AdminAiModels() {
 
   const saveMutation = useMutation({
     mutationFn: () => {
+      const costNum = Math.max(0, Number(providerCostVnd) || 0)
       const payload = {
         task_type: taskType,
         driver_key: driverKey,
         model_code: modelCode.trim(),
         display_name: displayName.trim(),
-        provider_cost_vnd: Math.max(0, Number(providerCostVnd) || 0),
+        provider_cost_vnd: costNum,
+        ...(costNum <= 0 && taskType !== 'chat'
+          ? { credits_per_unit: Math.max(0, Math.round(Number(manualCredits) || 0)) }
+          : {}),
         margin_pct: marginPctStr.trim() === '' ? null : Math.max(0, Math.min(0.95, (Number(marginPctStr) || 0) / 100)),
         pricing_unit: pricingUnit,
         is_default_for_task: isDefault,
@@ -164,13 +172,12 @@ function AdminAiModels() {
     return list.filter((m) => m.task_type === taskFilter)
   }, [modelsData, taskFilter])
 
-  const previewCredits = estimatePreviewCredits(
-    taskType,
-    Math.max(0, Number(providerCostVnd) || 0),
-    marginPctStr,
-    defaultMargin,
-    faceValue,
-  )
+  const parsedCostNum = Math.max(0, Number(providerCostVnd) || 0)
+  const previewCredits = parsedCostNum > 0
+    ? estimatePreviewCredits(taskType, parsedCostNum, marginPctStr, defaultMargin, faceValue)
+    : taskType === 'chat'
+      ? 0
+      : Math.max(0, Math.round(Number(manualCredits) || 0))
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -423,10 +430,29 @@ function AdminAiModels() {
                 </div>
               </div>
 
+              {parsedCostNum <= 0 && taskType !== 'chat' && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Điểm sáng tạo cố định thu của User (khi nhà cung cấp 0đ)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={manualCredits}
+                    onChange={(e) => setManualCredits(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Cho phép thu Điểm sáng tạo theo bảng giá dự án dù model nhà cung cấp miễn phí (vd: 10 Điểm / 5 giây).
+                  </p>
+                </div>
+              )}
+
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-slate-800">
-                5. Credit tự quy đổi cho người dùng:{' '}
+                5. Điểm sáng tạo áp dụng cho người dùng:{' '}
                 <strong className="text-base text-emerald-700">
-                  {taskType === 'chat' ? '0 Credit (Tính theo lượt/ngày)' : `${previewCredits} Credit / ${UNIT_LABELS[pricingUnit]}`}
+                  {taskType === 'chat' ? '0 Điểm (Tính theo lượt/ngày)' : `${previewCredits} Điểm / ${UNIT_LABELS[pricingUnit]}`}
                 </strong>
               </div>
 

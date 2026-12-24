@@ -208,6 +208,53 @@ class VideoService
                 $guard->ensureCanRunModel($shotModel);
             }
 
+            // Chốt chặn nhanh (trước khi gọi Gemini dịch prompt) để báo lỗi hết Điểm ngay (< 50ms)
+            // và không lãng phí lượt gọi API dịch khi người dùng chưa đủ tổng Điểm sáng tạo.
+            $framedTargets = $uncoveredTargets->filter(
+                fn (Shot $s) => $s->active_image_variant_id !== null && $s->activeImageVariant !== null
+            )->values();
+
+            if ($framedTargets->isNotEmpty()) {
+                $guaranteedTotalCost = 0;
+                $guaranteedShotCount = 0;
+
+                foreach ($framedTargets as $shot) {
+                    /** @var Shot $shot */
+                    $shotNum = (int) $shot->shot_number;
+                    $model = $resolvedShotModels[$shotNum];
+
+                    $definitelyNeedsGeneration = $isExplicitSelection
+                        || $shot->activeVideoVariant === null
+                        || (int) $shot->activeVideoVariant->source_image_variant_id !== (int) $shot->active_image_variant_id
+                        || (int) $shot->activeVideoVariant->ai_model_id !== (int) $model->id;
+
+                    if (! $definitelyNeedsGeneration) {
+                        continue;
+                    }
+
+                    $clipDuration = $this->promptSanitizer->resolveClipDuration((float) $shot->duration_seconds, $model);
+                    $lipSync = $this->promptSanitizer->shouldUseLipSync($shot, $model);
+                    $guaranteedTotalCost += $this->creditWalletService->calculateModelShotCost(
+                        $model,
+                        (float) $clipDuration,
+                        $lipSync
+                    );
+                    $guaranteedShotCount++;
+                }
+
+                if ($guaranteedTotalCost > 0) {
+                    $availableCredits = $this->creditWalletService->getOrCreateWallet($user)->availableCredits();
+                    if ($availableCredits < $guaranteedTotalCost) {
+                        $missingCredits = $guaranteedTotalCost - $availableCredits;
+                        $shotLabel = $guaranteedShotCount === 1 ? 'cú máy này' : "{$guaranteedShotCount} cú máy";
+
+                        throw new QuotaExceededException(
+                            "Không đủ Điểm sáng tạo để tạo {$shotLabel} (cần tổng {$guaranteedTotalCost} Điểm, hiện còn {$availableCredits} Điểm khả dụng, thiếu {$missingCredits} Điểm). Vui lòng nạp thêm Điểm sáng tạo hoặc nâng cấp gói."
+                        );
+                    }
+                }
+            }
+
             $preFlight = $this->runPerShotPreFlight(
                 $project,
                 $storyboard,
@@ -235,17 +282,21 @@ class VideoService
                 throw new \RuntimeException('Cú máy chưa có khung hình ở Bước 6. Vui lòng tạo hoặc chọn khung hình trước khi tạo video.');
             }
 
-            $shotCosts = $eligible->map(fn (array $item) => (int) $item['cost'])->all();
-            $allowance = $this->creditWalletService->calculateDynamicBatchAllowance($user, $shotCosts);
+            // Kiểm tra đủ 100% tổng chi phí của cả lô (All-or-Nothing) sau khi đã lọc dedup clip_key.
+            $totalRequiredCredits = (int) $eligible->sum(fn (array $item) => max(0, (int) $item['cost']));
+            $availableCredits = $this->creditWalletService->getOrCreateWallet($user)->availableCredits();
 
-            if ($allowance['allowed_count'] <= 0) {
-                $firstCost = (int) ($shotCosts[0] ?? 1);
+            if ($totalRequiredCredits > 0 && $availableCredits < $totalRequiredCredits) {
+                $eligibleCount = $eligible->count();
+                $missingCredits = $totalRequiredCredits - $availableCredits;
+                $shotLabel = $eligibleCount === 1 ? 'cú máy này' : "{$eligibleCount} cú máy";
+
                 throw new QuotaExceededException(
-                    "Không đủ Điểm sáng tạo để tạo video (cần {$firstCost} Điểm cho cú máy đầu tiên, hiện còn {$allowance['available_credits']} Điểm). Bạn có thể chuyển sang model Economy / Free Test hoặc nạp thêm Credit."
+                    "Không đủ Điểm sáng tạo để tạo {$shotLabel} (cần tổng {$totalRequiredCredits} Điểm, hiện còn {$availableCredits} Điểm khả dụng, thiếu {$missingCredits} Điểm). Vui lòng nạp thêm Điểm sáng tạo hoặc nâng cấp gói."
                 );
             }
 
-            $plannedItems = $eligible->take($allowance['allowed_count'])->values();
+            $plannedItems = $eligible->values();
             $plannedShotNumbers = $plannedItems->map(fn (array $item) => (int) $item['shot']->shot_number)->values()->all();
             $shotPlans = [];
             foreach ($plannedItems as $item) {
@@ -257,7 +308,7 @@ class VideoService
                 ];
             }
 
-            $reservedCredits = (int) $allowance['required_credits'];
+            $reservedCredits = $totalRequiredCredits;
 
             $aiJob = DB::transaction(function () use (
                 $user,
@@ -267,8 +318,7 @@ class VideoService
                 $plannedShotNumbers,
                 $shotPlans,
                 $reservedCredits,
-                $preFlight,
-                $allowance
+                $preFlight
             ) {
                 $aiJob = AiJob::create([
                     'user_id' => $user->id,
@@ -285,7 +335,7 @@ class VideoService
                         'shot_plans' => $shotPlans,
                         'unit_cost' => (int) $defaultModel->credits_per_unit,
                         'reserved_credits' => $reservedCredits,
-                        'skipped_due_to_credits' => $allowance['skipped_count'],
+                        'skipped_due_to_credits' => 0,
                         'skipped_missing_frame' => $preFlight['skipped_missing_frame'],
                         'skipped_up_to_date' => $preFlight['skipped_up_to_date'],
                         'warnings' => $preFlight['warnings'],
@@ -310,7 +360,7 @@ class VideoService
                 'ai_job' => $aiJob,
                 'already_up_to_date' => false,
                 'allowed_shots' => count($plannedShotNumbers),
-                'skipped_due_to_credits' => $allowance['skipped_count'],
+                'skipped_due_to_credits' => 0,
                 'skipped_missing_frame' => $preFlight['skipped_missing_frame'],
                 'skipped_up_to_date' => $preFlight['skipped_up_to_date'],
                 'reserved_credits' => $reservedCredits,
@@ -915,7 +965,7 @@ class VideoService
                     'model_type' => 'video',
                     'tier' => 'premium',
                     'credits_per_unit' => CreditWalletService::VIDEO_CREDITS_PER_SHOT,
-                    'pricing_unit' => 'per_clip',
+                    'pricing_unit' => 'per_5s',
                     'config_json' => ['driver' => 'heygen', 'supports_lip_sync' => true, 'supported_durations' => [5, 10, 15]],
                     'is_active' => true,
                     'sort_order' => 3,
@@ -932,10 +982,10 @@ class VideoService
                     'display_name' => 'Gemini Omni 1.2 Flash',
                     'model_type' => 'video',
                     'tier' => 'economy',
-                    'credits_per_unit' => 0,
-                    'pricing_unit' => 'per_clip',
+                    'credits_per_unit' => CreditWalletService::VIDEO_CREDITS_PER_SHOT,
+                    'pricing_unit' => 'per_5s',
                     'config_json' => [
-                        'is_free_test' => true,
+                        'is_free_test' => false,
                         'driver' => 'kie_omni',
                         'supports_lip_sync' => false,
                         'exact_duration' => true,
@@ -957,9 +1007,9 @@ class VideoService
                     'display_name' => 'Wan 2.1 I2V',
                     'model_type' => 'video',
                     'tier' => 'standard',
-                    'credits_per_unit' => 0,
-                    'pricing_unit' => 'per_clip',
-                    'config_json' => ['is_free_test' => true, 'driver' => 'huggingface_wan', 'supported_durations' => [5], 'max_duration_seconds' => 5],
+                    'credits_per_unit' => CreditWalletService::VIDEO_CREDITS_PER_SHOT,
+                    'pricing_unit' => 'per_5s',
+                    'config_json' => ['is_free_test' => false, 'driver' => 'huggingface_wan', 'supported_durations' => [5], 'max_duration_seconds' => 5],
                     'is_active' => true,
                     'sort_order' => 2,
                 ]
@@ -974,9 +1024,9 @@ class VideoService
                 'display_name' => 'JSON2Video Economy',
                 'model_type' => 'video',
                 'tier' => 'economy',
-                'credits_per_unit' => 0,
-                'pricing_unit' => 'per_clip',
-                'config_json' => ['is_free_test' => true, 'driver' => 'json2video_motion', 'exact_duration' => true, 'max_duration_seconds' => 60],
+                'credits_per_unit' => CreditWalletService::VIDEO_CREDITS_PER_SHOT,
+                'pricing_unit' => 'per_5s',
+                'config_json' => ['is_free_test' => false, 'driver' => 'json2video_motion', 'exact_duration' => true, 'max_duration_seconds' => 60],
                 'is_active' => true,
                 'sort_order' => 1,
             ]

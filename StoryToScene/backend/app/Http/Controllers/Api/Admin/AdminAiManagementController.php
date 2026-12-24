@@ -7,6 +7,7 @@ use App\Models\AiModel;
 use App\Models\AiProvider;
 use App\Models\AiUsageLog;
 use App\Models\CreditPackage;
+use App\Models\CreditReservation;
 use App\Models\CreditTransaction;
 use App\Services\Admin\AdminAiManagementService;
 use Illuminate\Http\JsonResponse;
@@ -159,7 +160,7 @@ class AdminAiManagementController extends Controller
             'display_name' => ['required', 'string', 'max:100'],
             'provider_cost_vnd' => ['required', 'numeric', 'min:0'],
             'margin_pct' => ['nullable', 'numeric', 'min:0', 'max:0.95'],
-            'pricing_unit' => ['nullable', 'string', Rule::in(['per_clip', 'per_second', 'per_1k_chars', 'per_job', 'per_turn'])],
+            'pricing_unit' => ['nullable', 'string', Rule::in(['per_clip', 'per_5s', 'per_second', 'per_1k_chars', 'per_job', 'per_turn'])],
             'tier' => ['nullable', 'string', 'max:20'],
             'credits_per_unit' => ['nullable', 'integer', 'min:0'],
             'is_default_for_task' => ['nullable', 'boolean'],
@@ -186,7 +187,7 @@ class AdminAiManagementController extends Controller
             'display_name' => ['nullable', 'string', 'max:100'],
             'provider_cost_vnd' => ['nullable', 'numeric', 'min:0'],
             'margin_pct' => ['nullable', 'numeric', 'min:0', 'max:0.95'],
-            'pricing_unit' => ['nullable', 'string', Rule::in(['per_clip', 'per_second', 'per_1k_chars', 'per_job', 'per_turn'])],
+            'pricing_unit' => ['nullable', 'string', Rule::in(['per_clip', 'per_5s', 'per_second', 'per_1k_chars', 'per_job', 'per_turn'])],
             'tier' => ['nullable', 'string', 'max:20'],
             'credits_per_unit' => ['nullable', 'integer', 'min:0'],
             'is_default_for_task' => ['nullable', 'boolean'],
@@ -283,6 +284,55 @@ class AdminAiManagementController extends Controller
                 'last_page' => $paginator->lastPage(),
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
+            ],
+        ]);
+    }
+
+    public function reservations(Request $request): JsonResponse
+    {
+        $result = $this->service->listReservationsAndDeductions(
+            $request->only(['status', 'task_type', 'q', 'per_page'])
+        );
+
+        return response()->json([
+            'data' => [
+                'summary' => $result['summary'],
+                'reservations' => $result['items'],
+                'meta' => [
+                    'current_page' => $result['paginator']->currentPage(),
+                    'last_page' => $result['paginator']->lastPage(),
+                    'per_page' => $result['paginator']->perPage(),
+                    'total' => $result['paginator']->total(),
+                ],
+            ],
+        ]);
+    }
+
+    public function releaseReservation(Request $request, CreditReservation $reservation): JsonResponse
+    {
+        $released = $this->service->releaseReservationManually($reservation, $request->user(), $request->ip());
+
+        return response()->json([
+            'message' => 'Đã hoàn trả toàn bộ Điểm đang tạm giữ về ví người dùng.',
+            'data' => [
+                'id' => $released->id,
+                'status' => $released->status,
+                'held_amount' => (int) $released->held_amount,
+                'finished_at' => $released->finished_at?->toIso8601String(),
+            ],
+        ]);
+    }
+
+    public function reconcileReservations(Request $request): JsonResponse
+    {
+        $count = $this->service->reconcileExpiredReservations($request->user(), $request->ip());
+
+        return response()->json([
+            'message' => $count > 0
+                ? "Đã thu hồi và hoàn trả {$count} phiếu giữ cọc quá hạn."
+                : 'Không có phiếu giữ cọc nào bị quá hạn.',
+            'data' => [
+                'released_count' => $count,
             ],
         ]);
     }

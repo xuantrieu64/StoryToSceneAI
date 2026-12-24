@@ -72,10 +72,9 @@ class VideoController extends Controller
 
             $aiJob = $result['ai_job']->fresh() ?? $result['ai_job'];
 
-            $message = "Đã đưa {$result['allowed_shots']} cú máy vào tạo video ({$result['reserved_credits']} Điểm).";
-            if ($result['skipped_due_to_credits'] > 0) {
-                $message .= " {$result['skipped_due_to_credits']} cú máy còn lại tạm bỏ qua do chưa đủ Điểm sáng tạo.";
-            }
+            $message = $result['reserved_credits'] > 0
+                ? "Đã đưa {$result['allowed_shots']} cú máy vào tạo video (tạm giữ {$result['reserved_credits']} Điểm — chỉ trừ khi tạo thành công, lỗi sẽ tự hoàn lại)."
+                : "Đã đưa {$result['allowed_shots']} cú máy vào tạo video.";
 
             return response()->json([
                 'message' => $message,

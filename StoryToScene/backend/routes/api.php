@@ -358,6 +358,9 @@ Route::prefix('admin/ai')
         Route::delete('/models/{model}', [AdminAiManagementController::class, 'destroyModel'])->whereNumber('model')->name('models.destroy');
 
         Route::get('/usage', [AdminAiManagementController::class, 'usage'])->name('usage');
+        Route::get('/reservations', [AdminAiManagementController::class, 'reservations'])->name('reservations.index');
+        Route::post('/reservations/reconcile', [AdminAiManagementController::class, 'reconcileReservations'])->name('reservations.reconcile');
+        Route::post('/reservations/{reservation}/release', [AdminAiManagementController::class, 'releaseReservation'])->name('reservations.release');
     });
 
 Route::prefix('admin/credits')

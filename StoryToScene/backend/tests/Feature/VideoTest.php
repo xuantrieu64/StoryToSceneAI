@@ -6,6 +6,7 @@ use App\Jobs\GenerateShotVideosJob;
 use App\Models\AiJob;
 use App\Models\AiModel;
 use App\Models\Chapter;
+use App\Models\CreditReservation;
 use App\Models\Episode;
 use App\Models\Event;
 use App\Models\FinalVideoRender;
@@ -213,7 +214,7 @@ class VideoTest extends TestCase
             'cloudinary.url' => '',
         ]);
 
-        // Shot 1 succeeds; Shot 2 fails on HeyGen -> Shot 1 commits 10 credits, Shot 2 refunds 10 credits!
+        // Shot 1 (5s = 10 credits) succeeds; Shot 2 (10s = 20 credits) fails on HeyGen -> Shot 1 commits 10, Shot 2 refunds 20!
         Http::fake([
             'https://api.heygen.com/v2/video/generate' => Http::sequence()
                 ->push(['data' => ['video_id' => 'hg-vid-1']], 200)
@@ -227,7 +228,7 @@ class VideoTest extends TestCase
             'https://cdn.heygen.com/vid-1.mp4' => Http::response('fake-mp4-binary', 200, ['Content-Type' => 'video/mp4']),
         ]);
 
-        $data = $this->seedVideoWorkspace(25);
+        $data = $this->seedVideoWorkspace(35);
         Sanctum::actingAs($data['user']);
 
         // Rejects shot 3 directly because it lacks Keyframe Anchor from Step 6
@@ -235,25 +236,25 @@ class VideoTest extends TestCase
             'shot_numbers' => [3],
         ])->assertStatus(422);
 
-        // Batch generate all eligible shots (shot 1 + shot 2 = 20 credits reserved from 25)
+        // Batch generate all eligible shots (shot 1: 10 + shot 2: 20 = 30 credits reserved from 35)
         $res = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [])
             ->assertStatus(202)
             ->assertJsonPath('data.allowed_shots', 2)
-            ->assertJsonPath('data.reserved_credits', 20)
+            ->assertJsonPath('data.reserved_credits', 30)
             ->assertJsonPath('data.skipped_missing_frame.0', 3);
 
         $jobId = $res->json('data.job_id');
         $this->assertNotEmpty($jobId);
 
-        // Poll AiJob -> shot 1 succeeded (10 committed), shot 2 failed (10 refunded) -> 15 credits available!
+        // Poll AiJob -> shot 1 succeeded (10 committed), shot 2 failed (20 refunded) -> 25 credits available!
         $poll = $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$jobId}")
             ->assertOk()
             ->assertJsonPath('data.status', 'COMPLETED')
             ->assertJsonPath('data.progress', 100)
             ->assertJsonPath('data.result_json.generated_count', 1)
             ->assertJsonPath('data.result_json.credits_committed', 10)
-            ->assertJsonPath('data.result_json.credits_refunded', 10)
-            ->assertJsonPath('data.wallet.plan_credits', 15)
+            ->assertJsonPath('data.result_json.credits_refunded', 20)
+            ->assertJsonPath('data.wallet.plan_credits', 25)
             ->assertJsonPath('data.wallet.held_plan_credits', 0);
 
         $variant1 = ShotVideoVariant::where('shot_id', $data['shot1']->id)->firstOrFail();
@@ -264,22 +265,22 @@ class VideoTest extends TestCase
         $this->assertStringContainsString('modern neon', $variant1->motion_prompt_used);
         $this->assertNotNull($variant1->clip_key);
 
-        // Calling batch again skips shot 1 (clip_key matches) and only queues shot 2 (10 credits)!
+        // Calling batch again skips shot 1 (clip_key matches) and only queues shot 2 (20 credits)!
         Queue::fake();
         $res2 = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [])
             ->assertStatus(202)
             ->assertJsonPath('data.allowed_shots', 1)
             ->assertJsonPath('data.skipped_up_to_date.0', 1)
-            ->assertJsonPath('data.reserved_credits', 10);
+            ->assertJsonPath('data.reserved_credits', 20);
 
         Queue::assertPushed(GenerateShotVideosJob::class, 1);
 
-        // Simulate failed() hook on the queued job -> refunds the 10 reserved credits back to 15!
+        // Simulate failed() hook on the queued job -> refunds the 20 reserved credits back to 25!
         $job2 = new GenerateShotVideosJob($res2->json('data.job_id'));
         $job2->failed(new \RuntimeException('Video worker crashed'));
         $this->assertDatabaseHas('credit_wallets', [
             'user_id' => $data['user']->id,
-            'plan_credits' => 15,
+            'plan_credits' => 25,
             'held_plan_credits' => 0,
         ]);
     }
@@ -415,23 +416,23 @@ class VideoTest extends TestCase
             'https://cdn.hf.space/wan-shot1.mp4' => Http::response('hf-wan-mp4', 200, ['Content-Type' => 'video/mp4']),
         ]);
 
-        // Even with 0 wallet credits, Free Test models (json2video-motion & wan-2.1-i2v-free) succeed!
-        $data = $this->seedVideoWorkspace(0);
+        // All video models cost 10 Credits per 5s on the platform (even free upstream providers), while Export stays 0 Credits
+        $data = $this->seedVideoWorkspace(25);
         Sanctum::actingAs($data['user']);
 
-        // 1. Catalog lists free test models
+        // 1. Catalog lists video models priced at 10 credits per 5s
         $this->getJson('/api/v1/video-models')
             ->assertOk()
-            ->assertJsonFragment(['model_code' => 'json2video-motion', 'is_free_test' => true, 'is_configured' => true])
-            ->assertJsonFragment(['model_code' => 'wan-2.1-i2v-free', 'is_free_test' => true, 'is_configured' => true]);
+            ->assertJsonFragment(['model_code' => 'json2video-motion', 'is_free_test' => false, 'credits_per_unit' => 10, 'pricing_unit' => 'per_5s', 'is_configured' => true])
+            ->assertJsonFragment(['model_code' => 'wan-2.1-i2v-free', 'is_free_test' => false, 'credits_per_unit' => 10, 'pricing_unit' => 'per_5s', 'is_configured' => true]);
 
-        // 2. Generate shot 1 using json2video-motion (0 credit)
+        // 2. Generate shot 1 using json2video-motion (10 credits per 5s)
         $resJ2v = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [
             'shot_numbers' => [1],
             'model_code' => 'json2video-motion',
         ])
             ->assertStatus(202)
-            ->assertJsonPath('data.reserved_credits', 0);
+            ->assertJsonPath('data.reserved_credits', 10);
 
         $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$resJ2v->json('data.job_id')}")
             ->assertOk()
@@ -440,7 +441,7 @@ class VideoTest extends TestCase
 
         $variantJ2v = ShotVideoVariant::where('shot_id', $data['shot1']->id)->firstOrFail();
         $this->assertNotNull($variantJ2v->ai_model_id);
-        $this->assertSame(0, (int) $variantJ2v->credits_consumed);
+        $this->assertSame(10, (int) $variantJ2v->credits_consumed);
 
         // 3. Re-generate shot 1 using Hugging Face Wan 2.1 Free Test
         $resWan = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [
@@ -730,7 +731,7 @@ class VideoTest extends TestCase
             'https://cdn.kie.ai/omni-360p.mp4' => Http::response('kie-omni-mp4', 200, ['Content-Type' => 'video/mp4']),
         ]);
 
-        $data = $this->seedVideoWorkspace(20);
+        $data = $this->seedVideoWorkspace(40);
         Sanctum::actingAs($data['user']);
 
         // 1. Catalog exposes Kie Gemini Omni 1.2 Flash as free-test model
@@ -804,7 +805,9 @@ class VideoTest extends TestCase
             'https://cdn.kie.ai/ref2.mp4' => Http::response('kie-ref-2-mp4', 200, ['Content-Type' => 'video/mp4']),
         ]);
 
-        $data = $this->seedVideoWorkspace(0);
+        $data = $this->seedVideoWorkspace(30);
+        // Isolate character-reference invalidation test to shot 1 in batch preflight mode
+        $data['shot2']->update(['active_image_variant_id' => null]);
 
         $character = ProjectAsset::create([
             'project_id' => $data['project']->id,
@@ -870,5 +873,40 @@ class VideoTest extends TestCase
             ->assertJsonPath('data.status', 'COMPLETED')
             ->assertJsonPath('data.result_json.generated_count', 1)
             ->assertJsonPath('data.storyboard.shots.0.assets.0.approved_image_url', 'https://cdn.example.com/linh-v2.png');
+    }
+
+    public function test_video_all_or_nothing_precheck_blocks_insufficient_credits_before_gemini(): void
+    {
+        config([
+            'services.heygen.api_key' => 'test-heygen-key',
+            'services.heygen.base_url' => 'https://api.heygen.com',
+            'services.gemini.api_key' => 'test-gemini-key',
+            'services.gemini.base_url' => 'https://generativelanguage.googleapis.com/v1beta',
+        ]);
+        Http::fake();
+        Queue::fake();
+
+        // Batch requires 30 credits total (shot1 = 10, shot2 = 20); user has 25 credits -> MUST block entire batch!
+        $data = $this->seedVideoWorkspace(25);
+        $data['shot1']->update(['motion_prompt' => 'Nhân vật bước chậm dưới cơn mưa đêm.']);
+        $data['shot2']->update(['motion_prompt' => 'Nhân vật quay đầu nhìn qua cửa sổ.']);
+
+        Sanctum::actingAs($data['user']);
+
+        $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [])
+            ->assertStatus(403)
+            ->assertJsonPath('error', 'QUOTA_EXCEEDED');
+
+        // Zero credits -> explicit single-shot request must also block immediately before Gemini translation!
+        $data['wallet']->update(['plan_credits' => 0]);
+        $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [
+            'shot_numbers' => [1],
+        ])->assertStatus(403)
+            ->assertJsonPath('error', 'QUOTA_EXCEEDED');
+
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
+        $this->assertSame(0, AiJob::where('job_type', 'generate_videos')->count());
+        $this->assertSame(0, CreditReservation::count());
     }
 }

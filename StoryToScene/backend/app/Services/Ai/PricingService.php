@@ -103,6 +103,7 @@ class PricingService
         $units = match ($pricingUnit) {
             'per_1k_chars' => max(0.0, (float) $quantity) / 1000.0,
             'per_second' => max(0.0, (float) $quantity),
+            'per_5s' => max(1.0, (float) ceil(max(1.0, (float) $quantity) / 5.0)),
             'per_job' => 1.0,
             default => max(1.0, (float) $quantity),
         };
@@ -140,6 +141,7 @@ class PricingService
             $credits = match ($pricingUnit) {
                 'per_1k_chars' => $quantity > 0 ? max(1, (int) ceil($unitCredits * ($quantity / 1000.0))) : 0,
                 'per_second' => $unitCredits * max(1, (int) ceil((float) $quantity)),
+                'per_5s' => $unitCredits * max(1, (int) ceil(max(1.0, (float) $quantity) / 5.0)),
                 'per_job' => $unitCredits,
                 default => $unitCredits * max(1, (int) ceil((float) $quantity)),
             };

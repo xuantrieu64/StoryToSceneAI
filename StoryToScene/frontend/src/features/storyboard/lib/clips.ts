@@ -5,6 +5,7 @@
  * chuyển động, thời lượng) hoặc khung hình đổi – so khóa băm lúc tạo.
  * TODO(api): thay bằng job tạo / ghép video ở backend.
  */
+import type { ApiVideoModel } from '@/services/storyboardService'
 import { frameStatus } from './frames'
 import {
   allShots,
@@ -18,6 +19,78 @@ import {
   type VideoSettings,
 } from './storyboard-storage'
 import { getT } from '@/i18n'
+
+/** Quy đổi thời lượng cú máy sang độ dài clip hợp lệ khớp backend (`VideoPromptSanitizer::resolveClipDuration`). */
+export function resolveModelClipDuration(
+  shotDurationSeconds: number,
+  model: ApiVideoModel | null | undefined,
+  fallbackSeconds = 5,
+): number {
+  const duration = Math.max(
+    0.1,
+    Number.isFinite(shotDurationSeconds) && shotDurationSeconds > 0 ? shotDurationSeconds : fallbackSeconds,
+  )
+  if (!model) {
+    return duration <= 5 ? 5 : duration <= 10 ? 10 : 15
+  }
+
+  const minDur = Math.max(1, Number(model.min_duration_seconds) || 2)
+  const maxDur = Math.max(minDur, Number(model.max_duration_seconds) || 15)
+
+  if (model.exact_duration) {
+    return Math.max(minDur, Math.min(maxDur, Math.ceil(duration)))
+  }
+
+  if (Array.isArray(model.supported_durations) && model.supported_durations.length > 0) {
+    const sorted = [...new Set(model.supported_durations.map(Number).filter(Number.isFinite))].sort((a, b) => a - b)
+    for (const candidate of sorted) {
+      if (duration <= candidate) {
+        return candidate
+      }
+    }
+    return sorted[sorted.length - 1] ?? 5
+  }
+
+  if (duration <= 5) return 5
+  if (duration <= 10) return 10
+  return 15
+}
+
+/** Tính số Điểm sáng tạo cần dùng cho 1 cú máy khớp backend (`CreditWalletService::calculateModelShotCost`). */
+export function calculateShotVideoCredits(
+  shotDurationSeconds: number,
+  model: ApiVideoModel | null | undefined,
+  fallbackPerShot = 10,
+): number {
+  if (!model) {
+    return Math.max(1, fallbackPerShot)
+  }
+  if (model.is_free_test || model.credits_per_unit <= 0) {
+    return 0
+  }
+
+  const clipDuration = resolveModelClipDuration(shotDurationSeconds, model)
+  if (model.pricing_unit === 'per_5s') {
+    return Math.max(1, Math.ceil(Math.max(1, clipDuration) / 5)) * Math.max(1, model.credits_per_unit)
+  }
+  if (model.pricing_unit === 'per_second') {
+    return Math.max(1, Math.ceil(Math.max(1, clipDuration))) * Math.max(1, model.credits_per_unit)
+  }
+
+  return Math.max(1, model.credits_per_unit)
+}
+
+/** Tính tổng Điểm sáng tạo cần có cho danh sách cú máy trước khi bắt đầu tạo video. */
+export function sumShotsVideoCredits(
+  shots: Shot[],
+  model: ApiVideoModel | null | undefined,
+  fallbackPerShot = 10,
+): number {
+  return shots.reduce(
+    (total, shot) => total + calculateShotVideoCredits(shot.duration, model, fallbackPerShot),
+    0,
+  )
+}
 
 /** Thời gian mô phỏng tạo một clip 5 giây (clip dài hơn / model cao hơn thì lâu hơn). */
 export const CLIP_MS = 6000

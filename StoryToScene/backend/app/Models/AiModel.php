@@ -69,8 +69,7 @@ class AiModel extends Model
 
     public function isFreeTest(): bool
     {
-        return ((int) $this->credits_per_unit <= 0 && (float) ($this->provider_cost_vnd ?? 0) <= 0)
-            || (bool) ($this->config_json['is_free_test'] ?? false);
+        return (int) $this->credits_per_unit <= 0 && (float) ($this->provider_cost_vnd ?? 0) <= 0;
     }
 
     public function provider(): BelongsTo

@@ -52,6 +52,9 @@ export const subscription = {
     label: (credits: string) => `Điểm sáng tạo: ${credits} điểm`,
     credits: (credits: string) => `${credits} Điểm sáng tạo`,
     unit: 'Điểm sáng tạo',
+    heldShort: (held: string) => `giữ ${held}`,
+    heldTitle: (available: string, held: string, total: string) =>
+      `Khả dụng: ${available} Điểm · Đang tạm giữ chờ tạo video: ${held} Điểm (chỉ trừ khi tạo xong, lỗi tự hoàn) · Tổng ví: ${total} Điểm`,
   },
   devSampleNotice: 'Dev: gói hiện tại và mức sử dụng đang là dữ liệu mẫu (chưa nối backend).',
   choosePlan: 'Chọn gói nâng cấp',

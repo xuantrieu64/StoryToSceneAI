@@ -38,10 +38,10 @@ const pages: Partial<Record<AdminMenuItemId, ComponentType>> = {
   plans: AdminPlans,
   subscriptions: AdminSubscriptions,
   credits: AdminCredits,
-  transactions: AdminAiUsage,
+  transactions: () => <AdminAiUsage defaultTab="reservations" />,
   aiProviders: AdminAiProviders,
   aiModels: AdminAiModels,
-  aiUsage: AdminAiUsage,
+  aiUsage: () => <AdminAiUsage defaultTab="usage" />,
   settings: AdminSettings,
 }
 

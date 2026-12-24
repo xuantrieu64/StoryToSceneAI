@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\AiJob;
 use App\Models\AiModel;
 use App\Models\AiProvider;
 use App\Models\CreditPackage;
+use App\Models\CreditReservation;
 use App\Models\CreditWallet;
 use App\Models\Episode;
 use App\Models\Plan;
@@ -524,5 +526,110 @@ class AiModelCreditManagementTest extends TestCase
         Sanctum::actingAs($env['admin']);
         $this->getJson('/api/admin/users?per_page=15&page=1')->assertOk();
         $this->getJson('/api/admin/users?per_page=15&page=1')->assertOk();
+    }
+
+    public function test_all_video_models_charge_10_credits_per_5s_and_admin_reservations_track_lifecycle(): void
+    {
+        $env = $this->seedEnvironment(100);
+        $pricing = app(PricingService::class);
+
+        // Verify all 4 seeded video models charge 10 Credits/5s and 20 Credits/10s even when provider_cost_vnd = 0
+        foreach (['json2video-motion', 'wan-2.1-i2v-free', 'kie-gemini-omni-1-2', 'heygen-v2'] as $code) {
+            $videoModel = AiModel::where('model_code', $code)->firstOrFail();
+            $this->assertFalse($videoModel->isFreeTest(), "Model {$code} should charge platform credits.");
+            $this->assertSame(10, $pricing->estimateCredits($videoModel, 5));
+            $this->assertSame(20, $pricing->estimateCredits($videoModel, 10));
+        }
+
+        // Export remains 0 Credits
+        $exportModel = AiModel::where('model_code', 'json2video-assemble')->firstOrFail();
+        $this->assertTrue($exportModel->isFreeTest());
+        $this->assertSame(0, $pricing->estimateCredits($exportModel, 25));
+
+        // Admin can create a 0đ upstream model with direct 10 Credits / 5s pricing
+        Sanctum::actingAs($env['admin']);
+        $this->postJson('/api/admin/ai/models', [
+            'task_type' => 'video',
+            'driver_key' => 'kie',
+            'model_code' => 'custom-free-video-test',
+            'display_name' => 'Custom Free Upstream Video',
+            'provider_cost_vnd' => 0,
+            'credits_per_unit' => 10,
+            'pricing_unit' => 'per_5s',
+            'is_default_for_task' => false,
+        ])->assertCreated()
+            ->assertJsonPath('data.credits_per_unit', 10)
+            ->assertJsonPath('data.pricing_unit', 'per_5s');
+
+        // Run video generation using json2video-motion (provider 0đ, user 10 Credits)
+        $frame = ShotImageVariant::create([
+            'shot_id' => $env['shot']->id,
+            'image_url' => 'https://example.com/frame-10.png',
+            'cloudinary_public_id' => 'demo/frame-10',
+            'prompt_used' => 'frame',
+            'tier' => 'standard',
+        ]);
+        $env['shot']->update(['active_image_variant_id' => $frame->id, 'duration_seconds' => 4]);
+
+        Http::fake([
+            'https://api.json2video.com/v2/movies' => Http::response(['project' => 'j2v-clip-1'], 200),
+            'https://api.json2video.com/v2/movies?project=j2v-clip-1' => Http::response([
+                'movie' => ['status' => 'done', 'url' => 'https://cdn.json2video.com/clip-1.mp4', 'duration' => 4.0],
+            ], 200),
+            'https://cdn.json2video.com/clip-1.mp4' => Http::response('clip-bytes', 200, ['Content-Type' => 'video/mp4']),
+        ]);
+
+        Sanctum::actingAs($env['user']);
+        $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/video/generate", [
+            'shot_numbers' => [1],
+            'model_code' => 'json2video-motion',
+        ])->assertStatus(202)
+            ->assertJsonPath('data.reserved_credits', 10);
+
+        // Wallet deducted 10 Credits (100 -> 90), provider cost logged as 0đ
+        $this->assertSame(90, $env['wallet']->fresh()->availableCredits());
+        $this->assertDatabaseHas('ai_usage_logs', [
+            'task_type' => 'video',
+            'credits_charged' => 10,
+            'provider_cost_vnd' => 0.00,
+            'status' => 'success',
+        ]);
+
+        // Admin reservations endpoint tracks HOLD -> Provider -> COMMIT accurately
+        Sanctum::actingAs($env['admin']);
+        $this->getJson('/api/admin/ai/reservations?task_type=video')
+            ->assertOk()
+            ->assertJsonPath('data.summary.video_committed_credits', 10)
+            ->assertJsonPath('data.reservations.0.held_initial_credits', 10)
+            ->assertJsonPath('data.reservations.0.user_charged_credits', 10)
+            ->assertJsonPath('data.reservations.0.status', 'committed');
+
+        // Also test Admin manual release of a stuck holding reservation
+        $stuckJob = AiJob::create([
+            'user_id' => $env['user']->id,
+            'project_id' => $env['project']->id,
+            'ai_model_id' => AiModel::where('model_code', 'json2video-motion')->firstOrFail()->id,
+            'job_type' => 'generate_videos',
+            'subject_type' => 'episode',
+            'subject_id' => $env['episode']->id,
+            'status' => 'QUEUED',
+            'progress' => 0,
+            'payload_json' => ['shot_numbers' => [1]],
+        ]);
+        $holdingRes = CreditReservation::create([
+            'wallet_id' => $env['wallet']->id,
+            'ai_job_id' => $stuckJob->id,
+            'held_amount' => 10,
+            'held_plan_amount' => 10,
+            'held_purchased_amount' => 0,
+            'status' => 'holding',
+            'expires_at' => now()->addMinutes(30),
+        ]);
+        $env['wallet']->update(['plan_credits' => 80, 'held_plan_credits' => 10]);
+
+        $this->postJson("/api/admin/ai/reservations/{$holdingRes->id}/release")
+            ->assertOk();
+        $this->assertSame('released', $holdingRes->fresh()->status);
+        $this->assertSame(90, $env['wallet']->fresh()->availableCredits());
     }
 }

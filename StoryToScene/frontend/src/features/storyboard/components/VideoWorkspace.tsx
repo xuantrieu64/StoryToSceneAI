@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/useAuth'
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
 import { cn } from '@/lib/utils'
 import {
+  calculateShotVideoCredits,
   clipProgress,
   clipStats,
   clipStatus,
@@ -19,6 +20,7 @@ import {
   recordPlaceholderClip,
   remainingVideoCredits,
   shotsMissingClips,
+  sumShotsVideoCredits,
   VIDEO_MODELS,
   videoModelById,
   type ClipStatus,
@@ -125,22 +127,38 @@ export function VideoWorkspace({
     ?? null
   const model = videoModelById(videoSettings.model)
   const remainingCredits = remainingVideoCredits()
-  const creditsPerShot = activeApiModel
-    ? activeApiModel.is_free_test
-      ? 0
-      : Math.max(1, activeApiModel.credits_per_unit)
-    : user?.wallet?.video_credits_per_shot || 10
+  const fallbackPerShot = user?.wallet?.video_credits_per_shot || 10
+  const creditsPerShot = calculateShotVideoCredits(videoSettings.clipLength, activeApiModel, fallbackPerShot)
   const displayCredits = user?.wallet
     ? (user.wallet.available_credits ?? (user.wallet.plan_credits + user.wallet.usable_credits))
     : remainingCredits * Math.max(1, creditsPerShot)
-  const canAffordOneShot = creditsPerShot === 0 || displayCredits >= creditsPerShot
-  const maxAllowedByCredits = (totalCount: number) =>
-    creditsPerShot === 0 ? totalCount : Math.min(totalCount, Math.floor(displayCredits / creditsPerShot))
+  const heldCredits = user?.wallet
+    ? (user.wallet.held_plan_credits ?? 0) + (user.wallet.held_credits ?? 0)
+    : 0
+  const totalBalanceCredits = user?.wallet?.total_balance ?? (displayCredits + heldCredits)
+  const shotCostFor = (shot: Shot) => calculateShotVideoCredits(shot.duration, activeApiModel, fallbackPerShot)
+
   /** "Tạo lại tất cả": mọi cú máy đã có khung hình và không đang tạo. */
   const regenerable = shots.filter((shot) => {
     const status = clipStatus(shot, now)
     return Boolean(shot.image) && status !== 'queued' && status !== 'generating'
   })
+  const missingShots = missingWithFrame
+    .map((num) => shots.find((shot) => shot.number === num))
+    .filter((shot): shot is Shot => Boolean(shot))
+  const missingTotalCredits = sumShotsVideoCredits(missingShots, activeApiModel, fallbackPerShot)
+  const regenerateTotalCredits = sumShotsVideoCredits(regenerable, activeApiModel, fallbackPerShot)
+  const confirmRegenShotObj = confirmRegenShot !== null ? shots.find((shot) => shot.number === confirmRegenShot) : null
+  const confirmRegenShotCost = confirmRegenShotObj ? shotCostFor(confirmRegenShotObj) : creditsPerShot
+
+  const ensureEnoughCredits = (targetCount: number, requiredCredits: number): boolean => {
+    if (requiredCredits <= 0 || displayCredits >= requiredCredits) {
+      return true
+    }
+    const missing = requiredCredits - displayCredits
+    toast.error(v.batchCreditsShortage(targetCount, requiredCredits, displayCredits, missing))
+    return false
+  }
 
   const select = useCallback((shotNumber: number) => {
     setSelected(shotNumber)
@@ -254,9 +272,14 @@ export function VideoWorkspace({
         </span>
         <button
           className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#39b536] px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#32a92f] disabled:cursor-not-allowed disabled:bg-[#a7dca5]"
-          disabled={generating || regenerable.length === 0 || !canAffordOneShot}
-          onClick={() => setConfirmAll(true)}
-          title={!canAffordOneShot ? v.notEnoughCredits : undefined}
+          disabled={generating || regenerable.length === 0}
+          onClick={() => {
+            if (!ensureEnoughCredits(regenerable.length, regenerateTotalCredits)) {
+              return
+            }
+            setConfirmAll(true)
+          }}
+          title={displayCredits < regenerateTotalCredits ? v.notEnoughCredits : undefined}
           type="button"
         >
           <RefreshCw aria-hidden="true" className="size-3.5" />
@@ -297,7 +320,12 @@ export function VideoWorkspace({
                 {v.clipSummary(videoSettings.clipLength, creditsPerShot)}{' '}
                 <b className={cn('font-semibold', displayCredits < creditsPerShot ? 'text-[#dc2626]' : 'text-[#111827]')}>
                   {v.videoCredits(formatNumber(displayCredits))}
-                </b>{' '}
+                </b>
+                {heldCredits > 0 && (
+                  <span className="ml-1 inline-flex items-center rounded bg-[#fef3c7] px-1.5 py-0.5 text-[11px] font-medium text-[#b45309]">
+                    {v.heldCreditsInline(formatNumber(heldCredits), formatNumber(totalBalanceCredits))}
+                  </span>
+                )}{' '}
                 {v.assetSummary(shots.filter((shot) => hasFrameImage(shot, now)).length, shots.length, voiceReady, lines.length)}
                 {exporting === 'exporting' && <span className="text-[#1d4ed8]">{v.exportingProgress(Math.round(exportProgress(storyboard, now) * 100))}</span>}
                 {exporting === 'done' && <span className="text-[#198c22]">{t.storyboard.video.exported}</span>}
@@ -308,18 +336,10 @@ export function VideoWorkspace({
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#39b536] bg-white px-3.5 text-[13px] font-medium text-[#198c22] transition-colors hover:bg-[#ecf8eb] disabled:cursor-not-allowed disabled:border-[#e5e7eb] disabled:text-[#9ca3af] disabled:hover:bg-white"
             disabled={generating || missingWithFrame.length === 0}
             onClick={() => {
-              const allowedShots = maxAllowedByCredits(missingWithFrame.length)
-              if (allowedShots <= 0) {
-                toast.error(v.creditsShortage(creditsPerShot, displayCredits))
+              if (!ensureEnoughCredits(missingShots.length, missingTotalCredits)) {
                 return
               }
-              if (allowedShots < missingWithFrame.length) {
-                const skipped = missingWithFrame.length - allowedShots
-                toast.info(
-                  v.partialQueue(allowedShots, allowedShots * creditsPerShot, skipped),
-                )
-              }
-              onGenerateClips(missingWithFrame.slice(0, allowedShots), activeApiModel?.model_code)
+              onGenerateClips(missingWithFrame, activeApiModel?.model_code)
             }}
             type="button"
           >
@@ -328,8 +348,8 @@ export function VideoWorkspace({
               ? v.generatingJob(jobPercent ?? 0)
               : missingWithFrame.length > 0
                 ? missingWithFrame.length === shots.length
-                  ? v.generateEpisode(missingWithFrame.length * creditsPerShot)
-                  : v.generateMissingCredits(missingWithFrame.length, missingWithFrame.length * creditsPerShot)
+                  ? v.generateEpisode(missingTotalCredits)
+                  : v.generateMissingCredits(missingWithFrame.length, missingTotalCredits)
                 : missing.length > 0
                   ? v.needFramesFirst
                   : stats.pending > 0
@@ -379,16 +399,21 @@ export function VideoWorkspace({
                 const status = clipStatus(shot, now)
                 const isShotGenerating =
                   generating && (generatingShotNumbers.length === 0 || generatingShotNumbers.includes(shot.number))
+                const shotCost = shotCostFor(shot)
                 return (
                   <ClipCard
-                    creditsPerShot={creditsPerShot}
+                    creditsPerShot={shotCost}
                     heading={scene.heading}
+                    isGlobalGenerating={generating}
                     isJobGenerating={isShotGenerating}
                     key={shot.id}
                     maxModelDuration={activeApiModel?.max_duration_seconds ?? 15}
                     now={now}
                     onDownload={() => void download(shot, sceneTitle(scene))}
                     onGenerate={() => {
+                      if (!ensureEnoughCredits(1, shotCost)) {
+                        return
+                      }
                       if (status === 'ready' || status === 'outdated') {
                         setConfirmRegenShot(shot.number)
                         return
@@ -429,36 +454,28 @@ export function VideoWorkspace({
       )}
 
       <ConfirmDeleteDialog
-        confirmLabel={v.regenerateAllCredits(regenerable.length * creditsPerShot)}
-        description={v.regenerateAllBody(regenerable.length, regenerable.length * creditsPerShot, displayCredits)}
+        confirmLabel={v.regenerateAllCredits(regenerateTotalCredits)}
+        description={v.regenerateAllBody(regenerable.length, regenerateTotalCredits, displayCredits)}
         onCancel={() => setConfirmAll(false)}
         onConfirm={() => {
           setConfirmAll(false)
-          const allowedShots = maxAllowedByCredits(regenerable.length)
-          if (allowedShots <= 0) {
-            toast.error(v.creditsShortage(creditsPerShot, displayCredits))
+          if (!ensureEnoughCredits(regenerable.length, regenerateTotalCredits)) {
             return
           }
-          if (allowedShots < regenerable.length) {
-            const skipped = regenerable.length - allowedShots
-            toast.info(
-              v.partialQueue(allowedShots, allowedShots * creditsPerShot, skipped),
-            )
-          }
-          onGenerateClips(regenerable.slice(0, allowedShots).map((shot) => shot.number), activeApiModel?.model_code)
+          onGenerateClips(regenerable.map((shot) => shot.number), activeApiModel?.model_code)
         }}
         open={confirmAll}
         title={t.storyboard.video.regenerateTitle}
       />
 
       <ConfirmDeleteDialog
-        confirmLabel={v.regenerateCredits(creditsPerShot)}
-        description={v.regenerateShotBody(creditsPerShot, displayCredits)}
+        confirmLabel={v.regenerateCredits(confirmRegenShotCost)}
+        description={v.regenerateShotBody(confirmRegenShotCost, displayCredits)}
         onCancel={() => setConfirmRegenShot(null)}
         onConfirm={() => {
           const targetShot = confirmRegenShot
           setConfirmRegenShot(null)
-          if (targetShot !== null) {
+          if (targetShot !== null && ensureEnoughCredits(1, confirmRegenShotCost)) {
             onGenerateClips([targetShot], activeApiModel?.model_code)
           }
         }}
@@ -490,6 +507,7 @@ type ClipCardProps = {
   now: number
   creditsPerShot: number
   maxModelDuration?: number
+  isGlobalGenerating?: boolean
   isJobGenerating?: boolean
   selected: boolean
   recording: boolean
@@ -502,7 +520,7 @@ type ClipCardProps = {
 }
 
 /** Thẻ ngang của một cú máy: khung hình · thông tin · trạng thái clip · Xem / Tải / Tạo lại. */
-function ClipCard({ projectId, shot, heading, now, creditsPerShot, maxModelDuration = 15, isJobGenerating = false, selected, recording, voiceCount, onSelect, onSelectVariant, onPreview, onDownload, onGenerate }: ClipCardProps) {
+function ClipCard({ projectId, shot, heading, now, creditsPerShot, maxModelDuration = 15, isGlobalGenerating = false, isJobGenerating = false, selected, recording, voiceCount, onSelect, onSelectVariant, onPreview, onDownload, onGenerate }: ClipCardProps) {
   const t = useT()
   const v = t.storyboard.video
   const status = isJobGenerating && !shot.clip?.videoUrl ? 'generating' : clipStatus(shot, now)
@@ -673,7 +691,7 @@ function ClipCard({ projectId, shot, heading, now, creditsPerShot, maxModelDurat
         <IconButton disabled={status !== 'ready' || recording} label={recording ? v.preparingFile : v.download(shot.number)} onClick={onDownload}>
           {recording ? <LoaderCircle className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
         </IconButton>
-        <IconButton disabled={status !== 'ready'} label={v.regenerateShot(shot.number)} onClick={onGenerate}>
+        <IconButton disabled={status !== 'ready' || isGlobalGenerating} label={v.regenerateShot(shot.number)} onClick={onGenerate}>
           <RefreshCw className="size-3.5" />
         </IconButton>
       </div>

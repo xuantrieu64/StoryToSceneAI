@@ -479,6 +479,9 @@ export const storyboard: Messages['storyboard'] = {
     videoCredits: (credits: string) => `${credits} Creative Credits`,
     assetSummary: (frames: number, shots: number, voices: number, lines: number) => `· frames ${frames}/${shots} · voices ${voices}/${lines} lines`,
     creditsShortage: (perShot: number, remaining: number) => `Not enough Creative Credits (${perShot} credits needed per shot, ${remaining} left).`,
+    batchCreditsShortage: (shotCount: number, totalCredits: number, remaining: number, missing: number) =>
+      `Not enough Creative Credits for ${shotCount === 1 ? 'this shot' : `${shotCount} shots`} (${totalCredits} credits total needed, ${remaining} available, short by ${missing}). Please top up Creative Credits.`,
+    heldCreditsInline: (held: string, total: string) => `(${held} credits held while generating — ${total} total)`,
     partialQueue: (allowed: number, credits: number, skipped: number) => `Queued ${allowed} shots for video (${credits} credits). The remaining ${skipped} shots were skipped for lack of Creative Credits.`,
     generatingJob: (percent: number) => `Generating video… ${percent}%`,
     generateEpisode: (credits: number) => `Generate video for the whole episode (${credits} credits)`,
@@ -486,9 +489,11 @@ export const storyboard: Messages['storyboard'] = {
     needFramesFirst: 'Create frames in Step 6 first',
     jobProgressLabel: (percent: number) => `Video generation progress ${percent}%`,
     regenerateAllCredits: (credits: number) => `Regenerate all (${credits} credits)`,
-    regenerateAllBody: (count: number, credits: number, remaining: number) => `Regenerating clips for ${count} shots will use up to ${credits} Creative Credits (you have ${remaining}).`,
+    regenerateAllBody: (count: number, credits: number, remaining: number) =>
+      `Regenerating clips for ${count} shots holds ${credits} Creative Credits and commits only upon success (you have ${remaining} available).`,
     regenerateCredits: (credits: number) => `Regenerate (${credits} credits)`,
-    regenerateShotBody: (credits: number, remaining: number) => `This shot already has a video. A new motion version will use ${credits} Creative Credits (you have ${remaining}).`,
+    regenerateShotBody: (credits: number, remaining: number) =>
+      `This shot already has a video. Generating a new version holds ${credits} Creative Credits and commits only upon success (you have ${remaining} available).`,
     regenerateShotTitle: (shot: number) => `Regenerate video for shot ${shot}?`,
     regenerateShotTitleGeneric: 'Regenerate video?',
     shotLabel: (shot: number) => `Shot ${shot}`,

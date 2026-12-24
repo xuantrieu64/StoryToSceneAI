@@ -41,7 +41,7 @@ export type AdminAiModel = {
   credits_per_unit: number
   provider_cost_vnd: number
   margin_pct: number | null
-  pricing_unit: 'per_clip' | 'per_second' | 'per_1k_chars' | 'per_job' | 'per_turn'
+  pricing_unit: 'per_clip' | 'per_5s' | 'per_second' | 'per_1k_chars' | 'per_job' | 'per_turn'
   is_active: boolean
   sort_order: number
   config_json: Record<string, unknown> | null
@@ -64,8 +64,9 @@ export type AdminAiModelInput = {
   model_code: string
   display_name: string
   provider_cost_vnd: number
+  credits_per_unit?: number | null
   margin_pct?: number | null
-  pricing_unit: 'per_clip' | 'per_second' | 'per_1k_chars' | 'per_job' | 'per_turn'
+  pricing_unit: 'per_clip' | 'per_5s' | 'per_second' | 'per_1k_chars' | 'per_job' | 'per_turn'
   tier?: string | null
   is_default_for_task?: boolean
   is_active?: boolean
@@ -147,6 +148,7 @@ export const aiAdminKeys = {
   providers: ['admin', 'ai', 'providers'] as const,
   models: ['admin', 'ai', 'models'] as const,
   usage: (filters: Record<string, unknown>) => ['admin', 'ai', 'usage', filters] as const,
+  reservations: (filters: Record<string, unknown>) => ['admin', 'ai', 'reservations', filters] as const,
   transactions: (filters: Record<string, unknown>) => ['admin', 'credits', 'transactions', filters] as const,
   creditPackages: ['admin', 'credits', 'packages'] as const,
 }
@@ -267,4 +269,107 @@ export async function saveAdminCreditPackage(
   }
   const { data } = await api.put<{ data: AdminCreditPackage }>(`/admin/credits/packages/${id}`, input)
   return data.data
+}
+
+export type AdminReservationTimelineEvent = {
+  source: 'ledger' | 'provider_log'
+  type: string
+  task_type: string | null
+  plan_delta?: number
+  usable_delta?: number
+  held_plan_delta?: number
+  held_usable_delta?: number
+  credits_charged?: number
+  provider_cost_vnd: number
+  provider_name?: string | null
+  model_code?: string | null
+  error_message?: string | null
+  created_at: string | null
+}
+
+export type AdminAiReservationItem = {
+  id: string
+  status: 'holding' | 'committed' | 'released'
+  ai_job_id: string | null
+  job_type: string | null
+  job_status: string | null
+  job_progress: number
+  job_error: string | null
+  task_type: string | null
+  user: { id: number; full_name: string; email: string } | null
+  wallet: {
+    plan_credits: number
+    usable_credits: number
+    available_credits: number
+    held_total: number
+  } | null
+  project: { id: number; title: string } | null
+  model: {
+    model_code: string
+    display_name: string | null
+    credits_per_unit: number
+    pricing_unit: string | null
+  } | null
+  provider: {
+    id: number
+    provider_name: string
+    used_budget_vnd: number
+    monthly_budget_vnd: number | null
+  } | null
+  held_initial_credits: number
+  held_initial_plan: number
+  held_initial_purchased: number
+  held_remaining_credits: number
+  user_charged_credits: number
+  user_charged_plan: number
+  user_charged_purchased: number
+  user_refunded_credits: number
+  provider_cost_vnd: number
+  is_expired: boolean
+  expires_at: string | null
+  finished_at: string | null
+  created_at: string | null
+  timeline: AdminReservationTimelineEvent[]
+}
+
+export type AdminAiReservationsResponse = {
+  summary: {
+    holding_credits: number
+    holding_count: number
+    expired_holding_count: number
+    committed_credits: number
+    released_credits: number
+    video_holding_credits: number
+    video_committed_credits: number
+    total_provider_cost_vnd: number
+    providers: {
+      id: number
+      provider_name: string
+      used_budget_vnd: number
+      monthly_budget_vnd: number | null
+      health_status: AiProviderHealthStatus
+    }[]
+  }
+  reservations: AdminAiReservationItem[]
+  meta: { current_page: number; last_page: number; per_page: number; total: number }
+}
+
+export async function fetchAdminAiReservations(filters: {
+  status?: string
+  task_type?: string
+  q?: string
+  page?: number
+}): Promise<AdminAiReservationsResponse> {
+  const { data } = await api.get<{ data: AdminAiReservationsResponse }>('/admin/ai/reservations', { params: filters })
+  return data.data
+}
+
+export async function releaseAdminReservation(id: string): Promise<{ message: string }> {
+  const { data } = await api.post<{ message: string }>(`/admin/ai/reservations/${id}/release`)
+  return data
+}
+
+export async function reconcileAdminReservations(): Promise<{ message: string; data: { released_count: number } }> {
+  const { data } = await api.post<{ message: string; data: { released_count: number } }>('/admin/ai/reservations/reconcile')
+  return data
 }

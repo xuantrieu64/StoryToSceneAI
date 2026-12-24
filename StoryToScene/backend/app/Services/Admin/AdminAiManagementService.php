@@ -9,12 +9,12 @@ use App\Models\AiProvider;
 use App\Models\AiUsageLog;
 use App\Models\CreditPackage;
 use App\Models\CreditPurchase;
+use App\Models\CreditReservation;
 use App\Models\CreditTransaction;
-use App\Models\FinalVideoRender;
-use App\Models\ShotVideoVariant;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\Ai\PricingService;
+use App\Services\Billing\CreditWalletService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -25,6 +25,7 @@ class AdminAiManagementService
 {
     public function __construct(
         private readonly PricingService $pricingService,
+        private readonly CreditWalletService $creditWalletService,
     ) {}
 
     public function getSystemSettings(): SystemSetting
@@ -269,6 +270,11 @@ class AdminAiManagementService
             if ($providerCost <= 0 && isset($data['credits_per_unit']) && $taskType !== AiModel::TASK_CHAT) {
                 $model->credits_per_unit = max(0, (int) $data['credits_per_unit']);
             }
+            if ($model->credits_per_unit > 0 || $providerCost > 0) {
+                $cfg = is_array($model->config_json) ? $model->config_json : [];
+                $cfg['is_free_test'] = false;
+                $model->config_json = $cfg;
+            }
             $model->save();
 
             ActivityLog::create([
@@ -343,11 +349,6 @@ class AdminAiManagementService
                 ? (is_array($data['config_json']) ? $data['config_json'] : null)
                 : $model->config_json;
 
-            // Tự động gỡ cờ is_free_test nếu Admin đã nhập giá vốn > 0
-            if ($providerCost > 0 && is_array($configJson) && ! empty($configJson['is_free_test'])) {
-                $configJson['is_free_test'] = false;
-            }
-
             $model->fill([
                 'provider_id' => $providerId,
                 'model_code' => $modelCode,
@@ -367,10 +368,18 @@ class AdminAiManagementService
 
             if ($providerCost > 0 || $taskType === AiModel::TASK_CHAT) {
                 $this->pricingService->syncModelCredits($model);
-            } elseif (array_key_exists('credits_per_unit', $data)) {
+            } elseif (array_key_exists('credits_per_unit', $data) && $data['credits_per_unit'] !== null) {
                 $model->credits_per_unit = max(0, (int) $data['credits_per_unit']);
+            } elseif (! array_key_exists('provider_cost_vnd', $data)) {
+                // Giữ nguyên credits_per_unit nếu chỉ bật/tắt hoặc đặt mặc định
             } else {
                 $model->credits_per_unit = 0;
+            }
+
+            if ($taskType !== AiModel::TASK_CHAT && ((int) $model->credits_per_unit > 0 || $providerCost > 0)) {
+                $cfg = is_array($model->config_json) ? $model->config_json : [];
+                $cfg['is_free_test'] = false;
+                $model->config_json = $cfg;
             }
 
             $model->save();
@@ -599,6 +608,311 @@ class AdminAiManagementService
         }
     }
 
+    /**
+     * Đối soát 3 chặng cho Admin: Credit tạm giữ (HOLD) -> Trừ ở Nhà cung cấp -> Thực trừ / Hoàn User (COMMIT / RELEASE).
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array{summary: array<string, mixed>, items: array<int, array<string, mixed>>, paginator: LengthAwarePaginator}
+     */
+    public function listReservationsAndDeductions(array $filters = []): array
+    {
+        $perPage = max(10, min(50, (int) ($filters['per_page'] ?? 20)));
+        $taskToJobType = [
+            AiModel::TASK_VIDEO => 'generate_videos',
+            AiModel::TASK_FRAME => 'generate_frames',
+            AiModel::TASK_TTS => 'generate_voices',
+            AiModel::TASK_PORTRAIT => 'generate_portrait',
+            AiModel::TASK_EXPORT => 'export_video',
+        ];
+
+        $query = CreditReservation::query()
+            ->with([
+                'wallet.user:id,full_name,email',
+                'job.project:id,title',
+                'job.model.provider:id,provider_name,used_budget_vnd,monthly_budget_vnd,health_status',
+            ])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+
+        if (! empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        if (! empty($filters['task_type'])) {
+            $mappedJobType = $taskToJobType[$filters['task_type']] ?? $filters['task_type'];
+            $query->whereHas('job', fn ($jq) => $jq->where('job_type', $mappedJobType));
+        }
+
+        if (! empty($filters['q'])) {
+            $like = '%'.addcslashes(trim((string) $filters['q']), '%_\\').'%';
+            $query->where(function ($sub) use ($like) {
+                $sub->where('ai_job_id', 'like', $like)
+                    ->orWhereHas('wallet.user', fn ($uq) => $uq->where('full_name', 'like', $like)->orWhere('email', 'like', $like))
+                    ->orWhereHas('job.project', fn ($pq) => $pq->where('title', 'like', $like));
+            });
+        }
+
+        $paginator = $query->paginate($perPage);
+        $rows = collect($paginator->items());
+        $resIds = $rows->pluck('id')->all();
+        $jobIds = $rows->pluck('ai_job_id')->filter()->unique()->all();
+
+        $txnsByRes = ! empty($resIds)
+            ? CreditTransaction::query()
+                ->whereIn('reservation_id', $resIds)
+                ->orderBy('id')
+                ->get()
+                ->groupBy('reservation_id')
+            : collect();
+
+        $usageByJob = ! empty($jobIds)
+            ? AiUsageLog::query()
+                ->with(['provider:id,provider_name', 'model:id,model_code,display_name'])
+                ->whereIn('ai_job_id', $jobIds)
+                ->orderBy('id')
+                ->get()
+                ->groupBy('ai_job_id')
+            : collect();
+
+        $items = $rows->map(function (CreditReservation $res) use ($txnsByRes, $usageByJob): array {
+            $job = $res->job;
+            $wallet = $res->wallet;
+            $user = $wallet?->user;
+            $model = $job?->model;
+            $provider = $model?->provider;
+            $txns = $txnsByRes->get($res->id, collect());
+            $logs = $job ? $usageByJob->get($job->id, collect()) : collect();
+
+            $holdTxns = $txns->whereIn('type', ['RESERVE', 'HOLD']);
+            $commitTxns = $txns->where('type', 'COMMIT');
+            $releaseTxns = $txns->where('type', 'RELEASE');
+
+            $heldInitialPlan = (int) $holdTxns->sum(fn (CreditTransaction $t) => abs((int) $t->plan_credits_change));
+            $heldInitialPurchased = (int) $holdTxns->sum(fn (CreditTransaction $t) => abs((int) $t->usable_credits_change));
+            $heldInitialTotal = $heldInitialPlan + $heldInitialPurchased;
+            if ($heldInitialTotal === 0) {
+                $heldInitialTotal = (int) $res->held_amount;
+                $heldInitialPlan = (int) $res->held_plan_amount;
+                $heldInitialPurchased = (int) $res->held_purchased_amount;
+            }
+
+            $userCommittedPlan = (int) $commitTxns->sum(fn (CreditTransaction $t) => abs((int) $t->held_plan_credits_change));
+            $userCommittedPurchased = (int) $commitTxns->sum(fn (CreditTransaction $t) => abs((int) $t->held_credits_change));
+            $userCommittedTotal = $userCommittedPlan + $userCommittedPurchased;
+
+            $userRefundedPlan = (int) $releaseTxns->sum(fn (CreditTransaction $t) => max(0, (int) $t->plan_credits_change));
+            $userRefundedPurchased = (int) $releaseTxns->sum(fn (CreditTransaction $t) => max(0, (int) $t->usable_credits_change));
+            $userRefundedTotal = $userRefundedPlan + $userRefundedPurchased;
+
+            $providerCostFromLogs = round((float) $logs->sum('provider_cost_vnd'), 2);
+            $providerCostFromTxns = round((float) $commitTxns->sum('provider_cost_vnd'), 2);
+            $providerCostVnd = $providerCostFromLogs > 0 ? $providerCostFromLogs : $providerCostFromTxns;
+
+            $timeline = $txns->map(fn (CreditTransaction $t) => [
+                'source' => 'ledger',
+                'type' => $t->type,
+                'task_type' => $t->task_type,
+                'plan_delta' => (int) $t->plan_credits_change,
+                'usable_delta' => (int) $t->usable_credits_change,
+                'held_plan_delta' => (int) $t->held_plan_credits_change,
+                'held_usable_delta' => (int) $t->held_credits_change,
+                'provider_cost_vnd' => (float) $t->provider_cost_vnd,
+                'created_at' => $t->created_at?->toIso8601String(),
+            ])->merge($logs->map(fn (AiUsageLog $log) => [
+                'source' => 'provider_log',
+                'type' => $log->status === 'success' ? 'PROVIDER_OK' : 'PROVIDER_ERROR',
+                'task_type' => $log->task_type,
+                'credits_charged' => (int) $log->credits_charged,
+                'provider_cost_vnd' => (float) $log->provider_cost_vnd,
+                'provider_name' => $log->provider?->provider_name,
+                'model_code' => $log->model?->model_code,
+                'error_message' => $log->error_message,
+                'created_at' => $log->created_at?->toIso8601String(),
+            ]))->sortBy('created_at')->values()->all();
+
+            return [
+                'id' => (string) $res->id,
+                'status' => $res->status,
+                'ai_job_id' => $res->ai_job_id,
+                'job_type' => $job?->job_type,
+                'job_status' => $job?->status,
+                'job_progress' => (int) ($job?->progress ?? 0),
+                'job_error' => $job?->error_message,
+                'task_type' => match ($job?->job_type) {
+                    'generate_videos' => AiModel::TASK_VIDEO,
+                    'generate_frames' => AiModel::TASK_FRAME,
+                    'generate_voices' => AiModel::TASK_TTS,
+                    'generate_portrait' => AiModel::TASK_PORTRAIT,
+                    'export_video' => AiModel::TASK_EXPORT,
+                    default => $txns->first()?->task_type,
+                },
+                'user' => $user ? [
+                    'id' => $user->id,
+                    'full_name' => $user->full_name,
+                    'email' => $user->email,
+                ] : null,
+                'wallet' => $wallet ? [
+                    'plan_credits' => (int) $wallet->plan_credits,
+                    'usable_credits' => (int) $wallet->usable_credits,
+                    'available_credits' => (int) $wallet->plan_credits + (int) $wallet->usable_credits,
+                    'held_total' => (int) $wallet->held_plan_credits + (int) $wallet->held_credits,
+                ] : null,
+                'project' => $job?->project ? [
+                    'id' => $job->project->id,
+                    'title' => $job->project->title,
+                ] : null,
+                'model' => $model ? [
+                    'model_code' => $model->model_code,
+                    'display_name' => $model->display_name,
+                    'credits_per_unit' => (int) $model->credits_per_unit,
+                    'pricing_unit' => $model->pricing_unit,
+                ] : null,
+                'provider' => $provider ? [
+                    'id' => $provider->id,
+                    'provider_name' => $provider->provider_name,
+                    'used_budget_vnd' => (float) ($provider->used_budget_vnd ?? 0),
+                    'monthly_budget_vnd' => $provider->monthly_budget_vnd !== null ? (float) $provider->monthly_budget_vnd : null,
+                ] : null,
+                'held_initial_credits' => $heldInitialTotal,
+                'held_initial_plan' => $heldInitialPlan,
+                'held_initial_purchased' => $heldInitialPurchased,
+                'held_remaining_credits' => $res->status === 'holding' ? (int) $res->held_amount : 0,
+                'user_charged_credits' => $userCommittedTotal,
+                'user_charged_plan' => $userCommittedPlan,
+                'user_charged_purchased' => $userCommittedPurchased,
+                'user_refunded_credits' => $userRefundedTotal,
+                'provider_cost_vnd' => $providerCostVnd,
+                'is_expired' => $res->status === 'holding' && $res->expires_at !== null && $res->expires_at->isPast(),
+                'expires_at' => $res->expires_at?->toIso8601String(),
+                'finished_at' => $res->finished_at?->toIso8601String(),
+                'created_at' => $res->created_at?->toIso8601String(),
+                'timeline' => $timeline,
+            ];
+        })->values()->all();
+
+        $holdingCredits = (int) CreditReservation::query()->where('status', 'holding')->sum('held_amount');
+        $holdingCount = (int) CreditReservation::query()->where('status', 'holding')->count();
+        $expiredHoldingCount = (int) CreditReservation::query()
+            ->where('status', 'holding')
+            ->where('expires_at', '<', now())
+            ->count();
+
+        $committedCredits = (int) CreditTransaction::query()
+            ->where('type', 'COMMIT')
+            ->selectRaw('COALESCE(SUM(ABS(held_plan_credits_change) + ABS(held_credits_change)), 0) as total')
+            ->value('total');
+
+        $releasedCredits = (int) CreditTransaction::query()
+            ->where('type', 'RELEASE')
+            ->selectRaw('COALESCE(SUM(ABS(held_plan_credits_change) + ABS(held_credits_change)), 0) as total')
+            ->value('total');
+
+        $videoCommittedCredits = (int) CreditTransaction::query()
+            ->where('type', 'COMMIT')
+            ->where('task_type', AiModel::TASK_VIDEO)
+            ->selectRaw('COALESCE(SUM(ABS(held_plan_credits_change) + ABS(held_credits_change)), 0) as total')
+            ->value('total');
+
+        $videoHoldingCredits = (int) CreditReservation::query()
+            ->where('status', 'holding')
+            ->whereHas('job', fn ($jq) => $jq->where('job_type', 'generate_videos'))
+            ->sum('held_amount');
+
+        $providers = AiProvider::query()
+            ->orderBy('id')
+            ->get(['id', 'provider_name', 'used_budget_vnd', 'monthly_budget_vnd', 'health_status'])
+            ->map(fn (AiProvider $p) => [
+                'id' => $p->id,
+                'provider_name' => $p->provider_name,
+                'used_budget_vnd' => round((float) ($p->used_budget_vnd ?? 0), 2),
+                'monthly_budget_vnd' => $p->monthly_budget_vnd !== null ? (float) $p->monthly_budget_vnd : null,
+                'health_status' => $p->health_status ?: AiProvider::HEALTH_OK,
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'summary' => [
+                'holding_credits' => $holdingCredits,
+                'holding_count' => $holdingCount,
+                'expired_holding_count' => $expiredHoldingCount,
+                'committed_credits' => $committedCredits,
+                'released_credits' => $releasedCredits,
+                'video_holding_credits' => $videoHoldingCredits,
+                'video_committed_credits' => $videoCommittedCredits,
+                'total_provider_cost_vnd' => round((float) AiUsageLog::query()->sum('provider_cost_vnd'), 2),
+                'providers' => $providers,
+            ],
+            'items' => $items,
+            'paginator' => $paginator,
+        ];
+    }
+
+    public function releaseReservationManually(CreditReservation $reservation, User $actor, ?string $ip = null): CreditReservation
+    {
+        if ($reservation->status !== 'holding') {
+            throw ValidationException::withMessages([
+                'reservation' => ['Phiếu giữ cọc này không còn ở trạng thái đang tạm giữ (holding).'],
+            ]);
+        }
+
+        $reservation->loadMissing('job');
+        $job = $reservation->job;
+        $taskType = match ($job?->job_type) {
+            'generate_videos' => AiModel::TASK_VIDEO,
+            'generate_frames' => AiModel::TASK_FRAME,
+            'generate_voices' => AiModel::TASK_TTS,
+            'generate_portrait' => AiModel::TASK_PORTRAIT,
+            'export_video' => AiModel::TASK_EXPORT,
+            default => AiModel::TASK_VIDEO,
+        };
+
+        $released = $this->creditWalletService->releaseCredits(
+            $reservation,
+            $taskType,
+            sprintf('admin_release_res_%s_%d', $reservation->id, now()->timestamp)
+        );
+
+        if ($job && in_array($job->status, ['QUEUED', 'RUNNING'], true)) {
+            $job->update([
+                'status' => 'FAILED',
+                'progress' => 100,
+                'error_message' => 'Quản trị viên đã hoàn cọc thủ công.',
+                'finished_at' => now(),
+            ]);
+        }
+
+        ActivityLog::create([
+            'user_id' => $actor->id,
+            'action' => 'admin.ai.reservation_released',
+            'entity_name' => 'credit_reservations',
+            'entity_id' => (string) $reservation->id,
+            'ip_address' => $ip,
+            'meta_json' => [
+                'ai_job_id' => $reservation->ai_job_id,
+                'task_type' => $taskType,
+            ],
+        ]);
+
+        return $released;
+    }
+
+    public function reconcileExpiredReservations(User $actor, ?string $ip = null): int
+    {
+        $releasedCount = $this->creditWalletService->reconcileExpiredReservations();
+
+        ActivityLog::create([
+            'user_id' => $actor->id,
+            'action' => 'admin.ai.reservations_reconciled',
+            'entity_name' => 'credit_reservations',
+            'entity_id' => 'batch',
+            'ip_address' => $ip,
+            'meta_json' => ['released_count' => $releasedCount],
+        ]);
+
+        return $releasedCount;
+    }
+
     private function resolveModelTypeFromTask(string $taskType): string
     {
         return match ($taskType) {
@@ -616,6 +930,7 @@ class AdminAiManagementService
             AiModel::TASK_CHAT => 'per_turn',
             AiModel::TASK_TTS => 'per_1k_chars',
             AiModel::TASK_EXPORT => 'per_job',
+            AiModel::TASK_VIDEO => 'per_5s',
             default => 'per_clip',
         };
     }

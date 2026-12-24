@@ -50,6 +50,9 @@ export const subscription: Messages['subscription'] = {
     label: (credits: string) => `Creative credits: ${credits} credits`,
     credits: (credits: string) => `${credits} Creative Credits`,
     unit: 'Creative Credits',
+    heldShort: (held: string) => `holding ${held}`,
+    heldTitle: (available: string, held: string, total: string) =>
+      `Available: ${available} · Held while generating: ${held} (committed only on success, refunded on failure) · Total: ${total}`,
   },
   noNotifications: 'No new notifications.',
   devSampleNotice: 'Dev: the current plan and usage are sample data (not connected to the backend yet).',

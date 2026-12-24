@@ -31,6 +31,7 @@ import {
   clipsDeadline,
   exportDeadline,
   shotsMissingClips,
+  sumShotsVideoCredits,
 } from '../lib/clips'
 import { linesToRead, voiceDeadline, voiceLines, type VoiceLine } from '../lib/voice'
 import { loadVoiceSettings, type VoiceSpeed } from '../lib/voice-settings'
@@ -683,6 +684,34 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       || videoModels.find((m) => m.is_configured)?.model_code
       || videoModels[0]?.model_code
 
+    const chosenModel =
+      videoModels.find((m) => m.model_code === chosenModelCode)
+      ?? videoModels.find((m) => m.is_configured)
+      ?? videoModels[0]
+      ?? null
+    const requestedShots = shots.filter((shot) => shotNumbers.includes(shot.number))
+    const totalRequiredCredits = sumShotsVideoCredits(
+      requestedShots,
+      chosenModel,
+      user?.wallet?.video_credits_per_shot || 10,
+    )
+    if (user?.wallet && totalRequiredCredits > 0) {
+      const availableCredits =
+        user.wallet.available_credits ??
+        ((user.wallet.plan_credits ?? 0) + (user.wallet.usable_credits ?? 0))
+      if (availableCredits < totalRequiredCredits) {
+        const msg = t.storyboard.video.batchCreditsShortage(
+          requestedShots.length,
+          totalRequiredCredits,
+          availableCredits,
+          totalRequiredCredits - availableCredits,
+        )
+        say(msg, 'error')
+        toast.error(msg)
+        return
+      }
+    }
+
     setGeneratingVideos(true)
     setGeneratingVideoShots(shotNumbers)
     setVideosProgress(0)
@@ -741,6 +770,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       if (error instanceof Error && error.message === 'POLL_CANCELLED') {
         return
       }
+      void refreshCurrentUser().catch(() => undefined)
       const msg = isApiError(error) ? error.message : dir.videoRequestError
       say(msg, 'error')
       toast.error(msg)

@@ -481,6 +481,9 @@ export const storyboard = {
     videoCredits: (credits: string) => `${credits} Điểm sáng tạo`,
     assetSummary: (frames: number, shots: number, voices: number, lines: number) => `· khung hình ${frames}/${shots} · giọng ${voices}/${lines} câu`,
     creditsShortage: (perShot: number, remaining: number) => `Không đủ Điểm sáng tạo (cần ${perShot} Điểm/cú máy, hiện còn ${remaining} Điểm).`,
+    batchCreditsShortage: (shotCount: number, totalCredits: number, remaining: number, missing: number) =>
+      `Không đủ Điểm sáng tạo để tạo ${shotCount === 1 ? 'cú máy này' : `${shotCount} cú máy`} (cần tổng ${totalCredits} Điểm, hiện còn ${remaining} Điểm khả dụng, thiếu ${missing} Điểm). Vui lòng nạp thêm Điểm sáng tạo.`,
+    heldCreditsInline: (held: string, total: string) => `(tạm giữ ${held} Điểm chờ tạo xong — tổng ví ${total} Điểm)`,
     partialQueue: (allowed: number, credits: number, skipped: number) => `Đã đưa ${allowed} cú máy vào tạo video (${credits} Điểm). ${skipped} cú máy còn lại tạm bỏ qua do chưa đủ Điểm sáng tạo.`,
     generatingJob: (percent: number) => `Đang tạo video… ${percent}%`,
     generateEpisode: (credits: number) => `Tạo video cả tập (${credits} Điểm)`,
@@ -488,9 +491,11 @@ export const storyboard = {
     needFramesFirst: 'Cần tạo khung hình ở Bước 6 trước',
     jobProgressLabel: (percent: number) => `Tiến độ tạo video ${percent}%`,
     regenerateAllCredits: (credits: number) => `Tạo lại tất cả (${credits} Điểm)`,
-    regenerateAllBody: (count: number, credits: number, remaining: number) => `Tạo lại clip cho ${count} cú máy sẽ dùng tối đa ${credits} Điểm sáng tạo (Bạn còn ${remaining} Điểm).`,
+    regenerateAllBody: (count: number, credits: number, remaining: number) =>
+      `Tạo lại clip cho ${count} cú máy sẽ tạm giữ ${credits} Điểm sáng tạo và chỉ trừ khi tạo thành công, lỗi sẽ tự hoàn (Bạn còn ${remaining} Điểm khả dụng).`,
     regenerateCredits: (credits: number) => `Tạo lại (${credits} Điểm)`,
-    regenerateShotBody: (credits: number, remaining: number) => `Cú máy này đã có video. Tạo phiên bản chuyển động mới sẽ dùng ${credits} Điểm sáng tạo (Bạn còn ${remaining} Điểm).`,
+    regenerateShotBody: (credits: number, remaining: number) =>
+      `Cú máy này đã có video. Tạo phiên bản chuyển động mới sẽ tạm giữ ${credits} Điểm sáng tạo và chỉ trừ khi tạo thành công (Bạn còn ${remaining} Điểm khả dụng).`,
     regenerateShotTitle: (shot: number) => `Tạo lại video cú máy ${shot}?`,
     regenerateShotTitleGeneric: 'Tạo lại video?',
     shotLabel: (shot: number) => `Cú máy ${shot}`,
