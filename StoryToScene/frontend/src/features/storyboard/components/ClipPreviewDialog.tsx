@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw, X } from 'lucide-react'
 import { cameraTransform, lensFor } from '../lib/clips'
-import { formatClock, type Shot } from '../lib/storyboard-storage'
+import { formatClock, type AspectRatio, type Shot } from '../lib/storyboard-storage'
 import { ShotFrame } from './ShotFrame'
+import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 
 type ClipPreviewDialogProps = {
   open: boolean
   shot: Shot | null
+  aspectRatio?: AspectRatio
   sceneTitle: string
   heading: string
   onClose: () => void
@@ -18,10 +20,10 @@ type ClipPreviewDialogProps = {
 }
 
 /**
- * Xem clip của cú máy (mô phỏng): khung hình chuyển động theo kiểu máy, phụ đề thoại / lời dẫn,
- * phát / tạm dừng / xem lại theo đúng thời lượng cú máy. Không phát video AI thật.
+ * Xem clip của cú máy: phát trực tiếp video AI MP4 thật nếu đã tạo (giữ đúng khung 9:16 / 16:9 / 1:1),
+ * hoặc xem bản mô phỏng chuyển động từ khung hình Bước 6.
  */
-export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, onPrev, onNext }: ClipPreviewDialogProps) {
+export function ClipPreviewDialog({ open, shot, aspectRatio = '16:9', sceneTitle, heading, onClose, onPrev, onNext }: ClipPreviewDialogProps) {
   const tr = useT()
   const [elapsed, setElapsed] = useState(0)
   const [playing, setPlaying] = useState(true)
@@ -48,6 +50,12 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
   const progress01 = elapsed / duration
   const lens = lensFor(shot.size)
   const caption = shot.dialogue ? `${shot.character ?? ''}: “${shot.dialogue}”` : shot.narration ? shot.narration : null
+  const videoBoxClass =
+    aspectRatio === '9:16'
+      ? 'mx-auto aspect-[9/16] max-h-[62vh] w-auto bg-black object-contain'
+      : aspectRatio === '1:1'
+        ? 'mx-auto aspect-square max-h-[62vh] w-auto bg-black object-contain'
+        : 'aspect-video w-full bg-black object-contain'
 
   function restart() {
     elapsedRef.current = 0
@@ -77,7 +85,7 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
             <div className="relative overflow-hidden rounded-xl bg-black">
               {shot.clip?.videoUrl ? (
                 <video
-                  className="aspect-video w-full bg-black object-contain"
+                  className={cn(videoBoxClass)}
                   controls
                   playsInline
                   poster={shot.image}
@@ -98,36 +106,38 @@ export function ClipPreviewDialog({ open, shot, sceneTitle, heading, onClose, on
               </span>
             </div>
 
-            {/* Điều khiển */}
-            <div className="mt-3 flex items-center gap-3">
-              <button
-                aria-label={playing ? tr.storyboard.clipPreview.pause : elapsed >= duration ? tr.storyboard.clipPreview.replay : tr.storyboard.clipPreview.play}
-                className="grid size-9 shrink-0 place-items-center rounded-full bg-[#39b536] text-white hover:bg-[#32a92f]"
-                onClick={() => (elapsed >= duration ? restart() : setPlaying((value) => !value))}
-                type="button"
-              >
-                {playing ? (
-                  <Pause aria-hidden="true" className="size-4" fill="currentColor" />
-                ) : elapsed >= duration ? (
-                  <RotateCcw aria-hidden="true" className="size-4" />
-                ) : (
-                  <Play aria-hidden="true" className="ml-0.5 size-4" fill="currentColor" />
-                )}
-              </button>
-              <div
-                aria-label={tr.storyboard.clipPreview.progress}
-                aria-valuemax={duration}
-                aria-valuemin={0}
-                aria-valuenow={Math.round(elapsed)}
-                className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#e5e7eb]"
-                role="progressbar"
-              >
-                <div className="h-full rounded-full bg-[#39b536]" style={{ width: `${progress01 * 100}%` }} />
+            {/* Điều khiển (chỉ hiển thị cho bản xem thử chưa có video AI thật; video MP4 dùng thanh điều khiển chuẩn) */}
+            {!shot.clip?.videoUrl && (
+              <div className="mt-3 flex items-center gap-3">
+                <button
+                  aria-label={playing ? tr.storyboard.clipPreview.pause : elapsed >= duration ? tr.storyboard.clipPreview.replay : tr.storyboard.clipPreview.play}
+                  className="grid size-9 shrink-0 place-items-center rounded-full bg-[#39b536] text-white hover:bg-[#32a92f]"
+                  onClick={() => (elapsed >= duration ? restart() : setPlaying((value) => !value))}
+                  type="button"
+                >
+                  {playing ? (
+                    <Pause aria-hidden="true" className="size-4" fill="currentColor" />
+                  ) : elapsed >= duration ? (
+                    <RotateCcw aria-hidden="true" className="size-4" />
+                  ) : (
+                    <Play aria-hidden="true" className="ml-0.5 size-4" fill="currentColor" />
+                  )}
+                </button>
+                <div
+                  aria-label={tr.storyboard.clipPreview.progress}
+                  aria-valuemax={duration}
+                  aria-valuemin={0}
+                  aria-valuenow={Math.round(elapsed)}
+                  className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#e5e7eb]"
+                  role="progressbar"
+                >
+                  <div className="h-full rounded-full bg-[#39b536]" style={{ width: `${progress01 * 100}%` }} />
+                </div>
+                <span className="shrink-0 text-xs tabular-nums text-[#6b7280]">
+                  {formatClock(Math.floor(elapsed))} / {formatClock(duration)}
+                </span>
               </div>
-              <span className="shrink-0 text-xs tabular-nums text-[#6b7280]">
-                {formatClock(Math.floor(elapsed))} / {formatClock(duration)}
-              </span>
-            </div>
+            )}
 
             {/* Thông tin */}
             <p className="mb-0 mt-4 text-sm leading-6 text-[#1f2937]">{shot.description}</p>

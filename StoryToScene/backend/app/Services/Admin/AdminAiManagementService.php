@@ -292,13 +292,17 @@ class AdminAiManagementService
             ]);
 
             $this->pricingService->syncModelCredits($model);
-            if ($providerCost <= 0 && isset($data['credits_per_unit']) && $taskType !== AiModel::TASK_CHAT) {
-                $model->credits_per_unit = max(0, (int) $data['credits_per_unit']);
-            }
-            if ($model->credits_per_unit > 0 || $providerCost > 0) {
-                $cfg = is_array($model->config_json) ? $model->config_json : [];
-                $cfg['is_free_test'] = false;
-                $model->config_json = $cfg;
+            if ($taskType === AiModel::TASK_VIDEO) {
+                if ($providerCost <= 0 && isset($data['credits_per_unit'])) {
+                    $model->credits_per_unit = max(0, (int) $data['credits_per_unit']);
+                }
+                if ($model->credits_per_unit > 0 || $providerCost > 0) {
+                    $cfg = is_array($model->config_json) ? $model->config_json : [];
+                    $cfg['is_free_test'] = false;
+                    $model->config_json = $cfg;
+                }
+            } else {
+                $model->credits_per_unit = 0;
             }
             $model->save();
 
@@ -410,7 +414,9 @@ class AdminAiManagementService
                 'sort_order' => array_key_exists('sort_order', $data) ? (int) $data['sort_order'] : $model->sort_order,
             ]);
 
-            if ($providerCost > 0 || $taskType === AiModel::TASK_CHAT) {
+            if ($taskType !== AiModel::TASK_VIDEO) {
+                $model->credits_per_unit = 0;
+            } elseif ($providerCost > 0) {
                 $this->pricingService->syncModelCredits($model);
             } elseif (array_key_exists('credits_per_unit', $data) && $data['credits_per_unit'] !== null) {
                 $model->credits_per_unit = max(0, (int) $data['credits_per_unit']);
@@ -420,7 +426,7 @@ class AdminAiManagementService
                 $model->credits_per_unit = 0;
             }
 
-            if ($taskType !== AiModel::TASK_CHAT && ((int) $model->credits_per_unit > 0 || $providerCost > 0)) {
+            if ($taskType === AiModel::TASK_VIDEO && ((int) $model->credits_per_unit > 0 || $providerCost > 0)) {
                 $cfg = is_array($model->config_json) ? $model->config_json : [];
                 $cfg['is_free_test'] = false;
                 $model->config_json = $cfg;

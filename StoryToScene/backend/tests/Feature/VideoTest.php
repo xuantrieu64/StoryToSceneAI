@@ -30,9 +30,11 @@ use App\Models\VisualStyle;
 use App\Services\Ai\GeminiService;
 use App\Services\Ai\HuggingFaceWanService;
 use App\Services\Billing\CreditWalletService;
+use App\Services\Storyboard\FrameService;
 use App\Services\Storyboard\VideoPromptSanitizer;
 use Database\Seeders\AiCatalogSeeder;
 use Database\Seeders\PlanSeeder;
+use Database\Seeders\PromptTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -214,7 +216,7 @@ class VideoTest extends TestCase
             'cloudinary.url' => '',
         ]);
 
-        // Shot 1 (5s = 10 credits) succeeds; Shot 2 (10s = 20 credits) fails on HeyGen -> Shot 1 commits 10, Shot 2 refunds 20!
+        // Shot 1 (4s * 3 = 12 credits) succeeds; Shot 2 (6s * 3 = 18 credits) fails on HeyGen -> Shot 1 commits 12, Shot 2 refunds 18!
         Http::fake([
             'https://api.heygen.com/v2/video/generate' => Http::sequence()
                 ->push(['data' => ['video_id' => 'hg-vid-1']], 200)
@@ -236,7 +238,7 @@ class VideoTest extends TestCase
             'shot_numbers' => [3],
         ])->assertStatus(422);
 
-        // Batch generate all eligible shots (shot 1: 10 + shot 2: 20 = 30 credits reserved from 35)
+        // Batch generate all eligible shots (shot 1: 12 + shot 2: 18 = 30 credits reserved from 35)
         $res = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [])
             ->assertStatus(202)
             ->assertJsonPath('data.allowed_shots', 2)
@@ -246,41 +248,41 @@ class VideoTest extends TestCase
         $jobId = $res->json('data.job_id');
         $this->assertNotEmpty($jobId);
 
-        // Poll AiJob -> shot 1 succeeded (10 committed), shot 2 failed (20 refunded) -> 25 credits available!
+        // Poll AiJob -> shot 1 succeeded (12 committed), shot 2 failed (18 refunded) -> 23 credits available!
         $poll = $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$jobId}")
             ->assertOk()
             ->assertJsonPath('data.status', 'COMPLETED')
             ->assertJsonPath('data.progress', 100)
             ->assertJsonPath('data.result_json.generated_count', 1)
-            ->assertJsonPath('data.result_json.credits_committed', 10)
-            ->assertJsonPath('data.result_json.credits_refunded', 20)
-            ->assertJsonPath('data.wallet.plan_credits', 25)
+            ->assertJsonPath('data.result_json.credits_committed', 12)
+            ->assertJsonPath('data.result_json.credits_refunded', 18)
+            ->assertJsonPath('data.wallet.plan_credits', 23)
             ->assertJsonPath('data.wallet.held_plan_credits', 0);
 
         $variant1 = ShotVideoVariant::where('shot_id', $data['shot1']->id)->firstOrFail();
-        $this->assertSame(10, (int) $variant1->credits_consumed);
+        $this->assertSame(12, (int) $variant1->credits_consumed);
         // Verify prompt sanitizer downgraded 'fast whip pan' -> 'smooth slow horizontal pan' & added camera
         $this->assertStringContainsString('smooth slow horizontal pan', $variant1->motion_prompt_used);
         $this->assertStringContainsString('Slow cinematic dolly in', $variant1->motion_prompt_used);
         $this->assertStringContainsString('modern neon', $variant1->motion_prompt_used);
         $this->assertNotNull($variant1->clip_key);
 
-        // Calling batch again skips shot 1 (clip_key matches) and only queues shot 2 (20 credits)!
+        // Calling batch again skips shot 1 (clip_key matches) and only queues shot 2 (18 credits)!
         Queue::fake();
         $res2 = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [])
             ->assertStatus(202)
             ->assertJsonPath('data.allowed_shots', 1)
             ->assertJsonPath('data.skipped_up_to_date.0', 1)
-            ->assertJsonPath('data.reserved_credits', 20);
+            ->assertJsonPath('data.reserved_credits', 18);
 
         Queue::assertPushed(GenerateShotVideosJob::class, 1);
 
-        // Simulate failed() hook on the queued job -> refunds the 20 reserved credits back to 25!
+        // Simulate failed() hook on the queued job -> refunds the 18 reserved credits back to 23!
         $job2 = new GenerateShotVideosJob($res2->json('data.job_id'));
         $job2->failed(new \RuntimeException('Video worker crashed'));
         $this->assertDatabaseHas('credit_wallets', [
             'user_id' => $data['user']->id,
-            'plan_credits' => 25,
+            'plan_credits' => 23,
             'held_plan_credits' => 0,
         ]);
     }
@@ -416,23 +418,23 @@ class VideoTest extends TestCase
             'https://cdn.hf.space/wan-shot1.mp4' => Http::response('hf-wan-mp4', 200, ['Content-Type' => 'video/mp4']),
         ]);
 
-        // All video models cost 10 Credits per 5s on the platform (even free upstream providers), while Export stays 0 Credits
+        // Video models now bill per exact second (json2video & wan-2.1 = 2 Credits/s, omni & heygen = 3 Credits/s)
         $data = $this->seedVideoWorkspace(25);
         Sanctum::actingAs($data['user']);
 
-        // 1. Catalog lists video models priced at 10 credits per 5s
+        // 1. Catalog lists video models priced per second
         $this->getJson('/api/v1/video-models')
             ->assertOk()
-            ->assertJsonFragment(['model_code' => 'json2video-motion', 'is_free_test' => false, 'credits_per_unit' => 10, 'pricing_unit' => 'per_5s', 'is_configured' => true])
-            ->assertJsonFragment(['model_code' => 'wan-2.1-i2v-free', 'is_free_test' => false, 'credits_per_unit' => 10, 'pricing_unit' => 'per_5s', 'is_configured' => true]);
+            ->assertJsonFragment(['model_code' => 'json2video-motion', 'is_free_test' => false, 'credits_per_unit' => 2, 'pricing_unit' => 'per_second', 'is_configured' => true])
+            ->assertJsonFragment(['model_code' => 'wan-2.1-i2v-free', 'is_free_test' => false, 'credits_per_unit' => 2, 'pricing_unit' => 'per_second', 'is_configured' => true]);
 
-        // 2. Generate shot 1 using json2video-motion (10 credits per 5s)
+        // 2. Generate shot 1 (4s) using json2video-motion (2 credits/sec -> 8 credits)
         $resJ2v = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [
             'shot_numbers' => [1],
             'model_code' => 'json2video-motion',
         ])
             ->assertStatus(202)
-            ->assertJsonPath('data.reserved_credits', 10);
+            ->assertJsonPath('data.reserved_credits', 8);
 
         $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$resJ2v->json('data.job_id')}")
             ->assertOk()
@@ -441,7 +443,7 @@ class VideoTest extends TestCase
 
         $variantJ2v = ShotVideoVariant::where('shot_id', $data['shot1']->id)->firstOrFail();
         $this->assertNotNull($variantJ2v->ai_model_id);
-        $this->assertSame(10, (int) $variantJ2v->credits_consumed);
+        $this->assertSame(8, (int) $variantJ2v->credits_consumed);
 
         // 3. Re-generate shot 1 using Hugging Face Wan 2.1 Free Test
         $resWan = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [
@@ -880,6 +882,9 @@ class VideoTest extends TestCase
         config([
             'services.heygen.api_key' => 'test-heygen-key',
             'services.heygen.base_url' => 'https://api.heygen.com',
+            'services.json2video.key' => '',
+            'services.huggingface.api_token' => '',
+            'services.kie.key' => '',
             'services.gemini.api_key' => 'test-gemini-key',
             'services.gemini.base_url' => 'https://generativelanguage.googleapis.com/v1beta',
         ]);
@@ -908,5 +913,83 @@ class VideoTest extends TestCase
         Queue::assertNothingPushed();
         $this->assertSame(0, AiJob::where('job_type', 'generate_videos')->count());
         $this->assertSame(0, CreditReservation::count());
+    }
+
+    public function test_dynamic_per_shot_duration_credits_and_scenery_only_frame_prompt(): void
+    {
+        $this->seed(AiCatalogSeeder::class);
+        $this->seed(PromptTemplateSeeder::class);
+
+        $omni = AiModel::where('model_code', 'kie-gemini-omni-1-2')->firstOrFail();
+        $heygen = AiModel::where('model_code', 'heygen-v2')->firstOrFail();
+        $wan = AiModel::where('model_code', 'wan-2.1-i2v-free')->firstOrFail();
+        $j2v = AiModel::where('model_code', 'json2video-motion')->firstOrFail();
+
+        $sanitizer = app(VideoPromptSanitizer::class);
+        $wallet = app(CreditWalletService::class);
+
+        // No fixed 5s/10s/15s bucketing: continuous duration clamped to each model's range
+        $this->assertSame(3, $sanitizer->resolveClipDuration(3.0, $omni));
+        $this->assertSame(7, $sanitizer->resolveClipDuration(7.0, $omni));
+        $this->assertSame(7, $sanitizer->resolveClipDuration(7.0, $heygen));
+        $this->assertSame(3, $sanitizer->resolveClipDuration(2.2, $wan));
+        $this->assertSame(5, $sanitizer->resolveClipDuration(8.0, $wan));
+        $this->assertSame(2, $sanitizer->resolveClipDuration(2.0, $j2v));
+
+        // Per-second pricing scales cleanly with shot duration & model tier
+        $this->assertSame(6, $wallet->calculateModelShotCost($j2v, 3.0));
+        $this->assertSame(14, $wallet->calculateModelShotCost($j2v, 7.0));
+        $this->assertSame(9, $wallet->calculateModelShotCost($omni, 3.0));
+        $this->assertSame(21, $wallet->calculateModelShotCost($omni, 7.0));
+        $this->assertSame(21, $wallet->calculateModelShotCost($heygen, 7.0));
+
+        // Scenery-only shot (0 characters) must NOT inject human skin/actor phrases or 'natural micro-expression'
+        $user = User::factory()->create();
+        $style = VisualStyle::create([
+            'name' => 'Điện ảnh người thật',
+            'style_prompt' => 'Photorealistic live-action cinema film still, real human actor with natural skin pores, subtle natural blemishes, and lifelike eyes, shot on ARRI Alexa Mini LF',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+        $storyStyle = StorytellingStyle::create(['name' => 'Lãng mạn', 'narration_prompt' => 'warm calm', 'sort_order' => 1, 'is_active' => true]);
+        $project = Project::create([
+            'user_id' => $user->id,
+            'project_type' => 'Novel',
+            'title' => 'Chuyến Tàu Đêm',
+            'genre' => 'Tình cảm',
+            'visual_style_id' => $style->id,
+            'storytelling_style_id' => $storyStyle->id,
+            'target_language' => 'vi',
+            'aspect_ratio' => '9:16',
+            'status' => 'draft',
+        ]);
+        $ep = Episode::create(['project_id' => $project->id, 'episode_number' => 1, 'title' => 'Tập 1']);
+        $sv = ScriptVersion::create(['episode_id' => $ep->id, 'version_number' => 1, 'source' => 'ai', 'created_by' => $user->id]);
+        $scene = Scene::create(['script_version_id' => $sv->id, 'scene_order' => 1, 'title' => 'Sân ga đêm mưa']);
+        $sb = Storyboard::create(['episode_id' => $ep->id, 'script_version_id' => $sv->id, 'total_scenes' => 1, 'total_shots' => 1, 'total_duration_seconds' => 4]);
+        $emptyShot = Shot::create([
+            'storyboard_id' => $sb->id,
+            'scene_id' => $scene->id,
+            'shot_number' => 1,
+            'order_index' => 1,
+            'description' => 'Toàn cảnh sân ga đêm mưa vắng lặng.',
+            'visual_prompt' => 'Empty rainy old train station at night under warm streetlamps',
+            'motion_prompt' => 'Raindrops falling under station lights',
+            'shot_size' => 'Toàn cảnh',
+            'camera_movement' => 'Nâng máy chậm',
+            'duration_seconds' => 4,
+        ]);
+
+        $frameService = app(FrameService::class);
+        $method = new \ReflectionMethod($frameService, 'buildFramePrompt');
+        $framePrompt = $method->invoke($frameService, $project, $emptyShot, []);
+
+        $this->assertStringContainsString('uninhabited cinematic film still', $framePrompt);
+        $this->assertStringContainsString('zero people in frame', $framePrompt);
+        $this->assertStringNotContainsString('natural micro-expression', $framePrompt);
+        $this->assertStringNotContainsString('real human actor', $framePrompt);
+
+        $motion = $sanitizer->sanitizeMotionPrompt($project, $emptyShot);
+        $this->assertStringContainsString('no people entering frame', $motion);
     }
 }

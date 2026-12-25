@@ -232,7 +232,8 @@ class VideoService
                         continue;
                     }
 
-                    $clipDuration = $this->promptSanitizer->resolveClipDuration((float) $shot->duration_seconds, $model);
+                    $effectiveSeconds = $this->promptSanitizer->resolveEffectiveShotSeconds($shot);
+                    $clipDuration = $this->promptSanitizer->resolveClipDuration($effectiveSeconds, $model);
                     $lipSync = $this->promptSanitizer->shouldUseLipSync($shot, $model);
                     $guaranteedTotalCost += $this->creditWalletService->calculateModelShotCost(
                         $model,
@@ -521,7 +522,8 @@ class VideoService
                 $providerId = $shotModel->provider_id
                     ?? AiProvider::firstOrCreate(['provider_name' => 'json2video'], ['is_active' => true])->id;
 
-                $clipDuration = $this->promptSanitizer->resolveClipDuration((float) $shot->duration_seconds, $shotModel);
+                $effectiveSeconds = $this->promptSanitizer->resolveEffectiveShotSeconds($shot);
+                $clipDuration = $this->promptSanitizer->resolveClipDuration($effectiveSeconds, $shotModel);
                 $motionPrompt = $this->promptSanitizer->sanitizeMotionPrompt($project, $shot);
                 $lipSync = $this->promptSanitizer->shouldUseLipSync($shot, $shotModel);
                 $references = $this->promptSanitizer->resolveShotCharacterReferences($shot);

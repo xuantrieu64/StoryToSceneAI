@@ -23,6 +23,7 @@ class StoryboardController extends Controller
 
         return response()->json([
             'data' => [
+                'project_aspect_ratio' => $data['project_aspect_ratio'] ?? ($project->aspect_ratio ?: '16:9'),
                 'episodes' => $data['episodes']->map(fn (Episode $episode) => [
                     'id' => (string) $episode->id,
                     'episode_number' => (int) $episode->episode_number,

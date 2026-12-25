@@ -12,7 +12,7 @@ use Illuminate\Support\Collection;
 
 class VideoPromptSanitizer
 {
-    private const MAX_MOTION_PROMPT_CHARS = 450;
+    private const MAX_MOTION_PROMPT_CHARS = 700;
 
     public function __construct(
         private ?GeminiService $geminiService = null,
@@ -34,6 +34,21 @@ class VideoPromptSanitizer
     }
 
     /**
+     * Tính thời lượng mục tiêu thực tế của cú máy (Audio-First: tôn trọng độ dài thoại đã lồng tiếng nếu dài hơn shot).
+     */
+    public function resolveEffectiveShotSeconds(Shot $shot): float
+    {
+        $base = max(0.1, (float) $shot->duration_seconds);
+        $audioDuration = (float) ($shot->activeAudio?->audio_duration_seconds ?? 0);
+
+        if ($audioDuration > 0) {
+            return max($base, $audioDuration + 0.5);
+        }
+
+        return $base;
+    }
+
+    /**
      * Tự động chọn độ dài clip phù hợp với năng lực model & thời lượng cú máy (Audio-First).
      */
     public function resolveClipDuration(float $shotDurationSeconds, ?AiModel $model = null): int
@@ -42,13 +57,13 @@ class VideoPromptSanitizer
         $minDuration = max(1, (int) ($config['min_duration_seconds'] ?? 2));
         $maxDuration = max($minDuration, (int) ($config['max_duration_seconds'] ?? 15));
 
-        if (! empty($config['exact_duration'])) {
+        if (! empty($config['exact_duration']) || empty($config['supported_durations'])) {
             $rounded = (int) ceil(max(0.1, $shotDurationSeconds));
 
             return max($minDuration, min($maxDuration, $rounded));
         }
 
-        $supported = $config['supported_durations'] ?? null;
+        $supported = $config['supported_durations'];
         if (is_array($supported) && ! empty($supported)) {
             $sorted = array_values(array_unique(array_map('intval', $supported)));
             sort($sorted);
@@ -61,15 +76,9 @@ class VideoPromptSanitizer
             return (int) end($sorted);
         }
 
-        if ($shotDurationSeconds <= 5.0) {
-            return 5;
-        }
+        $rounded = (int) ceil(max(0.1, $shotDurationSeconds));
 
-        if ($shotDurationSeconds <= 10.0) {
-            return 10;
-        }
-
-        return 15;
+        return max($minDuration, min($maxDuration, $rounded));
     }
 
     /**
@@ -104,8 +113,30 @@ class VideoPromptSanitizer
         $sanitized = $this->downgradeRiskyMotionTerms($raw);
         $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
 
-        $mappedCamera = $this->mapCameraMovement($shot->camera_movement);
+        $hasCharacter = $shot->assets->contains(fn ($asset) => ($asset->asset_type ?: 'character') === 'character')
+            || $shot->dialogue_kind === 'dialogue';
         $lowerSanitized = mb_strtolower($sanitized, 'UTF-8');
+
+        // Đảm bảo cú máy hội thoại luôn có cử động môi & ánh mắt tương tác khi nói
+        if ($shot->dialogue_kind === 'dialogue'
+            && ! str_contains($lowerSanitized, 'lip')
+            && ! str_contains($lowerSanitized, 'speaking')
+            && ! str_contains($lowerSanitized, 'mouth')) {
+            $sanitized = rtrim($sanitized, ". \t\n\r\0\x0B")
+                .', speaker maintains attentive eye engagement with natural subtle lip and jaw articulation while speaking';
+            $lowerSanitized = mb_strtolower($sanitized, 'UTF-8');
+        }
+
+        // Khóa không để AI I2V tự sinh thêm người đi lại trên các cú máy phong cảnh/đạo cụ không có nhân vật
+        if (! $hasCharacter
+            && ! str_contains($lowerSanitized, 'no people')
+            && ! str_contains($lowerSanitized, 'no character')
+            && ! str_contains($lowerSanitized, 'uninhabited')) {
+            $sanitized = rtrim($sanitized, ". \t\n\r\0\x0B").', uninhabited environment, no people entering frame';
+            $lowerSanitized = mb_strtolower($sanitized, 'UTF-8');
+        }
+
+        $mappedCamera = $this->mapCameraMovement($shot->camera_movement);
         $hasCamera = str_contains($lowerSanitized, 'camera:')
             || str_contains($lowerSanitized, mb_strtolower($mappedCamera, 'UTF-8'));
         $cameraInstruction = $hasCamera ? '' : $mappedCamera;
@@ -256,11 +287,12 @@ class VideoPromptSanitizer
                 $warnings[] = "Cú máy {$shot->shot_number} có lời thoại nhưng chưa tạo giọng đọc (Bước 7); nên tạo giọng trước để khớp thời lượng video.";
             }
 
-            if ((float) $shot->duration_seconds > (float) $maxModelDuration) {
+            $effectiveSeconds = $this->resolveEffectiveShotSeconds($shot);
+            if ($effectiveSeconds > (float) $maxModelDuration) {
                 $warnings[] = "Cú máy {$shot->shot_number} dài {$shot->duration_seconds}s vượt giới hạn {$maxModelDuration}s của model {$modelCode}; khi ghép thành phẩm hệ thống sẽ giữ thêm khung hình hoặc bạn có thể chọn JSON2Video Economy cho cú máy này.";
             }
 
-            $clipDuration = $this->resolveClipDuration((float) $shot->duration_seconds, $model);
+            $clipDuration = $this->resolveClipDuration($effectiveSeconds, $model);
             $sanitizedPrompt = $this->sanitizeMotionPrompt($project, $shot);
             $lipSync = $this->shouldUseLipSync($shot, $model);
             $references = $this->resolveShotCharacterReferences($shot);

@@ -478,6 +478,10 @@ export const storyboard = {
     notEnoughCredits: 'Không đủ Điểm sáng tạo',
     jobProgress: (percent: number) => ` · đang tạo video (${percent}%)`,
     clipSummary: (length: number, perShot: number) => `Clip ${length} giây · Đơn giá ${perShot} Điểm/cú máy · Bạn còn`,
+    durationBySceneHint: 'Mỗi cú máy tự động dùng đúng thời lượng đã phân tích từ kịch bản & giọng đọc (trong giới hạn của model AI)',
+    dynamicDurationRange: (minSeconds: number, maxSeconds: number) => `Theo từng cú máy (${minSeconds}–${maxSeconds}s)`,
+    dynamicClipSummary: (totalSeconds: number, rateLabel: string) =>
+      `Tổng ${totalSeconds}s (linh hoạt theo từng cảnh) · Đơn giá ${rateLabel} · Bạn còn`,
     videoCredits: (credits: string) => `${credits} Điểm sáng tạo`,
     assetSummary: (frames: number, shots: number, voices: number, lines: number) => `· khung hình ${frames}/${shots} · giọng ${voices}/${lines} câu`,
     creditsShortage: (perShot: number, remaining: number) => `Không đủ Điểm sáng tạo (cần ${perShot} Điểm/cú máy, hiện còn ${remaining} Điểm).`,

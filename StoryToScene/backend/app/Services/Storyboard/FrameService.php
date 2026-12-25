@@ -314,6 +314,15 @@ class FrameService
 
                 $referenceImageUrls = array_column($referenceImages, 'url');
 
+                $effectiveModel = $this->resolveEffectiveFrameModel(
+                    $frameModel,
+                    $referenceAssets->isNotEmpty(),
+                    (string) ($project->aspect_ratio ?: '16:9')
+                );
+                $effectiveDriver = strtolower(trim((string) ($effectiveModel->driver_key ?: $effectiveModel->provider?->provider_name ?: '')));
+                $effectiveUseKie = ($effectiveDriver === 'kie' || ($effectiveDriver === '' && $imageProvider === 'kie')) && $kie->isConfigured();
+                $effectiveUseGemini = ! $effectiveUseKie && ($effectiveDriver === 'gemini' || ($effectiveDriver === '' && in_array($imageProvider, ['gemini', 'auto'], true))) && $this->geminiService->isConfigured();
+
                 $promptUsed = $this->buildFramePrompt($project, $shot, $referenceAssets->all());
                 $negativePrompt = $this->resolveNegativePrompt($project);
                 $frameOptions = [
@@ -321,14 +330,14 @@ class FrameService
                     'negative_prompt' => $negativePrompt,
                     'reference_image_urls' => $referenceImageUrls,
                     'reference_images' => $referenceImages,
-                    'model_code' => $frameModel->model_code,
+                    'model_code' => $effectiveModel->model_code,
                 ];
                 $attemptNumber++;
                 $startedAtHr = hrtime(true);
-                $usedProviderId = $providerId;
+                $usedProviderId = $effectiveModel->provider_id ?? $providerId;
 
                 try {
-                    $guard->ensureCanRunModel($frameModel);
+                    $guard->ensureCanRunModel($effectiveModel);
 
                     if ($shotCredits > 0 && $reservation !== null) {
                         $remainingPreferredCost = max(1, $totalToRun - $processedCount) * $shotCredits;
@@ -342,13 +351,13 @@ class FrameService
                         );
                     }
 
-                    if ($useKie) {
+                    if ($effectiveUseKie) {
                         $generated = $kie->generateImage($promptUsed, $tier, $frameOptions);
-                        $usedProviderId = $kieProvider?->id ?? $providerId;
-                    } elseif ($useGeminiMultimodal) {
+                        $usedProviderId = $kieProvider?->id ?? $effectiveModel->provider_id ?? $providerId;
+                    } elseif ($effectiveUseGemini) {
                         try {
                             $generated = $this->geminiService->generateImage($promptUsed, $tier, $frameOptions);
-                            $usedProviderId = $geminiProvider?->id ?? $providerId;
+                            $usedProviderId = $geminiProvider?->id ?? $effectiveModel->provider_id ?? $providerId;
                         } catch (\Throwable $geminiError) {
                             if (! $this->cloudflareImageService->isConfigured()) {
                                 throw $geminiError;
@@ -374,7 +383,7 @@ class FrameService
                     ]);
 
                     try {
-                        $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds, $usedProviderId, $geminiProvider, $kieProvider, $frameModel, $modelDriver, $reservation, $shotCredits, $shotProviderCostVnd, $walletService, $guard) {
+                        $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds, $usedProviderId, $geminiProvider, $kieProvider, $effectiveModel, $effectiveDriver, $reservation, $shotCredits, $shotProviderCostVnd, $walletService, $guard) {
                             if ($reservation !== null && $shotCredits > 0) {
                                 $walletService->commitCredits(
                                     $reservation,
@@ -400,13 +409,13 @@ class FrameService
                             ]);
 
                             $modelUsed = match ($usedProviderId) {
-                                $kieProvider?->id => ($modelDriver === 'kie' && $frameModel->model_code)
-                                    ? $frameModel->model_code
+                                $kieProvider?->id => ($effectiveDriver === 'kie' && $effectiveModel->model_code)
+                                    ? $effectiveModel->model_code
                                     : (string) config('services.kie.image_model', 'nano-banana-3'),
-                                $geminiProvider?->id => ($modelDriver === 'gemini' && $frameModel->model_code)
-                                    ? $frameModel->model_code
+                                $geminiProvider?->id => ($effectiveDriver === 'gemini' && $effectiveModel->model_code)
+                                    ? $effectiveModel->model_code
                                     : (string) config('services.gemini.image_model', 'gemini-3.1-flash-image'),
-                                default => ($frameModel->model_code ?: (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE)),
+                                default => ($effectiveModel->model_code ?: (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE)),
                             };
 
                             $this->aiQuotaService->consumeImageTurn(
@@ -427,7 +436,7 @@ class FrameService
                                 'user_id' => $user->id,
                                 'project_id' => $project->id,
                                 'provider_id' => $usedProviderId,
-                                'model_id' => $frameModel->id,
+                                'model_id' => $effectiveModel->id,
                                 'ai_job_id' => $aiJob->id,
                                 'task_type' => AiModel::TASK_FRAME,
                                 'credits_charged' => $shotCredits,
@@ -790,8 +799,20 @@ class FrameService
             $visualStyle = '';
         }
 
+        // Phân biệt cú máy CÓ nhân vật vs cú máy thuần phong cảnh/đạo cụ (tránh AI tự vẽ thêm người lạ)
+        $hasCharacterAsset = $shot->assets->contains(fn ($asset) => ($asset->asset_type ?: 'character') === 'character');
+        $isSceneryOrPropOnly = ! $hasCharacterAsset && $shot->dialogue_kind !== 'dialogue';
+
+        if ($isSceneryOrPropOnly && $visualStyle !== '') {
+            $visualStyle = $this->stripHumanActorStyleTerms($visualStyle);
+        }
+
+        $templateCode = $isSceneryOrPropOnly
+            ? PromptTemplateService::CODE_SHOT_FRAME_SCENERY
+            : PromptTemplateService::CODE_SHOT_FRAME;
+
         $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
-        $rendered = $templateService->render(PromptTemplateService::CODE_SHOT_FRAME, [
+        $rendered = $templateService->render($templateCode, [
             'shot_size_instruction' => $shotSizeEnglish,
             'scene_visual' => $sceneVisual,
             'reference_bindings' => $referenceBindings,
@@ -799,16 +820,85 @@ class FrameService
             'production_context' => $productionContext,
             'aspect_ratio' => $project->aspect_ratio ?: '16:9',
             'quality_hint' => 'natural film lighting, realistic textures',
-            'negative_prompt' => $this->resolveNegativePrompt($project),
+            'negative_prompt' => $this->resolveNegativePrompt($project, $isSceneryOrPropOnly),
         ]);
 
         return $rendered['prompt'];
     }
 
-    private function resolveNegativePrompt(Project $project): string
+    /**
+     * Khi shot có ảnh tham chiếu nhân vật hoặc dùng tỉ lệ khác 1:1 mà model mặc định không hỗ trợ (vd flux-1-schnell),
+     * ưu tiên chọn model hỗ trợ reference/aspect tương đương đã sẵn sàng trên hệ thống (không làm thay đổi chi phí).
+     */
+    private function resolveEffectiveFrameModel(AiModel $selectedModel, bool $hasReferenceImages, string $aspectRatio): AiModel
+    {
+        $cfg = is_array($selectedModel->config_json) ? $selectedModel->config_json : [];
+        $supportsRefs = (bool) ($cfg['supports_reference_images'] ?? false);
+        $needsUpgradeForRefs = $hasReferenceImages && ! $supportsRefs;
+        $needsUpgradeForAspect = str_contains(strtolower((string) $selectedModel->model_code), 'flux-1-schnell')
+            && trim($aspectRatio) !== '1:1';
+
+        if (! $needsUpgradeForRefs && ! $needsUpgradeForAspect) {
+            return $selectedModel;
+        }
+
+        $kie = $this->kieService ?? app(KieService::class);
+        $candidates = AiModel::with('provider')
+            ->where('task_type', AiModel::TASK_FRAME)
+            ->where('is_active', true)
+            ->where('id', '!=', $selectedModel->id)
+            ->orderByDesc('is_default_for_task')
+            ->orderBy('sort_order')
+            ->get();
+
+        // Ưu tiên giữ cùng driver nếu có model xịn hơn (vd flux-1-schnell -> flux-2-dev) trước khi đổi driver
+        $selectedDriver = strtolower(trim((string) ($selectedModel->driver_key ?: $selectedModel->provider?->provider_name ?: '')));
+        $ordered = $candidates->sortByDesc(function (AiModel $m) use ($selectedDriver): int {
+            $d = strtolower(trim((string) ($m->driver_key ?: $m->provider?->provider_name ?: '')));
+
+            return $d === $selectedDriver ? 1 : 0;
+        });
+
+        foreach ($ordered as $candidate) {
+            $candCfg = is_array($candidate->config_json) ? $candidate->config_json : [];
+            if ($hasReferenceImages && empty($candCfg['supports_reference_images'])) {
+                continue;
+            }
+            $driver = strtolower(trim((string) ($candidate->driver_key ?: $candidate->provider?->provider_name ?: '')));
+            $ready = match ($driver) {
+                'kie' => $kie->isConfigured(),
+                'gemini' => $this->geminiService->isConfigured(),
+                default => $this->cloudflareImageService->isConfigured(),
+            };
+            if ($ready) {
+                return $candidate;
+            }
+        }
+
+        return $selectedModel;
+    }
+
+    private function stripHumanActorStyleTerms(string $visualStyle): string
+    {
+        $patterns = [
+            '/,?\s*real\s+human\s+actor\s+with\s+natural\s+skin\s+pores\s*,?/iu',
+            '/,?\s*subtle\s+natural\s+blemishes\s*,?/iu',
+            '/,?\s*(?:and\s+)?lifelike\s+eyes\s*,?/iu',
+            '/,?\s*natural\s+human\s+skin\s+texture\s*,?/iu',
+        ];
+        $cleaned = preg_replace($patterns, ', ', $visualStyle) ?? $visualStyle;
+        $cleaned = preg_replace('/\s*,\s*,+\s*/u', ', ', $cleaned) ?? $cleaned;
+
+        return trim($cleaned, " \t\n\r\0\x0B,.");
+    }
+
+    private function resolveNegativePrompt(Project $project, bool $sceneryOnly = false): string
     {
         $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
-        $defaultGuard = $templateService->getNegativeGuard(PromptTemplateService::CODE_SHOT_FRAME);
+        $templateCode = $sceneryOnly
+            ? PromptTemplateService::CODE_SHOT_FRAME_SCENERY
+            : PromptTemplateService::CODE_SHOT_FRAME;
+        $defaultGuard = $templateService->getNegativeGuard($templateCode);
         $custom = trim((string) ($project->context?->negative_prompt ?? ''));
 
         if ($custom !== '' && $this->containsVietnameseDiacritics($custom) && $this->geminiService->isConfigured()) {

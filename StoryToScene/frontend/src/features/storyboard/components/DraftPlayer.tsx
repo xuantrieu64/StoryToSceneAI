@@ -147,7 +147,14 @@ export function DraftPlayer({ storyboard, now, selectedShot, onSelectShot }: Dra
           {current.clip?.videoUrl && status === 'ready' ? (
             <video
               autoPlay={playing}
-              className="aspect-video w-full bg-black object-cover"
+              className={cn(
+                'w-full bg-black object-contain',
+                storyboard.aspectRatio === '9:16'
+                  ? 'mx-auto aspect-[9/16] max-h-[520px] w-auto'
+                  : storyboard.aspectRatio === '1:1'
+                    ? 'mx-auto aspect-square max-h-[520px] w-auto'
+                    : 'aspect-video',
+              )}
               key={current.clip.videoUrl}
               loop
               muted

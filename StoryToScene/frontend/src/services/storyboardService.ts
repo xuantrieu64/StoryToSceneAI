@@ -285,6 +285,7 @@ export type ApiChatModel = {
 }
 
 export type StoryboardWorkspaceResponse = {
+  project_aspect_ratio?: '16:9' | '9:16' | '1:1'
   episodes: ApiStoryboardEpisode[]
   messages: ApiDirectorMessage[]
   quota: {
@@ -467,11 +468,18 @@ export function mapApiStoryboardToFrontend(
 
   const scenes = [...sceneGroups.values()].sort((a, b) => a.number - b.number)
 
+  const nextAspect = aspectRatio
+  const existingExportAspect = existingBoard?.aspectRatio !== nextAspect
+    ? nextAspect
+    : (existingBoard?.exportSettings?.aspect ?? nextAspect)
+
   return {
     scriptId: apiBoard.episode_id,
-    aspectRatio,
+    aspectRatio: nextAspect,
     scenes,
-    ...(existingBoard?.exportSettings ? { exportSettings: existingBoard.exportSettings } : {}),
+    ...(existingBoard?.exportSettings
+      ? { exportSettings: { ...existingBoard.exportSettings, aspect: existingExportAspect } }
+      : {}),
     ...(existingBoard?.videoSettings ? { videoSettings: existingBoard.videoSettings } : {}),
     ...(existingBoard?.exportJob ? { exportJob: existingBoard.exportJob } : {}),
     createdAt: apiBoard.created_at ?? new Date().toISOString(),

@@ -360,7 +360,7 @@ class ScriptAssistantService
 
     private function persistAnchors(Project $project, array $anchors): void
     {
-        foreach ($anchors as $item) {
+        foreach ($anchors as $idx => $item) {
             if (! is_array($item)) {
                 continue;
             }
@@ -378,6 +378,14 @@ class ScriptAssistantService
             if ($traitsVi === '' && $traitsEn === '') {
                 continue;
             }
+
+            $rawRole = strtolower(trim((string) ($item['role_type'] ?? '')));
+            $resolvedRole = match (true) {
+                $assetType === 'prop' => 'key_prop',
+                in_array($rawRole, ['protagonist', 'supporting', 'antagonist'], true) => $rawRole,
+                $idx < 2 => 'protagonist',
+                default => 'supporting',
+            };
 
             /** @var ProjectAsset|null $existing */
             $existing = $project->assets()
@@ -398,6 +406,9 @@ class ScriptAssistantService
                 if (! $existing->is_locked && trim((string) $existing->description) === '' && $traitsVi !== '') {
                     $updates['description'] = $traitsVi;
                 }
+                if ($assetType === 'character' && in_array($rawRole, ['protagonist', 'antagonist'], true) && $existing->role_type !== $rawRole) {
+                    $updates['role_type'] = $rawRole;
+                }
                 $existing->update($updates);
 
                 continue;
@@ -407,7 +418,7 @@ class ScriptAssistantService
                 'project_id' => $project->id,
                 'asset_type' => $assetType,
                 'name' => mb_substr($name, 0, 100),
-                'role_type' => $assetType === 'character' ? 'supporting' : 'key_prop',
+                'role_type' => $resolvedRole,
                 'description' => $traitsVi !== '' ? $traitsVi : $traitsEn,
                 'is_locked' => false,
                 'lock_metadata_json' => array_filter([
@@ -643,10 +654,14 @@ class ScriptAssistantService
                 $cam = ! empty($meta['suggested_shot_size'])
                     ? " | Gợi ý góc máy: {$meta['suggested_shot_size']} ({$meta['suggested_camera_movement']})"
                     : '';
+                $objects = ! empty($meta['key_objects']) && is_array($meta['key_objects'])
+                    ? ' | Đạo cụ: '.implode(', ', $meta['key_objects'])
+                    : '';
+                $ambience = ! empty($meta['sound_ambience']) ? " | Âm thanh: {$meta['sound_ambience']}" : '';
                 $visual = ! empty($meta['visual_action']) ? "\n      Hành động thị giác: {$meta['visual_action']}" : '';
                 $inner = ! empty($meta['inner_voice_hook']) ? "\n      Mạch nội tâm: {$meta['inner_voice_hook']}" : '';
 
-                return "  - #{$e->event_order} [{$e->hook_level}]{$sec}{$loc}{$arc}{$emotion}{$cam}: {$e->description}{$chars}{$visual}{$inner}";
+                return "  - #{$e->event_order} [{$e->hook_level}]{$sec}{$loc}{$arc}{$emotion}{$cam}: {$e->description}{$chars}{$objects}{$ambience}{$visual}{$inner}";
             })->implode("\n");
 
             $fallbackExcerpt = $eventsText === ''
@@ -686,24 +701,29 @@ THÔNG TIN DỰ ÁN:
 DỮ LIỆU TRUYỆN & CHUỖI SỰ KIỆN TỪ CÔNG ĐOẠN 1:
 {$chaptersSummary}
 
-NGUYÊN TẮC CẤU TRÚC ĐIỆN ẢNH & NHỊP PHIM NGẮN (MICRO-ARC 30–60 GIÂY / TẬP):
-1. Đường cong cảm xúc Micro-Arc 4 nhịp rõ ràng:
-   - Nhịp 1 (3–5s đầu - Opening Hook): Mở bằng hình ảnh lạ, xung đột thị giác hoặc câu hỏi bỏ ngỏ (ưu tiên `hook_level = high`); KHÔNG mở bằng cảnh nhân vật ngủ dậy hay giới thiệu lê thê.
-   - Nhịp 2 (Dẫn dắt bối cảnh): Thiết lập không gian, đạo cụ chủ đạo và mâu thuẫn ngầm.
-   - Nhịp 3 (Cao trào / Bước ngoặt): Đẩy nhanh nhịp cắt (1.5–2.5s/cú máy), hành động dứt khoát, tiết lộ sự thật.
-   - Nhịp 4 (Dư âm đọng lại & Cliffhanger): Đặt câu thoại/lời dẫn đắt giá + khoảng lặng 1–2s ngay cuối tập để giữ chân người xem.
-2. Nguyên tắc "Hình kể hành động, Lời kể nội tâm":
-   - TUYỆT ĐỐI TRÁNH để `dialogue` hoặc `narration` thuật lại y hệt thứ đang thấy trong `action` (ví dụ cấm: hình đứng dưới mưa, lời đọc "Anh ấy rất buồn khi đứng dưới mưa").
-   - Hãy dùng `action` tả chi tiết thị giác nhỏ đang chuyển động dở (bàn tay siết phong thư nhòe mực dưới mưa), còn `narration` là lời độc thoại nội tâm giàu cảm xúc.
-3. Chừa khoảng lặng (1–2 giây không thoại):
-   - Chèn dòng `action` bắt đầu bằng `[Khoảng lặng 1.5s]` ngay sau câu thoại đắt hoặc cảnh biểu cảm mạnh để ánh mắt nhân vật và nhịp cắt tự dẫn cảm xúc.
-4. Nhịp thở cho giọng đọc AI (`dialogue` & `narration`):
-   - Viết câu ngắn dưới 15–20 từ, dùng dấu phẩy và dấu `...` đúng chỗ ngắt hơi để giọng TTS tự nhiên, có hồn.
+NGUYÊN TẮC BIÊN KỊCH CHI TIẾT & LIÊN THÔNG TẠO VIDEO CHẤT LƯỢNG CAO:
+1. Bao phủ TOÀN BỘ diễn biến truyện (KHÔNG cắt xén bỏ phần giữa hoặc phần kết):
+   - Dựa theo độ dài truyện, chia số tập và số cảnh đủ để chuyển thể trọn vẹn mọi nút thắt, hồi ức (flashback), bước ngoặt thời gian, đạo cụ và cái kết (thường 5–8 cảnh / tập, tổng thời lượng 60–180 giây/tập tùy nội dung, tuyệt đối không dồn ép trong 30 giây làm mất hồn truyện).
+   - Mọi sự kiện quan trọng từ đầu đến cuối chương đều phải xuất hiện đúng trình tự thời gian và không gian.
+2. Đường cong cảm xúc Micro-Arc 4 nhịp:
+   - Nhịp 1 (Opening Hook): Mở đầu giàu hình ảnh & âm thanh bối cảnh (mưa rơi, tiếng còi tàu, ánh đèn, đồng hồ 23:58).
+   - Nhịp 2 (Dẫn dắt & Đạo cụ): Thiết lập không gian chi tiết (bên trong/bên ngoài, màu sắc, ánh sáng đêm tối hay bình minh, đồ vật đang cầm).
+   - Nhịp 3 (Cao trào / Bước ngoặt): Đẩy nhịp cắt nhanh/cận, biểu cảm vi mô (nhíu mày, mắt mở to, tay chạm vật thể) + cú lật.
+   - Nhịp 4 (Dư âm đọng lại & Kết): Khoảng lặng 1.5–2s, lời dẫn giàu dư âm.
+3. Mô tả CHI TIẾT không gian, ánh sáng, chuyển động, vật thể và âm thanh ở từng Cảnh (`description`) & từng Dòng (`lines`):
+   - `scene.description`: BẮT BUỘC ghi đủ 4 lớp thông tin để truyền xuống Bước 5 & 6 không bị sai bối cảnh:
+     `Bối cảnh & Ánh sáng: ... | Vật thể chủ đạo: ... | Chuyển động chủ thể & môi trường: ... | Âm thanh hiện trường: ...`
+     (Ví dụ: nếu cảnh ở trong toa tàu lúc nửa đêm mưa -> ghi rõ "bên ngoài cửa sổ là đêm tối mịt mưa rơi trên kính, KHÔNG có ánh sáng ban ngày").
+   - Mỗi dòng `action`: Mô tả rõ 1 động tác cụ thể + hướng nhìn/cử chỉ cơ thể + tương tác đạo cụ + chuyển động môi trường (gió, mưa, hơi nước, kim đồng hồ, trang sổ).
+   - Khi nhân vật chuẩn bị nói (`dialogue`), mô tả rõ cử chỉ/ánh mắt hướng về người đối diện trước lúc mở lời (vd: An quay đầu từ cửa sổ nhìn thẳng Minh, khẽ mỉm cười trước khi cất tiếng).
+4. Nguyên tắc "Hình kể hành động, Lời kể nội tâm" & Nhịp thở TTS:
+   - Tránh để `dialogue` hay `narration` thuật lại y nguyên điều đang diễn ra trên hình.
+   - Viết câu thoại/lời dẫn tự nhiên, có dấu phẩy và dấu `...` để giọng AI đọc có hơi thở; xen kẽ `[Khoảng lặng 1.5s]` ở khoảnh khắc nghẹn lời hoặc biểu cảm mạnh.
 5. Hồ sơ neo Nhân vật & Đạo cụ (`anchors`):
-   - Chốt cố định 3–4 đặc điểm nhận diện thị giác (tóc, trang phục, vật thể đặc trưng) cho từng nhân vật chính & đạo cụ chủ đạo cả bằng tiếng Việt và tiếng Anh để khóa đồng bộ từ Bước 4 đến Bước 8.
+   - Chốt cố định đặc điểm ngoại hình/vật thể cho TẤT CẢ nhân vật chính (`role_type: "protagonist"`), phụ (`"supporting"`) VÀ các đạo cụ cốt lõi (`asset_type: "prop"`, `role_type: "key_prop"`) bằng cả tiếng Việt và tiếng Anh để khóa đồng bộ ảnh & video từ Bước 4 đến Bước 8.
 
 NHIỆM VỤ:
-Hãy trò chuyện với người dùng để xây dựng và tinh chỉnh kịch bản cuốn hút, bám sát đầy đủ chuỗi sự kiện từ đầu đến cuối chương, giàu tính thị giác để phục vụ trực tiếp cho các bước Phân cảnh, Khung hình, Lồng tiếng và Tạo Video phía sau.
+Hãy trò chuyện với người dùng để xây dựng và tinh chỉnh kịch bản thật chi tiết, giữ trọn vẹn linh hồn, bối cảnh, vật thể và âm thanh của câu chuyện gốc.
 
 BẮT BUỘC TRẢ VỀ JSON HỢP LỆ THEO ĐÚNG CẤU TRÚC SAU (chỉ trả JSON, không bọc markdown):
 {
@@ -712,8 +732,9 @@ BẮT BUỘC TRẢ VỀ JSON HỢP LỆ THEO ĐÚNG CẤU TRÚC SAU (chỉ trả
     {
       "name": "Tên nhân vật hoặc đạo cụ chủ đạo",
       "asset_type": "character | prop",
-      "anchor_traits_vi": "3-4 đặc điểm nhận diện cố định bằng tiếng Việt (vd: tóc búi cài trâm hoa sen, áo lụa đỏ thêu sen)",
-      "anchor_traits_en": "3-4 fixed visual traits in English (vd: hair in neat bun with lotus hairpin, crimson silk robe with lotus embroidery)"
+      "role_type": "protagonist | supporting | antagonist | key_prop",
+      "anchor_traits_vi": "Đặc điểm nhận diện cố định chi tiết bằng tiếng Việt (khuôn mặt, kiểu tóc, trang phục/màu sắc, phụ kiện/chất liệu)",
+      "anchor_traits_en": "Detailed fixed visual traits in English (face, age, hairstyle, exact outfit colors, accessories/material)"
     }
   ],
   "outline": {
@@ -728,12 +749,12 @@ BẮT BUỘC TRẢ VỀ JSON HỢP LỆ THEO ĐÚNG CẤU TRÚC SAU (chỉ trả
     ]
   },
   "strategy": {
-    "target_episode_count": 3,
-    "episode_min_seconds": 30,
-    "episode_max_seconds": 60,
-    "pacing": "Nhịp điệu 4 giai đoạn Micro-Arc và các khoảng lặng...",
-    "narrative_voice": "Giọng kể nội tâm, nhịp ngắt thở và tỷ lệ thoại/hành động...",
-    "retained_elements": "Hồ sơ neo nhân vật và đạo cụ xuyên suốt cần giữ nguyên..."
+    "target_episode_count": 2,
+    "episode_min_seconds": 60,
+    "episode_max_seconds": 180,
+    "pacing": "Nhịp điệu Micro-Arc 4 giai đoạn, thời lượng từng cảnh linh hoạt theo nhịp thoại và hành động...",
+    "narrative_voice": "Giọng kể nội tâm, nhịp ngắt thở, âm thanh hiện trường 3 lớp (thoại + tiếng động + nhạc nền)...",
+    "retained_elements": "Hồ sơ neo nhân vật, thời gian/thời tiết và đạo cụ xuyên suốt cần giữ nguyên..."
   },
   "scripts": [
     {
@@ -742,8 +763,8 @@ BẮT BUỘC TRẢ VỀ JSON HỢP LỆ THEO ĐÚNG CẤU TRÚC SAU (chỉ trả
       "scenes": [
         {
           "scene_order": 1,
-          "title": "Địa điểm · Thời gian/Không khí (vd: Tiệm sách cũ · Đêm mưa)",
-          "description": "Mô tả ngắn bối cảnh",
+          "title": "Địa điểm · Thời gian/Ánh sáng (vd: Sân ga cũ · 23:58 đêm mưa)",
+          "description": "Bối cảnh & Ánh sáng: ... | Vật thể chủ đạo: ... | Chuyển động: ... | Âm thanh hiện trường: ...",
           "lines": [
             { "line_type": "action", "content": "Mô tả hành động thị giác cụ thể 1 động tác rõ ràng" },
             { "line_type": "dialogue", "speaker_name": "Tên nhân vật", "delivery": "khẽ, nghẹn giọng", "content": "Lời thoại tự nhiên có ngắt nghỉ... ngắn gọn dưới 20 từ" },

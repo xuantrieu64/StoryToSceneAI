@@ -24,46 +24,41 @@ import { getT } from '@/i18n'
 export function resolveModelClipDuration(
   shotDurationSeconds: number,
   model: ApiVideoModel | null | undefined,
-  fallbackSeconds = 5,
+  fallbackSeconds = 4,
 ): number {
   const duration = Math.max(
     0.1,
     Number.isFinite(shotDurationSeconds) && shotDurationSeconds > 0 ? shotDurationSeconds : fallbackSeconds,
   )
   if (!model) {
-    return duration <= 5 ? 5 : duration <= 10 ? 10 : 15
+    return Math.max(2, Math.min(15, Math.ceil(duration)))
   }
 
   const minDur = Math.max(1, Number(model.min_duration_seconds) || 2)
   const maxDur = Math.max(minDur, Number(model.max_duration_seconds) || 15)
 
-  if (model.exact_duration) {
+  if (model.exact_duration || !Array.isArray(model.supported_durations) || model.supported_durations.length === 0) {
     return Math.max(minDur, Math.min(maxDur, Math.ceil(duration)))
   }
 
-  if (Array.isArray(model.supported_durations) && model.supported_durations.length > 0) {
-    const sorted = [...new Set(model.supported_durations.map(Number).filter(Number.isFinite))].sort((a, b) => a - b)
-    for (const candidate of sorted) {
-      if (duration <= candidate) {
-        return candidate
-      }
+  const sorted = [...new Set(model.supported_durations.map(Number).filter(Number.isFinite))].sort((a, b) => a - b)
+  for (const candidate of sorted) {
+    if (duration <= candidate) {
+      return candidate
     }
-    return sorted[sorted.length - 1] ?? 5
   }
-
-  if (duration <= 5) return 5
-  if (duration <= 10) return 10
-  return 15
+  return sorted[sorted.length - 1] ?? Math.max(minDur, Math.min(maxDur, Math.ceil(duration)))
 }
 
 /** Tính số Điểm sáng tạo cần dùng cho 1 cú máy khớp backend (`CreditWalletService::calculateModelShotCost`). */
 export function calculateShotVideoCredits(
   shotDurationSeconds: number,
   model: ApiVideoModel | null | undefined,
-  fallbackPerShot = 10,
+  fallbackPerSecond = 2,
 ): number {
   if (!model) {
-    return Math.max(1, fallbackPerShot)
+    const clipSec = Math.max(2, Math.min(15, Math.ceil(Math.max(0.1, shotDurationSeconds))))
+    return clipSec * Math.max(1, fallbackPerSecond)
   }
   if (model.is_free_test || model.credits_per_unit <= 0) {
     return 0
@@ -84,10 +79,10 @@ export function calculateShotVideoCredits(
 export function sumShotsVideoCredits(
   shots: Shot[],
   model: ApiVideoModel | null | undefined,
-  fallbackPerShot = 10,
+  fallbackPerSecond = 2,
 ): number {
   return shots.reduce(
-    (total, shot) => total + calculateShotVideoCredits(shot.duration, model, fallbackPerShot),
+    (total, shot) => total + calculateShotVideoCredits(shot.duration, model, fallbackPerSecond),
     0,
   )
 }

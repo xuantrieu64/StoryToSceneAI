@@ -40,6 +40,33 @@ const UNIT_LABELS: Record<string, string> = {
   per_turn: '1 lượt chat',
 }
 
+function taskCreditBadgeLabel(m: AdminAiModel): string {
+  const task = m.task_type || m.model_type
+  if (task === 'video') {
+    return `${formatNumber(m.credits_per_unit)} Credit`
+  }
+  if (task === 'chat') return '0 (Lượt Chat)'
+  if (task === 'portrait' || task === 'frame') return '0 (Lượt ảnh/ngày)'
+  if (task === 'tts') return '0 (Ký tự gói)'
+  if (task === 'export') return '0 (Miễn phí)'
+  return '0 (Theo gói)'
+}
+
+function taskPreviewCreditText(
+  taskType: AiTaskType,
+  previewCredits: number,
+  pricingUnit: string,
+): string {
+  if (taskType === 'video') {
+    return `${previewCredits} Điểm / ${UNIT_LABELS[pricingUnit] ?? pricingUnit}`
+  }
+  if (taskType === 'chat') return '0 Điểm (Tính theo lượt Chat/ngày của gói)'
+  if (taskType === 'portrait' || taskType === 'frame') return '0 Điểm (Tính theo lượt ảnh/ngày của gói)'
+  if (taskType === 'tts') return '0 Điểm (Tính theo số ký tự/chu kỳ của gói)'
+  if (taskType === 'export') return '0 Điểm (Xuất ghép clip miễn phí)'
+  return '0 Điểm (Tính theo gói)'
+}
+
 function estimatePreviewCredits(
   taskType: AiTaskType,
   costVnd: number,
@@ -47,7 +74,7 @@ function estimatePreviewCredits(
   defaultMarginPct: number,
   faceValueVnd: number,
 ): number {
-  if (taskType === 'chat' || costVnd <= 0) return 0
+  if (taskType !== 'video' || costVnd <= 0) return 0
   const parsedMargin = marginPctInput.trim() === '' ? defaultMarginPct : Math.max(0, Math.min(0.95, Number(marginPctInput) / 100))
   const divisor = (1 - parsedMargin) * Math.max(0.1, faceValueVnd)
   return divisor > 0 ? Math.max(1, Math.ceil(costVnd / divisor)) : 0
@@ -122,6 +149,7 @@ function AdminAiModels() {
       if (nextTask === 'chat') setPricingUnit('per_turn')
       else if (nextTask === 'tts') setPricingUnit('per_1k_chars')
       else if (nextTask === 'export') setPricingUnit('per_job')
+      else if (nextTask === 'video') setPricingUnit('per_second')
       else setPricingUnit('per_clip')
     }
   }
@@ -164,8 +192,8 @@ function AdminAiModels() {
       setModelCode('')
       setDisplayName('')
       setProviderCostVnd('0')
-      setManualCredits('10')
-      setPricingUnit(initialTask === 'video' ? 'per_5s' : 'per_clip')
+      setManualCredits('2')
+      setPricingUnit(initialTask === 'video' ? 'per_second' : 'per_clip')
     }
     setMarginPctStr('')
     setIsDefault(true)
@@ -199,7 +227,7 @@ function AdminAiModels() {
         model_code: modelCode.trim(),
         display_name: displayName.trim(),
         provider_cost_vnd: costNum,
-        ...(costNum <= 0 && taskType !== 'chat'
+        ...(taskType === 'video' && costNum <= 0
           ? { credits_per_unit: Math.max(0, Math.round(Number(manualCredits) || 0)) }
           : {}),
         margin_pct: marginPctStr.trim() === '' ? null : Math.max(0, Math.min(0.95, (Number(marginPctStr) || 0) / 100)),
@@ -253,10 +281,10 @@ function AdminAiModels() {
   }, [modelsData, taskFilter])
 
   const parsedCostNum = Math.max(0, Number(providerCostVnd) || 0)
-  const previewCredits = parsedCostNum > 0
-    ? estimatePreviewCredits(taskType, parsedCostNum, marginPctStr, defaultMargin, faceValue)
-    : taskType === 'chat'
-      ? 0
+  const previewCredits = taskType !== 'video'
+    ? 0
+    : parsedCostNum > 0
+      ? estimatePreviewCredits(taskType, parsedCostNum, marginPctStr, defaultMargin, faceValue)
       : Math.max(0, Math.round(Number(manualCredits) || 0))
 
   const handleSubmit = (e: FormEvent) => {
@@ -267,7 +295,7 @@ function AdminAiModels() {
   return (
     <AdminPage
       title="Quản lý AI Model theo Tác vụ (No-Code)"
-      description="Chọn tác vụ, gán driver/model và nhập giá vốn VNĐ — hệ thống tự quy đổi sang Credit người dùng (1 Credit = 10đ)."
+      description="Chọn tác vụ, gán driver/model và nhập giá vốn VNĐ — chỉ bước Tạo Video (Stage 8a) trừ Điểm sáng tạo; Chat, Ảnh và Lồng tiếng dùng định mức theo gói."
       actions={
         <Button onClick={openCreate}>
           <Plus className="size-4" />
@@ -337,7 +365,7 @@ function AdminAiModels() {
                       <div className="text-[11px] text-admin-muted">/ {UNIT_LABELS[m.pricing_unit] ?? m.pricing_unit}</div>
                     </td>
                     <td className="px-4 py-3 text-right font-bold text-emerald-600 tabular-nums">
-                      {m.task_type === 'chat' ? '0 (Quota)' : `${formatNumber(m.credits_per_unit)} Credit`}
+                      {taskCreditBadgeLabel(m)}
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span
@@ -516,7 +544,7 @@ function AdminAiModels() {
                 </div>
               </div>
 
-              {parsedCostNum <= 0 && taskType !== 'chat' && (
+              {parsedCostNum <= 0 && taskType === 'video' && (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
                     Điểm sáng tạo cố định thu của User (khi nhà cung cấp 0đ)
@@ -538,7 +566,7 @@ function AdminAiModels() {
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-slate-800">
                 5. Điểm sáng tạo áp dụng cho người dùng:{' '}
                 <strong className="text-base text-emerald-700">
-                  {taskType === 'chat' ? '0 Điểm (Tính theo lượt/ngày)' : `${previewCredits} Điểm / ${UNIT_LABELS[pricingUnit]}`}
+                  {taskPreviewCreditText(taskType, previewCredits, pricingUnit)}
                 </strong>
               </div>
 

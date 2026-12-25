@@ -234,26 +234,44 @@ class AiModelCreditManagementTest extends TestCase
         $env = $this->seedEnvironment();
         Sanctum::actingAs($env['admin']);
 
-        $res = $this->postJson('/api/admin/ai/models', [
+        // Only video tasks calculate Creative Credits; non-video (portrait, frame, tts, chat) stay 0 user Credits (Plan Quota)
+        $portraitRes = $this->postJson('/api/admin/ai/models', [
             'task_type' => 'portrait',
-            'driver_key' => 'kie',
-            'model_code' => 'nano-banana-pro',
-            'display_name' => 'Nano Banana Pro Portrait',
+            'driver_key' => 'cloudflare',
+            'model_code' => '@cf/stabilityai/stable-diffusion-xl-base-1.0',
+            'display_name' => 'SDXL Portrait',
             'provider_cost_vnd' => 400,
             'pricing_unit' => 'per_clip',
-            'is_default_for_task' => true,
+            'is_default_for_task' => false,
         ])->assertCreated()
-            ->assertJsonPath('data.credits_per_unit', 45)
-            ->assertJsonPath('data.is_default_for_task', true)
+            ->assertJsonPath('data.credits_per_unit', 0)
             ->assertJsonPath('data.task_type', 'portrait');
 
-        $model = AiModel::findOrFail($res->json('data.id'));
-        $this->assertSame(45, app(PricingService::class)->estimateCredits($model, 1));
+        $portraitModel = AiModel::findOrFail($portraitRes->json('data.id'));
+        $portraitBreakdown = app(PricingService::class)->estimateBreakdown($portraitModel, 1);
+        $this->assertSame(0, $portraitBreakdown['credits']);
+        $this->assertSame(400.0, $portraitBreakdown['provider_cost_vnd']);
 
-        // Verify TTS exact-before-ceil calculation: 90đ / 1,000 chars -> 100 chars = ceil(9 / 9) = 1 Credit
+        // TTS uses Plan char quota -> 0 user Credits, exact provider cost preserved
         $ttsModel = AiModel::where('model_code', 'resona-tts-v2')->firstOrFail();
-        $this->assertSame(1, app(PricingService::class)->estimateCredits($ttsModel, 100));
-        $this->assertSame(5, app(PricingService::class)->estimateCredits($ttsModel, 450)); // 450/1000 * 90 = 40.5đ; 40.5/9 = 4.5 -> 5 Credits
+        $this->assertSame(0, app(PricingService::class)->estimateCredits($ttsModel, 450));
+        $this->assertSame(40.5, app(PricingService::class)->estimateBreakdown($ttsModel, 450)['provider_cost_vnd']);
+
+        // Video models calculate Creative Credits from provider_cost_vnd
+        $videoRes = $this->postJson('/api/admin/ai/models', [
+            'task_type' => 'video',
+            'driver_key' => 'heygen',
+            'model_code' => 'heygen-custom-test',
+            'display_name' => 'HeyGen Custom',
+            'provider_cost_vnd' => 400,
+            'pricing_unit' => 'per_5s',
+            'is_default_for_task' => false,
+        ])->assertCreated()
+            ->assertJsonPath('data.credits_per_unit', 45)
+            ->assertJsonPath('data.task_type', 'video');
+
+        $videoModel = AiModel::findOrFail($videoRes->json('data.id'));
+        $this->assertSame(45, app(PricingService::class)->estimateCredits($videoModel, 5));
     }
 
     public function test_checklist_3_provider_budget_exhaustion_blocks_requests_with_503(): void
@@ -284,14 +302,6 @@ class AiModelCreditManagementTest extends TestCase
     {
         $env = $this->seedEnvironment(200);
 
-        // Make json2video-assemble priced (200đ / job -> ceil(200/9) = 23 Credits) to test Stage 8b credit billing too
-        $assembleModel = AiModel::where('model_code', 'json2video-assemble')->firstOrFail();
-        $assembleModel->update([
-            'provider_cost_vnd' => 200,
-            'credits_per_unit' => 23,
-            'config_json' => ['is_free_test' => false, 'driver' => 'json2video_assemble'],
-        ]);
-
         Http::fake([
             // Gemini Script Chat
             'https://generativelanguage.googleapis.com/*' => Http::response([
@@ -301,31 +311,39 @@ class AiModelCreditManagementTest extends TestCase
                     ]]],
                 ]],
             ], 200),
-            // Kie Portrait (nano-banana-3 -> 12 Credits, cost 100đ)
+            // Kie Portrait (nano-banana-3 -> Plan image quota, 0 User Credits, cost 100đ)
             'https://api.kie.ai/api/v1/jobs/createTask' => Http::response(['code' => 200, 'data' => ['taskId' => 'kie-p-1']], 200),
             'https://api.kie.ai/api/v1/jobs/recordInfo*' => Http::response([
                 'code' => 200,
                 'data' => ['taskId' => 'kie-p-1', 'state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.ai/p1.png']])],
             ], 200),
             'https://cdn.kie.ai/p1.png' => Http::response('portrait-png', 200, ['Content-Type' => 'image/png']),
-            // Cloudflare Frame (flux-1-schnell -> 6 Credits, cost 50đ): 1st succeeds, 2nd fails 500 for release test
+            // Cloudflare Frame (flux-1-schnell -> Plan image quota, 0 User Credits, cost 50đ): 1st succeeds, 2nd fails 500 for error log test
             'https://api.cloudflare.com/*' => Http::sequence()
                 ->push(['result' => ['image' => base64_encode('frame-png')], 'success' => true], 200)
                 ->push(['errors' => [['message' => 'Cloudflare model quota error']]], 500),
-            // Resona TTS (resona-tts-v2 -> 1 Credit for 42 chars, cost 3.78đ)
+            // Resona TTS (resona-tts-v2 -> Plan char quota, 0 User Credits, cost 3.78đ)
             'https://resona.live/api/v2/text-to-speech' => Http::response(['request_id' => 'tts-1'], 200),
             'https://resona.live/api/v2/text-to-speech/tts-1' => Http::response([
                 'status' => 'completed',
                 'audio_urls' => ['https://resona.live/audio/tts-1.mp3'],
             ], 200),
             'https://resona.live/audio/tts-1.mp3' => Http::response(str_repeat("\xFF\xFB\x90\x00", 2000), 200, ['Content-Type' => 'audio/mpeg']),
-            // JSON2Video Export (json2video-assemble -> 23 Credits, cost 200đ)
+            // HeyGen Video (heygen-v2 -> 10 Credits / 5s, cost 90đ): 1st fails on invalid model? No, simulate Stage 8a video credit charge!
+            'https://api.heygen.com/v2/video/generate' => Http::response(['data' => ['video_id' => 'hg-c4-1']], 200),
+            'https://api.heygen.com/v1/video_status.get*' => Http::response([
+                'data' => ['status' => 'completed', 'video_url' => 'https://cdn.heygen.com/hg-c4-1.mp4'],
+            ], 200),
+            'https://cdn.heygen.com/hg-c4-1.mp4' => Http::response('heygen-mp4-bytes', 200, ['Content-Type' => 'video/mp4']),
+            // JSON2Video Export (json2video-assemble -> 0 Credits)
             'https://api.json2video.com/v2/movies' => Http::response(['project' => 'j2v-exp-1'], 200),
             'https://api.json2video.com/v2/movies?project=j2v-exp-1' => Http::response([
                 'movie' => ['status' => 'done', 'url' => 'https://cdn.json2video.com/final.mp4', 'duration' => 5.0],
             ], 200),
             'https://cdn.json2video.com/final.mp4' => Http::response('final-mp4-bytes', 200, ['Content-Type' => 'video/mp4']),
         ]);
+
+        config(['services.heygen.api_key' => 'test-heygen-key', 'services.heygen.base_url' => 'https://api.heygen.com']);
 
         Sanctum::actingAs($env['user']);
 
@@ -341,48 +359,67 @@ class AiModelCreditManagementTest extends TestCase
             'status' => 'success',
         ]);
 
-        // Checklist 4A: Stage 4 Portrait (12 Credits)
+        // Stage 4 Portrait uses daily image quota ONLY -> 0 User Credits deducted, provider_cost_vnd logged!
         $this->postJson("/api/v1/projects/{$env['project']->id}/characters/{$env['hero']->id}/generate-image", [
             'tier' => 'standard',
         ])->assertCreated();
-        $this->assertSame(188, $env['wallet']->fresh()->availableCredits());
-        $this->assertDatabaseHas('credit_transactions', ['type' => 'COMMIT', 'task_type' => 'portrait']);
+        $this->assertSame(200, $env['wallet']->fresh()->availableCredits());
+        $this->assertDatabaseHas('ai_usage_logs', [
+            'task_type' => 'portrait',
+            'credits_charged' => 0,
+            'provider_cost_vnd' => 100.00,
+            'status' => 'success',
+        ]);
 
-        // Checklist 4B: Stage 6 Frame (6 Credits)
+        // Stage 6 Frame uses daily image quota ONLY (flux-2-dev default = 0đ cost, 0 User Credits deducted)
         $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/frames/generate", [
             'tier' => 'standard',
             'shot_numbers' => [1],
         ])->assertStatus(202);
-        $this->assertSame(182, $env['wallet']->fresh()->availableCredits());
-        $this->assertDatabaseHas('credit_transactions', ['type' => 'COMMIT', 'task_type' => 'frame']);
+        $this->assertSame(200, $env['wallet']->fresh()->availableCredits());
+        $this->assertDatabaseHas('ai_usage_logs', [
+            'task_type' => 'frame',
+            'credits_charged' => 0,
+            'provider_cost_vnd' => 0.00,
+            'status' => 'success',
+        ]);
 
-        // Checklist 4C: Stage 7 TTS (1 Credit for ~42 chars)
+        // Stage 7 TTS uses plan voice_chars quota ONLY -> 0 User Credits deducted!
         $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/voice/generate", [
             'shot_numbers' => [1],
         ])->assertStatus(202);
-        $this->assertSame(181, $env['wallet']->fresh()->availableCredits());
-        $this->assertDatabaseHas('credit_transactions', ['type' => 'COMMIT', 'task_type' => 'tts']);
+        $this->assertSame(200, $env['wallet']->fresh()->availableCredits());
+        $this->assertDatabaseHas('ai_usage_logs', [
+            'task_type' => 'tts',
+            'credits_charged' => 0,
+            'status' => 'success',
+        ]);
 
-        // Checklist 4D: Stage 8b Export (23 Credits)
+        // ONLY Stage 8a Video consumes Creative Credits (heygen-v2 = 3 Credits/s * 4s shot = 12 -> 200 -> 188)!
+        $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/video/generate", [
+            'shot_numbers' => [1],
+            'model_code' => 'heygen-v2',
+        ])->assertStatus(202);
+        $this->assertSame(188, $env['wallet']->fresh()->availableCredits());
+        $this->assertDatabaseHas('credit_transactions', ['type' => 'COMMIT', 'task_type' => 'video']);
+
+        // Stage 8b Export is free (0 Credits)!
         $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/video/export")
             ->assertStatus(202);
-        $this->assertSame(158, $env['wallet']->fresh()->availableCredits());
-        $this->assertDatabaseHas('credit_transactions', ['type' => 'COMMIT', 'task_type' => 'export']);
+        $this->assertSame(188, $env['wallet']->fresh()->availableCredits());
 
-        // Checklist 4E: Error handling -> Release refund back to user wallet + logs error (2nd Cloudflare call returns 500)
+        // Error handling on failed Frame still logs failure without touching wallet Credits
         $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/frames/generate", [
             'tier' => 'standard',
             'shot_numbers' => [1],
         ])->assertStatus(202);
-        // Credits remain 158 (6 credits released!)
-        $this->assertSame(158, $env['wallet']->fresh()->availableCredits());
+        $this->assertSame(188, $env['wallet']->fresh()->availableCredits());
         $this->assertDatabaseHas('ai_usage_logs', ['task_type' => 'frame', 'status' => 'failed']);
 
-        // Checklist 7: Admin analytics & transactions dashboard
+        // Checklist 7: Admin analytics & transactions dashboard (only Stage 8a Video charged 12 Credits!)
         Sanctum::actingAs($env['admin']);
         $usageRes = $this->getJson('/api/admin/ai/usage')->assertOk();
-        // Total credits charged = 12 (portrait) + 6 (frame) + 1 (tts) + 23 (export) = 42
-        $this->assertSame(42, $usageRes->json('data.summary.total_credits_charged'));
+        $this->assertSame(12, $usageRes->json('data.summary.total_credits_charged'));
         $this->assertSame(1, $usageRes->json('data.summary.failed_requests'));
         $this->assertNotEmpty($usageRes->json('data.recent_errors'));
 
@@ -533,12 +570,21 @@ class AiModelCreditManagementTest extends TestCase
         $env = $this->seedEnvironment(100);
         $pricing = app(PricingService::class);
 
-        // Verify all 4 seeded video models charge 10 Credits/5s and 20 Credits/10s even when provider_cost_vnd = 0
-        foreach (['json2video-motion', 'wan-2.1-i2v-free', 'kie-gemini-omni-1-2', 'heygen-v2'] as $code) {
+        // Verify all 4 seeded video models bill per exact second (json2video & wan-2.1 = 2/s; omni & heygen = 3/s)
+        foreach (['json2video-motion', 'wan-2.1-i2v-free'] as $code) {
             $videoModel = AiModel::where('model_code', $code)->firstOrFail();
             $this->assertFalse($videoModel->isFreeTest(), "Model {$code} should charge platform credits.");
+            $this->assertSame('per_second', $videoModel->pricing_unit);
+            $this->assertSame(8, $pricing->estimateCredits($videoModel, 4));
             $this->assertSame(10, $pricing->estimateCredits($videoModel, 5));
-            $this->assertSame(20, $pricing->estimateCredits($videoModel, 10));
+        }
+
+        foreach (['kie-gemini-omni-1-2', 'heygen-v2'] as $code) {
+            $videoModel = AiModel::where('model_code', $code)->firstOrFail();
+            $this->assertFalse($videoModel->isFreeTest(), "Model {$code} should charge platform credits.");
+            $this->assertSame('per_second', $videoModel->pricing_unit);
+            $this->assertSame(12, $pricing->estimateCredits($videoModel, 4));
+            $this->assertSame(15, $pricing->estimateCredits($videoModel, 5));
         }
 
         // Export remains 0 Credits
@@ -546,7 +592,7 @@ class AiModelCreditManagementTest extends TestCase
         $this->assertTrue($exportModel->isFreeTest());
         $this->assertSame(0, $pricing->estimateCredits($exportModel, 25));
 
-        // Admin can create a 0đ upstream model with direct 10 Credits / 5s pricing
+        // Admin can create a 0đ upstream model with direct 2 Credits / 1s pricing
         Sanctum::actingAs($env['admin']);
         $this->postJson('/api/admin/ai/models', [
             'task_type' => 'video',
@@ -554,14 +600,14 @@ class AiModelCreditManagementTest extends TestCase
             'model_code' => 'custom-free-video-test',
             'display_name' => 'Custom Free Upstream Video',
             'provider_cost_vnd' => 0,
-            'credits_per_unit' => 10,
-            'pricing_unit' => 'per_5s',
+            'credits_per_unit' => 2,
+            'pricing_unit' => 'per_second',
             'is_default_for_task' => false,
         ])->assertCreated()
-            ->assertJsonPath('data.credits_per_unit', 10)
-            ->assertJsonPath('data.pricing_unit', 'per_5s');
+            ->assertJsonPath('data.credits_per_unit', 2)
+            ->assertJsonPath('data.pricing_unit', 'per_second');
 
-        // Run video generation using json2video-motion (provider 0đ, user 10 Credits)
+        // Run video generation using json2video-motion on a 4s shot (provider 0đ, user 8 Credits = 4s * 2/s)
         $frame = ShotImageVariant::create([
             'shot_id' => $env['shot']->id,
             'image_url' => 'https://example.com/frame-10.png',
@@ -584,13 +630,13 @@ class AiModelCreditManagementTest extends TestCase
             'shot_numbers' => [1],
             'model_code' => 'json2video-motion',
         ])->assertStatus(202)
-            ->assertJsonPath('data.reserved_credits', 10);
+            ->assertJsonPath('data.reserved_credits', 8);
 
-        // Wallet deducted 10 Credits (100 -> 90), provider cost logged as 0đ
-        $this->assertSame(90, $env['wallet']->fresh()->availableCredits());
+        // Wallet deducted 8 Credits (100 -> 92), provider cost logged as 0đ
+        $this->assertSame(92, $env['wallet']->fresh()->availableCredits());
         $this->assertDatabaseHas('ai_usage_logs', [
             'task_type' => 'video',
-            'credits_charged' => 10,
+            'credits_charged' => 8,
             'provider_cost_vnd' => 0.00,
             'status' => 'success',
         ]);
@@ -599,9 +645,9 @@ class AiModelCreditManagementTest extends TestCase
         Sanctum::actingAs($env['admin']);
         $this->getJson('/api/admin/ai/reservations?task_type=video')
             ->assertOk()
-            ->assertJsonPath('data.summary.video_committed_credits', 10)
-            ->assertJsonPath('data.reservations.0.held_initial_credits', 10)
-            ->assertJsonPath('data.reservations.0.user_charged_credits', 10)
+            ->assertJsonPath('data.summary.video_committed_credits', 8)
+            ->assertJsonPath('data.reservations.0.held_initial_credits', 8)
+            ->assertJsonPath('data.reservations.0.user_charged_credits', 8)
             ->assertJsonPath('data.reservations.0.status', 'committed');
 
         // Also test Admin manual release of a stuck holding reservation
@@ -625,12 +671,12 @@ class AiModelCreditManagementTest extends TestCase
             'status' => 'holding',
             'expires_at' => now()->addMinutes(30),
         ]);
-        $env['wallet']->update(['plan_credits' => 80, 'held_plan_credits' => 10]);
+        $env['wallet']->update(['plan_credits' => 82, 'held_plan_credits' => 10]);
 
         $this->postJson("/api/admin/ai/reservations/{$holdingRes->id}/release")
             ->assertOk();
         $this->assertSame('released', $holdingRes->fresh()->status);
-        $this->assertSame(90, $env['wallet']->fresh()->availableCredits());
+        $this->assertSame(92, $env['wallet']->fresh()->availableCredits());
     }
 
     public function test_updating_model_driver_key_syncs_provider_id_and_credits_usage_to_new_provider(): void

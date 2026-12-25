@@ -29,7 +29,13 @@ class StoryService
 
     public function normalizeText(string $raw): string
     {
-        return preg_replace('/\r\n?/', "\n", $raw) ?? $raw;
+        $normalized = preg_replace('/\r\n?/', "\n", $raw) ?? $raw;
+
+        // Loại bỏ các dòng rác tên miền/watermark thường lẫn khi copy truyện từ web
+        $cleaned = preg_replace('/^(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|ai|vn|info)(?:\/\S*)?$/imu', '', $normalized) ?? $normalized;
+        $cleaned = preg_replace('/\b(?:vivawalls\.com|seaart\.ai|wallscloud\.net)\b/iu', '', $cleaned) ?? $cleaned;
+
+        return trim((string) (preg_replace("/\n{3,}/", "\n\n", $cleaned) ?? $cleaned));
     }
 
     public function getStory(User $user, Project $project): array

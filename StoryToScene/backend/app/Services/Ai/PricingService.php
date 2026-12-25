@@ -8,6 +8,15 @@ use App\Models\SystemSetting;
 class PricingService
 {
     /**
+     * Chỉ tác vụ tạo video từng cú máy (Stage 8a) mới trừ Điểm sáng tạo của người dùng;
+     * các tác vụ còn lại (chat, portrait, frame, tts, export) tính theo định mức gói.
+     */
+    public static function usesCreativeCredits(?string $taskType): bool
+    {
+        return strtolower(trim((string) $taskType)) === AiModel::TASK_VIDEO;
+    }
+
+    /**
      * Tính Credits/đơn vị từ giá vốn VNĐ, biên lợi nhuận và mệnh giá 1 Credit (mặc định 10đ).
      * Công thức: ceil(provider_cost_vnd / ((1 - margin_pct) * credit_face_value_vnd))
      */
@@ -40,8 +49,8 @@ class PricingService
     {
         $taskType = strtolower(trim((string) ($model->task_type ?: '')));
 
-        // Chat Gemini (Stage 0, 1, 2, 5) luôn 0 Credit cho user; chỉ ghi chi phí gốc chủ dự án
-        if ($taskType === AiModel::TASK_CHAT) {
+        // Chỉ tác vụ tạo video (Stage 8a) trừ Điểm sáng tạo user; các tác vụ khác dùng định mức theo gói
+        if (! self::usesCreativeCredits($taskType)) {
             $model->credits_per_unit = 0;
 
             return $model;
@@ -65,7 +74,16 @@ class PricingService
         $updated = 0;
 
         AiModel::query()->each(function (AiModel $model) use ($resolvedSettings, &$updated): void {
-            if ($model->task_type === AiModel::TASK_CHAT || (float) ($model->provider_cost_vnd ?? 0) <= 0) {
+            if (! self::usesCreativeCredits($model->task_type)) {
+                if ((int) $model->credits_per_unit !== 0) {
+                    $model->update(['credits_per_unit' => 0]);
+                    $updated++;
+                }
+
+                return;
+            }
+
+            if ((float) ($model->provider_cost_vnd ?? 0) <= 0) {
                 return;
             }
 
@@ -110,7 +128,7 @@ class PricingService
 
         $exactProviderCostVnd = round($providerUnitCost * $units, 2);
 
-        if ($taskType === AiModel::TASK_CHAT) {
+        if (! self::usesCreativeCredits($taskType)) {
             return [
                 'credits' => 0,
                 'provider_cost_vnd' => $exactProviderCostVnd,

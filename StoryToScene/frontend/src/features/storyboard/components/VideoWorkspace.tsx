@@ -26,7 +26,7 @@ import {
   type ClipStatus,
 } from '../lib/clips'
 import { hasFrameImage } from '../lib/frames'
-import { allShots, CLIP_LENGTHS, formatClock, sceneCharacters, sceneTitle, type ExportSettings, type Shot, type Storyboard, type VideoSettings } from '../lib/storyboard-storage'
+import { allShots, formatClock, sceneCharacters, sceneTitle, type ExportSettings, type Shot, type Storyboard, type VideoSettings } from '../lib/storyboard-storage'
 import { voiceLines, voiceStatusFromBackend } from '../lib/voice'
 import { ClipPreviewDialog } from './ClipPreviewDialog'
 import { DraftPlayer } from './DraftPlayer'
@@ -127,8 +127,20 @@ export function VideoWorkspace({
     ?? null
   const model = videoModelById(videoSettings.model)
   const remainingCredits = remainingVideoCredits()
-  const fallbackPerShot = user?.wallet?.video_credits_per_shot || 10
-  const creditsPerShot = calculateShotVideoCredits(videoSettings.clipLength, activeApiModel, fallbackPerShot)
+  const fallbackPerSecond = 2
+  const minModelDuration = Math.max(1, Number(activeApiModel?.min_duration_seconds) || 2)
+  const maxModelDuration = Math.max(minModelDuration, Number(activeApiModel?.max_duration_seconds) || 15)
+  const totalStoryboardDuration = shots.reduce((sum, s) => sum + s.duration, 0)
+  const rateLabel = activeApiModel
+    ? activeApiModel.is_free_test || activeApiModel.credits_per_unit <= 0
+      ? '0 Điểm (Miễn phí)'
+      : activeApiModel.pricing_unit === 'per_second'
+        ? `${activeApiModel.credits_per_unit} Điểm/giây`
+        : activeApiModel.pricing_unit === 'per_5s'
+          ? `${activeApiModel.credits_per_unit} Điểm/5s`
+          : `${activeApiModel.credits_per_unit} Điểm/cú máy`
+    : `${fallbackPerSecond} Điểm/giây`
+  const creditsPerShot = calculateShotVideoCredits(4, activeApiModel, fallbackPerSecond)
   const displayCredits = user?.wallet
     ? (user.wallet.available_credits ?? (user.wallet.plan_credits + user.wallet.usable_credits))
     : remainingCredits * Math.max(1, creditsPerShot)
@@ -136,7 +148,7 @@ export function VideoWorkspace({
     ? (user.wallet.held_plan_credits ?? 0) + (user.wallet.held_credits ?? 0)
     : 0
   const totalBalanceCredits = user?.wallet?.total_balance ?? (displayCredits + heldCredits)
-  const shotCostFor = (shot: Shot) => calculateShotVideoCredits(shot.duration, activeApiModel, fallbackPerShot)
+  const shotCostFor = (shot: Shot) => calculateShotVideoCredits(shot.duration, activeApiModel, fallbackPerSecond)
 
   /** "Tạo lại tất cả": mọi cú máy đã có khung hình và không đang tạo. */
   const regenerable = shots.filter((shot) => {
@@ -146,8 +158,8 @@ export function VideoWorkspace({
   const missingShots = missingWithFrame
     .map((num) => shots.find((shot) => shot.number === num))
     .filter((shot): shot is Shot => Boolean(shot))
-  const missingTotalCredits = sumShotsVideoCredits(missingShots, activeApiModel, fallbackPerShot)
-  const regenerateTotalCredits = sumShotsVideoCredits(regenerable, activeApiModel, fallbackPerShot)
+  const missingTotalCredits = sumShotsVideoCredits(missingShots, activeApiModel, fallbackPerSecond)
+  const regenerateTotalCredits = sumShotsVideoCredits(regenerable, activeApiModel, fallbackPerSecond)
   const confirmRegenShotObj = confirmRegenShot !== null ? shots.find((shot) => shot.number === confirmRegenShot) : null
   const confirmRegenShotCost = confirmRegenShotObj ? shotCostFor(confirmRegenShotObj) : creditsPerShot
 
@@ -246,26 +258,12 @@ export function VideoWorkspace({
               ))}
           </select>
         </label>
-        <div className="flex items-center gap-2 text-xs text-[#6b7280]">
+        <span className="flex items-center gap-2 text-xs text-[#6b7280]" title={t.storyboard.video.durationBySceneHint}>
           {t.storyboard.table.columns.duration}
-          <div aria-label={t.storyboard.video.clipLength} className="inline-flex rounded-md bg-[#f3f4f6] p-0.5" role="radiogroup">
-            {CLIP_LENGTHS.map((length) => (
-              <button
-                aria-checked={videoSettings.clipLength === length}
-                className={cn(
-                  'h-7 rounded px-2.5 text-xs transition-colors',
-                  videoSettings.clipLength === length ? 'bg-[#39b536] font-semibold text-white shadow-sm' : 'text-[#4b5563] hover:bg-white/70',
-                )}
-                key={length}
-                onClick={() => videoSettings.clipLength !== length && onVideoSettingsChange({ ...videoSettings, clipLength: length })}
-                role="radio"
-                type="button"
-              >
-                {v.seconds(length)}
-              </button>
-            ))}
-          </div>
-        </div>
+          <span className="inline-flex h-8 items-center rounded-md border border-[#d7efd5] bg-[#f6fbf5] px-2.5 font-medium text-[#166534]">
+            {v.dynamicDurationRange(minModelDuration, maxModelDuration)}
+          </span>
+        </span>
         <span className="flex items-center gap-2 text-xs text-[#6b7280]" title={t.storyboard.video.aspectTitle}>
           {v.frameLabel}
           <span className="inline-flex h-8 items-center rounded-md border border-[#e5e7eb] bg-[#f9fafb] px-2.5 font-medium text-[#111827]">{v.aspectValue(settings.aspect)}</span>
@@ -317,7 +315,7 @@ export function VideoWorkspace({
                 {stats.outdated > 0 && <span className="text-[13px] text-[#b45309]">{v.outdated(stats.outdated)}</span>}
               </p>
               <p className="mb-0 mt-0.5 text-xs leading-5 text-[#6b7280]">
-                {v.clipSummary(videoSettings.clipLength, creditsPerShot)}{' '}
+                {v.dynamicClipSummary(totalStoryboardDuration, rateLabel)}{' '}
                 <b className={cn('font-semibold', displayCredits < creditsPerShot ? 'text-[#dc2626]' : 'text-[#111827]')}>
                   {v.videoCredits(formatNumber(displayCredits))}
                 </b>
@@ -442,6 +440,7 @@ export function VideoWorkspace({
 
       {preview && previewShot && (
         <ClipPreviewDialog
+          aspectRatio={storyboard.aspectRatio}
           heading={previewScene?.heading ?? ''}
           key={preview.key}
           onClose={() => setPreview(null)}

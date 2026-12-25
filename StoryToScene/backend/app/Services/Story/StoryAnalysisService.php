@@ -346,6 +346,11 @@ class StoryAnalysisService
                 default => 'context_setup',
             };
             [$shotSize, $cameraMove] = $this->suggestCameraForFallback($arcPhase, $pacing);
+            $keyObjects = $this->extractKeyObjects($segment);
+            $soundAmbience = $this->extractSoundAmbience($segment);
+            $estimatedSeconds = $pacing === 'fast'
+                ? max(3, min(6, (int) round($wordCount / 22)))
+                : max(4, min(8, (int) round($wordCount / 18)));
 
             $events[] = [
                 'event_order' => $order,
@@ -355,7 +360,7 @@ class StoryAnalysisService
                 'hook_level' => $hook['level'],
                 'hook_note' => $hook['note'],
                 'pacing' => $pacing,
-                'estimated_seconds' => max(8, min(15, (int) round($wordCount / 10))),
+                'estimated_seconds' => $estimatedSeconds,
                 'tags_json' => $tags,
                 'cinematic_meta_json' => [
                     'arc_phase' => $arcPhase,
@@ -364,8 +369,8 @@ class StoryAnalysisService
                     'inner_voice_hook' => '',
                     'suggested_shot_size' => $shotSize,
                     'suggested_camera_movement' => $cameraMove,
-                    'sound_ambience' => '',
-                    'key_objects' => [],
+                    'sound_ambience' => $soundAmbience,
+                    'key_objects' => $keyObjects,
                 ],
             ];
         }
@@ -598,5 +603,56 @@ class StoryAnalysisService
         $combined = mb_substr($first, 0, 150).' ... '.mb_substr($highlight, 0, 150);
 
         return mb_substr($combined, 0, 320);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function extractKeyObjects(string $segment): array
+    {
+        $patterns = [
+            'tấm vé tàu cũ' => '/tấm\s+vé\s+tàu(?:\s+cũ)?|vé\s+tàu/iu',
+            'đồng hồ đeo tay' => '/đồng\s+hồ(?:\s+đeo\s+tay)?/iu',
+            'đoàn tàu cũ' => '/đoàn\s+tàu(?:\s+cũ)?|toa\s+tàu/iu',
+            'cuốn sổ nhỏ' => '/cuốn\s+sổ(?:\s+nhỏ)?/iu',
+            'khăn quàng đỏ' => '/khăn(?:\s+choàng|\s+quàng)?\s+đỏ(?:\s+sẫm)?/iu',
+            'điện thoại' => '/điện\s+thoại/iu',
+            'túi xách đen' => '/túi(?:\s+xách)?(?:\s+màu)?\s+đen/iu',
+            'phong thư' => '/phong\s+thư|lá\s+thư/iu',
+        ];
+
+        $objects = [];
+        foreach ($patterns as $label => $regex) {
+            if (preg_match($regex, $segment)) {
+                $objects[] = $label;
+            }
+        }
+
+        return array_slice($objects, 0, 6);
+    }
+
+    private function extractSoundAmbience(string $segment): string
+    {
+        $sounds = [];
+        if (preg_match('/mưa|rả\s+rích/iu', $segment)) {
+            $sounds[] = 'tiếng mưa rơi rả rích trên mái hiên và mặt kính';
+        }
+        if (preg_match('/gió/iu', $segment)) {
+            $sounds[] = 'tiếng gió đêm thổi qua đường ray';
+        }
+        if (preg_match('/còi\s+tàu/iu', $segment)) {
+            $sounds[] = 'tiếng còi tàu vang vọng từ xa';
+        }
+        if (preg_match('/phanh|đoàn\s+tàu|chuyển\s+bánh|động\s+cơ/iu', $segment)) {
+            $sounds[] = 'tiếng động cơ tàu hỏa và bánh sắt lăn trên ray';
+        }
+        if (preg_match('/tích\s+tắc|đồng\s+hồ/iu', $segment)) {
+            $sounds[] = 'tiếng kim đồng hồ tích tắc đều đặn';
+        }
+        if (preg_match('/bước\s+chân|chạy/iu', $segment)) {
+            $sounds[] = 'tiếng bước chân trên nền sân ga ướt';
+        }
+
+        return implode(', ', array_slice($sounds, 0, 3));
     }
 }

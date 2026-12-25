@@ -182,11 +182,12 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
         const existingScriptsById = new Map(existingScripts.map((s) => [s.id, s]))
 
         // Đồng bộ danh sách tập & bảng phân cảnh chuẩn theo database (loại bỏ dữ liệu cũ chỉ nằm ở localStorage)
+        const projectAspectRatio = data.project_aspect_ratio ?? '16:9'
         const nextBoards: Record<string, Storyboard> = {}
         const syncedScripts: Script[] = data.episodes.map((ep) => {
           const prev = existingScriptsById.get(ep.id)
           if (ep.storyboard) {
-            nextBoards[ep.id] = mapApiStoryboardToFrontend(ep.storyboard, prev?.scenes ? '16:9' : '16:9', existingBoards[ep.id])
+            nextBoards[ep.id] = mapApiStoryboardToFrontend(ep.storyboard, projectAspectRatio, existingBoards[ep.id])
           }
           const scenesFromBoard = ep.storyboard?.shots
             ? [...new Map(

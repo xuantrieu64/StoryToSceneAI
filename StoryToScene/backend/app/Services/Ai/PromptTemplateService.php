@@ -16,6 +16,8 @@ class PromptTemplateService
 
     public const CODE_SHOT_FRAME = 'shot_frame_image';
 
+    public const CODE_SHOT_FRAME_SCENERY = 'shot_frame_scenery_image';
+
     public const CODE_VIDEO_MOTION_WRAPPER = 'video_motion_wrapper';
 
     public const CODE_VIDEO_MOTION_NARRATION = 'video_motion_narration';
@@ -97,7 +99,11 @@ PROMPT,
         ],
         self::CODE_SHOT_FRAME => [
             'system_prompt' => 'deformed hands, extra fingers, distorted face, morphing, motion blur, double exposure, plastic skin, text, watermark, subtitle, blurry',
-            'user_prompt_template' => '{{shot_size_instruction}}, mid-motion frozen cinematic film keyframe capturing active kinetic energy and natural micro-expression. {{scene_visual}}.{{#reference_bindings}} Fixed character & object anchors: {{reference_bindings}}.{{/reference_bindings}}{{#visual_style}} Visual style: {{visual_style}}.{{/visual_style}}{{#production_context}} Production context: {{production_context}}.{{/production_context}} Aspect ratio {{aspect_ratio}}, crisp focus, atmospheric lighting, no text, no watermark, no subtitles.{{#negative_prompt}} Avoid: {{negative_prompt}}.{{/negative_prompt}}',
+            'user_prompt_template' => '{{shot_size_instruction}}, mid-motion frozen cinematic film keyframe capturing active character pose and natural micro-expression. {{scene_visual}}.{{#reference_bindings}} Fixed character & object anchors: {{reference_bindings}}.{{/reference_bindings}}{{#visual_style}} Visual style: {{visual_style}}.{{/visual_style}}{{#production_context}} Production context: {{production_context}}.{{/production_context}} Composition framed strictly in {{aspect_ratio}} aspect ratio, crisp focus, atmospheric lighting matching time of day, no text, no watermark, no subtitles.{{#negative_prompt}} Avoid: {{negative_prompt}}.{{/negative_prompt}}',
+        ],
+        self::CODE_SHOT_FRAME_SCENERY => [
+            'system_prompt' => 'person, people, human, man, woman, crowd, pedestrian, running figure, stranger face, extra fingers, deformed objects, text, watermark, subtitle, blurry',
+            'user_prompt_template' => '{{shot_size_instruction}}, atmospheric uninhabited cinematic film still focusing strictly on setting, lighting, weather, and props (zero people in frame). {{scene_visual}}.{{#reference_bindings}} Key object focus: {{reference_bindings}}.{{/reference_bindings}}{{#visual_style}} Environment visual style: {{visual_style}}.{{/visual_style}}{{#production_context}} Production context: {{production_context}}.{{/production_context}} Composition framed strictly in {{aspect_ratio}} aspect ratio, crisp focus, authentic time-of-day atmosphere, no people, no text, no watermark, no subtitles.{{#negative_prompt}} Avoid: {{negative_prompt}}.{{/negative_prompt}}',
         ],
         self::CODE_VIDEO_MOTION_WRAPPER => [
             'system_prompt' => 'deformed hands, extra fingers, distorted face, morphing, flickering',

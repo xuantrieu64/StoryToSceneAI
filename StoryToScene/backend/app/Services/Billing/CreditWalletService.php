@@ -349,9 +349,11 @@ class CreditWalletService
     public function calculateModelShotCost(AiModel $model, float $durationSeconds, bool $lipSync = false): int
     {
         $unit = strtolower(trim((string) $model->pricing_unit));
-        $quantity = in_array($unit, ['per_second', 'per_5s'], true)
-            ? max(1.0, $durationSeconds)
-            : 1;
+        $quantity = match ($unit) {
+            'per_second' => max(1.0, (float) ceil(max(0.1, $durationSeconds))),
+            'per_5s' => max(1.0, $durationSeconds),
+            default => 1,
+        };
 
         return app(PricingService::class)->estimateCredits($model, $quantity, $lipSync);
     }

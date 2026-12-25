@@ -476,6 +476,10 @@ export const storyboard: Messages['storyboard'] = {
     notEnoughCredits: 'Not enough Creative Credits',
     jobProgress: (percent: number) => ` · generating video (${percent}%)`,
     clipSummary: (length: number, perShot: number) => `${length}-second clips · ${perShot} credits per shot · You have`,
+    durationBySceneHint: 'Each shot uses its own script & voice duration automatically (clamped to the selected AI model limits)',
+    dynamicDurationRange: (minSeconds: number, maxSeconds: number) => `Per-shot duration (${minSeconds}–${maxSeconds}s)`,
+    dynamicClipSummary: (totalSeconds: number, rateLabel: string) =>
+      `Total ${totalSeconds}s (per-shot dynamic) · Rate ${rateLabel} · You have`,
     videoCredits: (credits: string) => `${credits} Creative Credits`,
     assetSummary: (frames: number, shots: number, voices: number, lines: number) => `· frames ${frames}/${shots} · voices ${voices}/${lines} lines`,
     creditsShortage: (perShot: number, remaining: number) => `Not enough Creative Credits (${perShot} credits needed per shot, ${remaining} left).`,

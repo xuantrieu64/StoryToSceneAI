@@ -66,6 +66,7 @@ class StoryboardService
             ->values();
 
         return [
+            'project_aspect_ratio' => $project->aspect_ratio ?: '16:9',
             'episodes' => $episodes,
             'messages' => $messages,
             'quota' => $this->aiQuotaService->formatQuotaSummary($user),
@@ -273,6 +274,22 @@ class StoryboardService
                 $charNames = is_array($item['character_names'] ?? null) ? $item['character_names'] : [];
                 if ($speakerName !== null && ! in_array($speakerName, $charNames, true)) {
                     $charNames[] = $speakerName;
+                }
+                // Tự động gắn thêm nhân vật/đạo cụ xuất hiện rõ trong mô tả nếu Gemini quên liệt kê vào character_names
+                $searchableText = mb_strtolower(
+                    trim((string) ($item['description'] ?? '').' '.(string) ($item['visual_prompt'] ?? '')),
+                    'UTF-8'
+                );
+                if ($searchableText !== '') {
+                    foreach ($characterAssets as $assetCandidate) {
+                        $candName = trim((string) $assetCandidate->name);
+                        if ($candName !== '' && mb_strlen($candName, 'UTF-8') >= 2) {
+                            $lowerCand = mb_strtolower($candName, 'UTF-8');
+                            if (preg_match('/(?<![\p{L}\p{N}])'.preg_quote($lowerCand, '/').'(?![\p{L}\p{N}])/u', $searchableText)) {
+                                $charNames[] = $candName;
+                            }
+                        }
+                    }
                 }
                 $this->syncShotAssets($shot, $charNames, $characterAssets);
             }
@@ -634,7 +651,10 @@ class StoryboardService
                 return "  [Hành động]: {$line->content}";
             })->implode("\n");
 
-            return "Cảnh {$scene->scene_order}: {$scene->title}\n{$lines}";
+            $sceneDesc = trim((string) ($scene->description ?? ''));
+            $descLine = $sceneDesc !== '' ? "\n  Mô tả bối cảnh & âm thanh cảnh: {$sceneDesc}" : '';
+
+            return "Cảnh {$scene->scene_order}: {$scene->title}{$descLine}\n{$lines}";
         })->implode("\n\n");
 
         return <<<PROMPT
@@ -647,30 +667,32 @@ THÔNG TIN NGỮ CẢNH 4 TẦNG CỦA DỰ ÁN:
 - Phong cách kể chuyện: {$storytellingName} ({$narrationPrompt})
 - Bối cảnh: Thời đại "{$era}", Địa điểm "{$place}", Trang phục "{$costume}", Kiến trúc "{$architecture}"
 - Tránh các lỗi (negative_prompt): {$negativePrompt}
-- Nhân vật đã thiết lập (chỉ dùng CHÍNH XÁC các tên dưới đây cho trường character_names):
+- Nhân vật & Đạo cụ đã thiết lập (dùng CHÍNH XÁC tên dưới đây cho `character_names` nếu xuất hiện hoặc được cầm/đặt trong khung hình):
 {$charsList}
 
-NỘI DUNG KỊCH BẢN:
+NỘI DUNG KỊCH BẢN (PHẢI PHỦ ĐẦY ĐỦ MỌI CẢNH TỪ 1 ĐẾN {$scenes->count()}):
 {$scenesText}
 
-QUY TẮC ĐẠO DIỄN GÓC MÁY TÂM LÝ & TÁCH 3 LỚP PROMPT (BẮT BUỘC):
-1. Bảng Đạo diễn Tâm lý -> Cỡ cảnh -> Camera -> Thời lượng cắt:
-   - Choáng ngợp, cô đơn, mở bối cảnh -> `shot_size`: "Viễn cảnh" hoặc "Toàn cảnh" | `camera_movement`: "Nâng máy chậm" hoặc "Kéo ra" | `duration_seconds`: 4 hoặc 5.
-   - Xúc động, dằn vặt, nhấn tâm lý, khoảng lặng `[Khoảng lặng]` -> `shot_size`: "Cận cảnh" hoặc "Đặc tả" | `camera_movement`: "Đẩy chậm vào" | `duration_seconds`: 3 hoặc 4 (khoảng lặng 1.5 - 2).
-   - Gắn kết, đối thoại, dõi theo -> `shot_size`: "Trung cảnh" hoặc "Qua vai (OTS)" | `camera_movement`: "Máy cầm tay" hoặc "Lia máy" | `duration_seconds`: 3 hoặc 4.
-   - Kịch tính, rượt đuổi, cao trào -> `shot_size`: "Trung cận động" | `camera_movement`: "Bám theo nhanh" hoặc "Quay vọt" | `duration_seconds`: 1.5 hoặc 2.5.
-2. Quy tắc "1 Shot = 1 Hành động rõ ràng + 1 Chuyển động Camera":
-   - Tuyệt đối không nhồi 2-3 hành động liên tiếp vào 1 cú máy; nếu có chuỗi động tác nối tiếp, hãy tách thành các shot riêng biệt.
-3. Thông minh hóa Khẩu hình khi nói & Ngôn ngữ kể chuyện:
-   - Lời dẫn (`dialogue_kind = "narration"`): dùng Toàn cảnh / Trung cảnh / Đặc tả giàu không khí; nhân vật không mấp máy môi (voice-over).
-   - Thoại dài (> 10 từ, `dialogue_kind = "dialogue"`): ưu tiên góc `Qua vai (OTS)` hoặc góc nghiêng 3/4 nhìn nhân vật đối diện lắng nghe để tránh biến dạng môi; với câu thoại ngắn đắt giá dùng `Cận cảnh` / `Trung cảnh` và mô tả rõ cử động môi/hàm tự nhiên khi nói trong `motion_prompt`.
-   - Các dòng `[Khoảng lặng ...]`: giữ làm cú máy không thoại (`dialogue_kind = null`, `duration_seconds = 1.5` hoặc `2`).
-4. Tách rạch ròi 3 lớp Prompt:
-   - Lớp 1 (Style cố định): ghi tóm tắt phong cách đồng bộ vào `director_plan_json.style_lock_en`.
-   - Lớp 2 (`visual_prompt` — tiếng Anh thuần cho Tạo Ảnh Keyframe tĩnh): mô tả 1 khoảnh khắc **đang chuyển động dở (mid-motion frozen moment)** (tóc hơi bay, bước chân sắp chạm đất, hạt mưa/cánh hoa đang rơi) + biểu cảm vi mô (ánh mắt, khóe môi) + tiền cảnh/hậu cảnh + lặp lại NGUYÊN VĂN cụm từ Fixed Anchor (EN) của mọi nhân vật/đạo cụ xuất hiện. Không dùng chuỗi hành động nhiều giai đoạn.
-   - Lớp 3 (`motion_prompt` — tiếng Anh thuần cho I2V Video): KHÔNG lặp lại mô tả quần áo/màu tường đã có trong ảnh. CHỈ mô tả (a) 1 chuyển động chủ thể liên tục (kèm `natural subtle lip and jaw articulation while speaking` nếu là cú máy thoại trực diện), (b) vật lý môi trường (mưa rơi, tà áo bay), và (c) 1 quỹ đạo camera khớp chính xác với `camera_movement` (`Đứng yên` -> Static locked-off tripod shot; `Đẩy chậm vào` -> Slow cinematic dolly in; `Kéo ra` -> Slow cinematic pull back; `Nâng máy chậm` -> Slow vertical crane up; `Lia máy` -> Smooth slow horizontal pan; `Bám theo nhanh` -> Fast dynamic tracking follow shot; `Máy cầm tay` -> Subtle natural handheld sway; `Quay vọt` -> Quick whip pan).
-5. Nhịp dựng nối cảnh (`transition`):
-   - Dùng `J-cut` khi lời thoại/câu dẫn cảnh sau nên vang lên sớm 0.5s trước khi hình ảnh cắt sang cảnh này; `L-cut` khi giữ âm cảnh trước ngân sang; `Fade` khi chuyển hồi/lắng đọng; mặc định `Cut`.
+QUY TẮC ĐẠO DIỄN GÓC MÁY TÂM LÝ, BÁM SÁT BỐI CẢNH & TÁCH 3 LỚP PROMPT (BẮT BUỘC):
+1. Bao phủ TOÀN BỘ cảnh & không gán nhầm `scene_order`:
+   - BẮT BUỘC tạo đủ cú máy cho TẤT CẢ `scene_order` (1..{$scenes->count()}) theo đúng trình tự; KHÔNG bỏ sót dòng thoại, lời dẫn hoặc bước ngoặt nào ở giữa và cuối kịch bản.
+   - Gán chính xác `scene_order` khớp với từng Cảnh trong kịch bản; nếu cảnh dài có nhiều hành động/thoại, hãy chia thành nhiều shot liên tiếp trong cùng `scene_order` đó.
+2. Thời lượng động theo nội dung từng cú máy (`duration_seconds`, KHÔNG cào bằng 5 giây):
+   - Tính `duration_seconds` thực tế từ 2 đến 12 giây cho từng cú máy:
+     * Cú máy có `dialogue` / `narration`: độ dài thoại (~3 từ/giây) + 1.0–1.5 giây phản ứng/khoảng thở (vd: câu 6 từ -> 3s; câu 12 từ -> 5s; câu 20 từ -> 8s).
+     * Cú máy không thoại: Toàn cảnh/Viễn cảnh mở không gian -> 4–6s; Trung cảnh chuyển động -> 3–4s; Trung cận động/Cận hành động -> 2–3s; Đặc tả/Khoảng lặng -> 2s.
+3. Khóa Thời gian, Thời tiết & Chủ thể trong `visual_prompt`:
+   - Nếu cảnh diễn ra vào ban đêm/mưa (kể cả cảnh quay BÊN TRONG toa tàu hoặc phòng kín có cửa sổ): `visual_prompt` BẮT BUỘC nêu rõ ánh sáng bên ngoài (`pitch-black rainy night outside the train window, raindrops streaking across dark glass, NO daylight, warm golden interior tungsten lamp`), tuyệt đối không để AI vẽ trời sáng ban ngày.
+   - Nếu cú máy KHÔNG có nhân vật nào (`character_names: []` hoặc chỉ có đạo cụ, ví dụ toàn cảnh sân ga đêm vắng hoặc đặc tả đồng hồ/vé tàu): `visual_prompt` PHẢI bắt đầu bằng `Uninhabited` / `Empty atmospheric` hoặc `Macro close-up of ...`, ghi rõ `no people, no strangers, no bystanders`, và `motion_prompt` chỉ tả chuyển động môi trường/đạo cụ (`no people entering frame`).
+4. Khẩu hình, Ánh mắt & Hành động khi có Thoại (`dialogue_kind = "dialogue"`):
+   - Khi nhân vật đang nói trong khung hình, `visual_prompt` phải thể hiện đúng trạng thái tương tác trong truyện (ví dụ: nhân vật quay đầu nhìn về phía người đối thoại hoặc hướng 3/4 mặt về phía trước với ánh mắt có hồn, KHÔNG nhắm mắt hay quay mặt đi trừ khi kịch bản ghi rõ).
+   - `motion_prompt` cho cú máy thoại BẮT BUỘC kết hợp: chuyển động đầu/ánh mắt biểu cảm + `natural subtle lip and jaw articulation while speaking` + vật lý môi trường.
+5. Tách rạch ròi 3 lớp Prompt & Bảng Camera:
+   - Cỡ cảnh -> Camera: Cô đơn/Mở bối cảnh -> `Viễn cảnh`/`Toàn cảnh` + `Nâng máy chậm`/`Kéo ra`; Nội tâm/Khoảng lặng -> `Cận cảnh`/`Đặc tả` + `Đẩy chậm vào`; Đối thoại -> `Trung cảnh`/`Qua vai (OTS)` + `Máy cầm tay`/`Lia máy`; Cao trào -> `Trung cận động` + `Bám theo nhanh`/`Quay vọt`.
+   - `visual_prompt` (tiếng Anh thuần cho Bước 6): 1 khoảnh khắc tĩnh rõ nét (nếu có nhân vật thì là dáng chuyển động dở/biểu cảm vi mô; nếu chỉ có phong cảnh/vật thể thì là khung cảnh không người), kèm NGUYÊN VĂN Fixed Anchor (EN) của mọi nhân vật/đạo cụ trong `character_names`, rõ tiền cảnh/hậu cảnh/ánh sáng.
+   - `motion_prompt` (tiếng Anh thuần cho Bước 8 I2V): mô tả (a) 1 chuyển động chủ thể/khẩu hình rõ ràng, (b) chi tiết môi trường (raindrops sliding on glass, red scarf fluttering gently, steam rising), và (c) 1 quỹ đạo camera khớp `camera_movement`.
+   - `sound_fx_description`: ghi chi tiết tiếng động hiện trường (tiếng mưa rả rích, còi tàu xa xăm, tiếng bánh tàu lăn trên ray, tích tắc đồng hồ...) để hỗ trợ Bước 7 & 8.
+6. Nhịp dựng nối cảnh (`transition`): `Cut | J-cut | L-cut | Fade`.
 
 YÊU CẦU ĐẦU RA JSON HỢP LỆ (chỉ trả JSON, không bọc markdown):
 {
