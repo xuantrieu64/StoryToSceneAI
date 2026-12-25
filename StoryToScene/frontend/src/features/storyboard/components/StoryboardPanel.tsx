@@ -21,7 +21,7 @@ import { scriptHeading, type Script } from '@/features/script/lib/script-storage
 import { cn } from '@/lib/utils'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import type { ApiProjectAsset, ImageQuotaSummary } from '@/services/characterService'
-import type { ApiFinalVideoRender, ApiVideoModel, VoiceWorkspaceData } from '@/services/storyboardService'
+import type { ApiChatModel, ApiFinalVideoRender, ApiVideoModel, VoiceWorkspaceData } from '@/services/storyboardService'
 import { defaultExportSettings } from '../lib/clips'
 import { downloadStoryboardExcel } from '../lib/export-storyboard'
 import type { VoiceLine } from '../lib/voice'
@@ -50,6 +50,11 @@ type StoryboardPanelProps = {
   remainingRuns: number
   dailyLimit: number
   highlightedShot: number | null
+  chatModels?: ApiChatModel[]
+  selectedChatModel?: string
+  generationError?: string | null
+  onSelectChatModel?: (modelCode: string) => void
+  onSwitchModelAndGenerate?: () => void
   onEpisodeChange: (scriptId: string) => void
   onGenerate: () => void
   /** Lưu thay đổi một cú máy của tập đang chọn; false = không lưu được. */
@@ -443,7 +448,21 @@ function Overview({ storyboard, onRegenerate, regenerateDisabled }: { storyboard
 }
 
 /** Nội dung khi tập chưa có bảng: chưa có tập / tập trống / đang lập / chưa lập. */
-function PanelState({ projectId, episode, status, hasContent, remainingRuns, dailyLimit, onGenerate, routeTab }: StoryboardPanelProps) {
+function PanelState({
+  projectId,
+  episode,
+  status,
+  hasContent,
+  remainingRuns,
+  dailyLimit,
+  chatModels = [],
+  selectedChatModel = '',
+  generationError = null,
+  onSelectChatModel,
+  onSwitchModelAndGenerate,
+  onGenerate,
+  routeTab,
+}: StoryboardPanelProps) {
   const p = useT().storyboard.panel
   if (!episode) {
     return (
@@ -492,15 +511,51 @@ function PanelState({ projectId, episode, status, hasContent, remainingRuns, dai
   return (
     <EmptyState
       action={
-        <button
-          className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#39b536] px-5 text-[13px] font-medium text-white shadow-sm transition-colors hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] disabled:cursor-not-allowed disabled:bg-[#a7dca5]"
-          disabled={remainingRuns === 0}
-          onClick={onGenerate}
-          type="button"
-        >
-          <Clapperboard aria-hidden="true" className="size-4" />
-          {p.generate}
-        </button>
+        <div className="flex flex-col items-center gap-3">
+          {chatModels.length > 0 && onSelectChatModel && (
+            <label className="flex items-center gap-2 text-xs text-[#6b7280]">
+              <span>Model AI:</span>
+              <select
+                className="h-8 max-w-[270px] cursor-pointer rounded-lg border border-[#e5e7eb] bg-white px-2.5 text-xs font-medium text-[#111827] outline-none hover:border-[#39b536] focus:border-[#39b536]"
+                onChange={(e) => onSelectChatModel(e.target.value)}
+                value={selectedChatModel}
+              >
+                {chatModels.map((m) => (
+                  <option key={m.model_code} value={m.model_code}>
+                    {m.display_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#39b536] px-5 text-[13px] font-medium text-white shadow-sm transition-colors hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] disabled:cursor-not-allowed disabled:bg-[#a7dca5]"
+              disabled={remainingRuns === 0}
+              onClick={onGenerate}
+              type="button"
+            >
+              <Clapperboard aria-hidden="true" className="size-4" />
+              {generationError ? 'Thử lập lại bảng phân cảnh' : p.generate}
+            </button>
+            {generationError && onSwitchModelAndGenerate && chatModels.length > 1 && (
+              <button
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#39b536] bg-[#ecf8eb] px-4 text-[13px] font-medium text-[#166534] transition-colors hover:bg-[#dcfce7] disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={remainingRuns === 0}
+                onClick={onSwitchModelAndGenerate}
+                type="button"
+              >
+                <RotateCcw aria-hidden="true" className="size-3.5" />
+                Đổi model khác &amp; thử lại
+              </button>
+            )}
+          </div>
+          {generationError && (
+            <p className="m-0 max-w-[460px] rounded-lg border border-[#fecaca] bg-[#fff7f7] px-3 py-2 text-xs leading-5 text-[#991b1b]" role="alert">
+              {generationError}
+            </p>
+          )}
+        </div>
       }
       description={
         <>

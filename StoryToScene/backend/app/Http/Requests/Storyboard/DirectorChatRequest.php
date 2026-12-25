@@ -15,6 +15,7 @@ class DirectorChatRequest extends FormRequest
     {
         return [
             'message' => ['required', 'string', 'max:4000'],
+            'model_code' => ['nullable', 'string', 'max:100'],
         ];
     }
 

@@ -212,4 +212,123 @@ class StoryboardTest extends TestCase
             ->assertJsonPath('data.episodes.0.storyboard.total_duration_seconds', 11)
             ->assertJsonPath('data.quota.used_ai_chats', 2);
     }
+
+    public function test_storyboard_auto_retries_and_falls_back_on_503_and_respects_user_selected_model(): void
+    {
+        config([
+            'services.gemini.api_key' => 'test-gemini-key',
+            'services.gemini.model' => 'gemini-3.1-flash-lite',
+            'services.gemini.fallback_models' => ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'],
+        ]);
+
+        $plan = Plan::create([
+            'code' => 'free',
+            'name' => 'Miễn phí',
+            'price_vnd' => 0,
+            'duration_days' => 0,
+            'max_active_projects' => 1,
+            'max_story_words' => 10000,
+            'max_script_chars' => 50000,
+            'daily_ai_chats_limit' => 10,
+            'daily_std_images_limit' => 5,
+            'daily_prem_images_limit' => 0,
+            'voice_chars_per_cycle' => 0,
+            'is_active' => true,
+        ]);
+
+        $user = User::factory()->create();
+        UserQuota::create([
+            'user_id' => $user->id,
+            'current_plan_id' => $plan->id,
+            'cycle_start_date' => now()->toDateString(),
+            'cycle_end_date' => now()->addDays(30)->toDateString(),
+            'used_ai_chats' => 0,
+            'last_daily_reset' => now()->toDateString(),
+        ]);
+
+        $vs = VisualStyle::create(['name' => 'Cinema', 'style_prompt' => 'cinema', 'sort_order' => 1, 'is_active' => true]);
+        $ss = StorytellingStyle::create(['name' => 'Story', 'narration_prompt' => 'story', 'sort_order' => 1, 'is_active' => true]);
+        $project = Project::create([
+            'user_id' => $user->id,
+            'project_type' => 'Novel',
+            'title' => 'Chuyến Tàu Cuối Cùng',
+            'genre' => 'Bí ẩn',
+            'visual_style_id' => $vs->id,
+            'storytelling_style_id' => $ss->id,
+            'target_language' => 'vi',
+            'aspect_ratio' => '16:9',
+            'status' => 'draft',
+        ]);
+        $episode = Episode::create(['project_id' => $project->id, 'episode_number' => 1, 'title' => 'Tập 1']);
+        $version = ScriptVersion::create([
+            'episode_id' => $episode->id,
+            'version_number' => 1,
+            'source' => 'ai',
+            'total_char_count' => 80,
+            'created_by' => $user->id,
+        ]);
+        $episode->update(['active_script_version_id' => $version->id]);
+        $scene = Scene::create(['script_version_id' => $version->id, 'scene_order' => 1, 'title' => 'Sân ga · Đêm']);
+        ScriptLine::create(['scene_id' => $scene->id, 'line_order' => 1, 'line_type' => 'action', 'content' => 'Tàu dừng dưới mưa.']);
+
+        Sanctum::actingAs($user);
+
+        // Primary 3.1 returns 503 twice (initial + quick retry), fallback 3.5 succeeds -> HTTP 200!
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*/models/gemini-3.1-flash-lite:generateContent*' => Http::response([
+                'error' => ['message' => 'This model is currently experiencing high demand.'],
+            ], 503),
+            'https://generativelanguage.googleapis.com/*/models/gemini-3.5-flash-lite:generateContent*' => Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [[
+                        'text' => json_encode([
+                            'reply' => 'Đã lập xong phân cảnh bằng model dự phòng.',
+                            'director_plan_json' => ['camera_strategy' => 'Wide then close'],
+                            'shots' => [[
+                                'scene_order' => 1,
+                                'shot_size' => 'Toàn cảnh',
+                                'camera_movement' => 'Đẩy chậm vào',
+                                'description' => 'Đoàn tàu dừng lại giữa sân ga vắng.',
+                                'visual_prompt' => 'Train at misty platform',
+                                'motion_prompt' => 'Steam drifts slowly, slow dolly in',
+                                'duration_seconds' => 4,
+                            ]],
+                        ]),
+                    ]]],
+                ]],
+            ], 200),
+            'https://generativelanguage.googleapis.com/*/models/gemini-3.6-flash:generateContent*' => Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [[
+                        'text' => json_encode([
+                            'reply' => 'Đã lập lại bằng Gemini 3.6 Flash.',
+                            'director_plan_json' => ['camera_strategy' => 'Cinematic close'],
+                            'shots' => [[
+                                'scene_order' => 1,
+                                'shot_size' => 'Cận cảnh',
+                                'camera_movement' => 'Đứng yên',
+                                'description' => 'Ánh đèn hắt lên ô cửa sổ tàu.',
+                                'visual_prompt' => 'Window reflection closeup',
+                                'motion_prompt' => 'Rain streaks gently across glass',
+                                'duration_seconds' => 4,
+                            ]],
+                        ]),
+                    ]]],
+                ]],
+            ], 200),
+        ]);
+
+        // Fallback test
+        $this->postJson("/api/v1/projects/{$project->id}/episodes/{$episode->id}/storyboard/generate")
+            ->assertOk()
+            ->assertJsonPath('data.used_model', 'gemini-3.5-flash-lite')
+            ->assertJsonPath('data.storyboard.total_shots', 1);
+
+        // User-selected model override test
+        $this->postJson("/api/v1/projects/{$project->id}/episodes/{$episode->id}/storyboard/generate", [
+            'model_code' => 'gemini-3.6-flash',
+        ])->assertOk()
+            ->assertJsonPath('data.used_model', 'gemini-3.6-flash')
+            ->assertJsonPath('data.storyboard.shots.0.shot_size', 'Cận cảnh');
+    }
 }

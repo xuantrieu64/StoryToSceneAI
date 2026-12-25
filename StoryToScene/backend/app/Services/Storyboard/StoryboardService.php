@@ -70,7 +70,38 @@ class StoryboardService
             'messages' => $messages,
             'quota' => $this->aiQuotaService->formatQuotaSummary($user),
             'gemini_configured' => $this->geminiService->isConfigured(),
+            'chat_models' => $this->listAvailableChatModels(),
         ];
+    }
+
+    /**
+     * Danh sách các model chat / phân cảnh đang bật để người dùng chọn hoặc chuyển nhanh khi gặp quá tải.
+     *
+     * @return array<int, array{id: string, model_code: string, display_name: string, is_default: bool, description: string}>
+     */
+    public function listAvailableChatModels(): array
+    {
+        $models = AiModel::with('provider')
+            ->where('task_type', AiModel::TASK_CHAT)
+            ->where('is_active', true)
+            ->orderByDesc('is_default_for_task')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (AiModel $m) => $m->provider === null || (bool) $m->provider->is_active)
+            ->values();
+
+        return $models->map(function (AiModel $model): array {
+            $config = is_array($model->config_json) ? $model->config_json : [];
+
+            return [
+                'id' => (string) $model->id,
+                'model_code' => $model->model_code,
+                'display_name' => $model->display_name ?: $model->model_code,
+                'is_default' => (bool) $model->is_default_for_task,
+                'description' => (string) ($config['description'] ?? ''),
+            ];
+        })->all();
     }
 
     public function getEpisodeStoryboard(User $user, Project $project, Episode $episode): ?Storyboard
@@ -91,11 +122,16 @@ class StoryboardService
             ->first();
     }
 
-    public function generateForEpisode(User $user, Project $project, Episode $episode): array
+    public function generateForEpisode(User $user, Project $project, Episode $episode, ?string $requestedModelCode = null): array
     {
         $this->authorizeEpisode($user, $project, $episode);
         $guard = $this->providerGuard ?? app(ProviderGuardService::class);
-        $chatModel = $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
+        $chatModel = $guard->resolveTaskModel(AiModel::TASK_CHAT, $requestedModelCode, 'gemini');
+        if ($chatModel !== null) {
+            $guard->ensureCanRunModel($chatModel);
+        } else {
+            $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
+        }
         $this->aiQuotaService->ensureCanChat($user);
 
         $episode->load([
@@ -115,6 +151,8 @@ class StoryboardService
             ->get()
             ->keyBy(fn (ProjectAsset $asset) => mb_strtolower(trim($asset->name)));
 
+        $preferredCode = trim((string) ($requestedModelCode ?: $chatModel?->model_code ?: ''));
+
         $systemPrompt = $this->buildGenerateSystemPrompt($project, $episode, $scriptVersion->scenes, $characterAssets);
         try {
             $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, [
@@ -122,7 +160,7 @@ class StoryboardService
                     'role' => 'user',
                     'text' => "Hãy lập bảng phân cảnh chi tiết cho Tập {$episode->episode_number}: {$episode->title}.",
                 ],
-            ], $chatModel?->model_code);
+            ], $preferredCode !== '' ? $preferredCode : null);
         } catch (\Throwable $e) {
             $guard->recordUsageFailure([
                 'user_id' => $user->id,
@@ -259,7 +297,7 @@ class StoryboardService
             $this->aiQuotaService->consumeChatTurn($user, $project->id, [
                 'feature' => 'storyboard_generate',
                 'episode_id' => $episode->id,
-                'model' => $chatModel?->model_code ?? config('services.gemini.model'),
+                'model' => $this->geminiService->getLastUsedModel() ?: ($chatModel?->model_code ?? config('services.gemini.model')),
             ]);
 
             DB::table('activity_logs')->insert([
@@ -287,6 +325,7 @@ class StoryboardService
         return [
             'storyboard' => $storyboard,
             'quota' => $this->aiQuotaService->formatQuotaSummary($user),
+            'used_model' => $this->geminiService->getLastUsedModel() ?: ($chatModel?->model_code ?? config('services.gemini.model')),
         ];
     }
 
@@ -372,11 +411,16 @@ class StoryboardService
         ]);
     }
 
-    public function chatWithDirector(User $user, Project $project, Episode $episode, string $messageText): array
+    public function chatWithDirector(User $user, Project $project, Episode $episode, string $messageText, ?string $requestedModelCode = null): array
     {
         $this->authorizeEpisode($user, $project, $episode);
         $guard = $this->providerGuard ?? app(ProviderGuardService::class);
-        $chatModel = $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
+        $chatModel = $guard->resolveTaskModel(AiModel::TASK_CHAT, $requestedModelCode, 'gemini');
+        if ($chatModel !== null) {
+            $guard->ensureCanRunModel($chatModel);
+        } else {
+            $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
+        }
         $this->aiQuotaService->ensureCanChat($user);
 
         $storyboard = $episode->storyboard()
@@ -399,9 +443,15 @@ class StoryboardService
 
         $history[] = ['role' => 'user', 'text' => $messageText];
 
+        $preferredCode = trim((string) ($requestedModelCode ?: $chatModel?->model_code ?: ''));
+
         $systemPrompt = $this->buildDirectorChatSystemPrompt($project, $episode, $storyboard);
         try {
-            $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, $history, $chatModel?->model_code);
+            $aiPayload = $this->geminiService->generateStructuredScriptResponse(
+                $systemPrompt,
+                $history,
+                $preferredCode !== '' ? $preferredCode : null
+            );
         } catch (\Throwable $e) {
             $guard->recordUsageFailure([
                 'user_id' => $user->id,

@@ -11,6 +11,7 @@ import {
   storyboardService,
   type ApiAiJob,
   type ApiAiJobStatus,
+  type ApiChatModel,
   type ApiFinalVideoRender,
   type ApiVideoModel,
   type VoiceQuotaSummary,
@@ -49,6 +50,47 @@ const RESERVED_WIDTH = 62
 /** Thời gian giả lập cho các bước chưa nối API (video). */
 const REPLY_MS = 700
 const POLL_INTERVAL_MS = 2500
+const CHAT_MODEL_STORAGE_KEY = 'storytoscene.storyboard.chat_model'
+
+const FALLBACK_CHAT_MODELS: ApiChatModel[] = [
+  {
+    id: 'gemini-3.1-flash-lite',
+    model_code: 'gemini-3.1-flash-lite',
+    display_name: 'Gemini 3.1 Flash Lite (Nhanh · 500 lượt/ngày)',
+    is_default: true,
+    description: 'Phản hồi nhanh, ổn định cho lập phân cảnh và đạo diễn.',
+  },
+  {
+    id: 'gemini-3.5-flash-lite',
+    model_code: 'gemini-3.5-flash-lite',
+    display_name: 'Gemini 3.5 Flash Lite (Dự phòng · 500 lượt/ngày)',
+    is_default: false,
+    description: 'Model dự phòng khi model chính bận tạm thời.',
+  },
+  {
+    id: 'gemini-3.6-flash',
+    model_code: 'gemini-3.6-flash',
+    display_name: 'Gemini 3.6 Flash (Chất lượng cao · 20 lượt/ngày)',
+    is_default: false,
+    description: 'Phân tích sâu hơn; giới hạn Free Tier 20 lượt/ngày.',
+  },
+]
+
+function loadSavedChatModel(): string {
+  try {
+    return window.localStorage.getItem(CHAT_MODEL_STORAGE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function saveSelectedChatModel(code: string): void {
+  try {
+    if (code) window.localStorage.setItem(CHAT_MODEL_STORAGE_KEY, code)
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn localStorage
+  }
+}
 
 type StoryboardWorkspaceProps = {
   projectId: string
@@ -92,6 +134,12 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const [generatingVideoShots, setGeneratingVideoShots] = useState<number[]>([])
   const [videosProgress, setVideosProgress] = useState<number | null>(null)
   const [videoModels, setVideoModels] = useState<ApiVideoModel[]>([])
+  const [chatModels, setChatModels] = useState<ApiChatModel[]>(FALLBACK_CHAT_MODELS)
+  const [selectedChatModel, setSelectedChatModel] = useState<string>(loadSavedChatModel)
+  const [generationErrors, setGenerationErrors] = useState<Record<string, string>>({})
+  const [lastFailedAction, setLastFailedAction] = useState<
+    { type: 'generate'; scriptId: string } | { type: 'chat'; scriptId: string; text: string } | null
+  >(null)
   const [activeFinalExport, setActiveFinalExport] = useState<ApiFinalVideoRender | null>(null)
   const unmountedRef = useRef(false)
   const pollTimersRef = useRef<Set<number>>(new Set())
@@ -120,6 +168,15 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
         setBackendRemainingChats(data.quota.remaining_ai_chats)
         setBackendDailyAiLimit(data.quota.daily_ai_chats_limit)
         publishAiChatQuota(data.quota)
+        if (data.chat_models && data.chat_models.length > 0) {
+          setChatModels(data.chat_models)
+          const saved = loadSavedChatModel()
+          const validSaved = data.chat_models.find((m) => m.model_code === saved)?.model_code
+          const defaultModel = data.chat_models.find((m) => m.is_default)?.model_code ?? data.chat_models[0].model_code
+          setSelectedChatModel(validSaved || defaultModel)
+        } else {
+          setSelectedChatModel((prev) => prev || FALLBACK_CHAT_MODELS[0].model_code)
+        }
         const existingBoards = loadStoryboards(projectId)
         const existingScripts = loadScripts(projectId)
         const existingScriptsById = new Map(existingScripts.map((s) => [s.id, s]))
@@ -305,10 +362,18 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
   /* ------------------------------ Lập bảng phân cảnh ------------------------------ */
 
-  async function runGeneration(script: Script) {
+  async function runGeneration(script: Script, modelOverride?: string) {
+    const modelToUse = modelOverride || selectedChatModel || undefined
+    setGenerationErrors((prev) => {
+      if (!(script.id in prev)) return prev
+      const next = { ...prev }
+      delete next[script.id]
+      return next
+    })
+    setLastFailedAction(null)
     updateSession(projectId, (current) => ({ generating: { ...current.generating, [script.id]: true } }))
     try {
-      const res = await storyboardService.generate(projectId, script.id)
+      const res = await storyboardService.generate(projectId, script.id, modelToUse)
       const existing = loadStoryboards(projectId)[script.id]
       const board = mapApiStoryboardToFrontend(res.storyboard, existing?.aspectRatio ?? '16:9', existing)
       saveStoryboard(projectId, board)
@@ -316,12 +381,18 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       setBackendDailyAiLimit(res.quota.daily_ai_chats_limit)
       publishAiChatQuota(res.quota)
       persistChange()
+      if (res.used_model && modelToUse && res.used_model !== modelToUse) {
+        const usedMeta = chatModels.find((m) => m.model_code === res.used_model)
+        toast.info(`Đã tự động chuyển sang model dự phòng ${usedMeta?.display_name ?? res.used_model}.`)
+      }
       say(
         dir.boardDone(scriptHeading(script), board.scenes.length, allShots(board).length, formatDuration(totalDuration(board))),
       )
       toast.success(dir.boardDoneToast(scriptHeading(script)))
     } catch (error) {
       const msg = isApiError(error) ? error.message : dir.boardFailed
+      setGenerationErrors((prev) => ({ ...prev, [script.id]: msg }))
+      setLastFailedAction({ type: 'generate', scriptId: script.id })
       say(msg, 'error')
       toast.error(msg)
     } finally {
@@ -861,7 +932,22 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
   /* ------------------------------------- Chat ------------------------------------- */
 
-  async function send(text: string) {
+  function handleSelectChatModel(code: string) {
+    setSelectedChatModel(code)
+    saveSelectedChatModel(code)
+  }
+
+  function cycleNextChatModel(): string | undefined {
+    if (chatModels.length < 2) return selectedChatModel || undefined
+    const idx = chatModels.findIndex((m) => m.model_code === selectedChatModel)
+    const next = chatModels[(idx + 1) % chatModels.length]
+    if (!next) return undefined
+    handleSelectChatModel(next.model_code)
+    toast.info(`Đã chuyển sang model ${next.display_name}`)
+    return next.model_code
+  }
+
+  async function send(text: string, modelOverride?: string) {
     pushMessage(projectId, 'user', text)
     // Lệnh áp dụng cho tập đang chọn lúc gửi
     const target = episode
@@ -915,8 +1001,9 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     }
 
     setReplying(true)
+    setLastFailedAction(null)
     try {
-      const res = await storyboardService.chat(projectId, target.id, text)
+      const res = await storyboardService.chat(projectId, target.id, text, modelOverride || selectedChatModel || undefined)
       setBackendRemainingChats(res.quota.remaining_ai_chats)
       setBackendDailyAiLimit(res.quota.daily_ai_chats_limit)
       publishAiChatQuota(res.quota)
@@ -934,10 +1021,25 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       }
     } catch (error) {
       const msg = isApiError(error) ? error.message : dir.connectFailed
+      setLastFailedAction({ type: 'chat', scriptId: target.id, text })
       say(msg, 'error')
       toast.error(msg)
     } finally {
       setReplying(false)
+    }
+  }
+
+  function retryLastAction(switchModel = false) {
+    const nextModel = switchModel ? cycleNextChatModel() : selectedChatModel || undefined
+    if (lastFailedAction?.type === 'chat') {
+      const targetScript = scripts.find((s) => s.id === lastFailedAction.scriptId) ?? episode
+      if (targetScript) {
+        void send(lastFailedAction.text, nextModel)
+      }
+      return
+    }
+    if (episode) {
+      void runGeneration(episode, nextModel)
     }
   }
 
@@ -973,7 +1075,16 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
       {/* Cột chat: rộng theo thanh kéo (280–600px); màn hẹp xếp dọc, chiếm hết hàng */}
       <div className="flex w-(--chat-width) min-w-0 shrink-0 max-[900px]:h-[560px] max-[900px]:w-full max-[900px]:border-b max-[900px]:border-[#eceef1] [&>section]:flex-1">
-        <DirectorChat messages={session.messages} onSend={send} processingLabel={processingLabel} />
+        <DirectorChat
+          chatModels={chatModels}
+          messages={session.messages}
+          onRetryLast={lastFailedAction ? () => retryLastAction(false) : undefined}
+          onSelectModel={handleSelectChatModel}
+          onSend={(text) => void send(text)}
+          onSwitchModelAndRetry={lastFailedAction ? () => retryLastAction(true) : undefined}
+          processingLabel={processingLabel}
+          selectedModelCode={selectedChatModel || chatModels[0]?.model_code || ''}
+        />
       </div>
 
       {/* Thanh kéo đổi chiều rộng chat ↔ kết quả. Vùng bắt chuột rộng 12px, vạch hiển thị 1px; ẩn khi xếp dọc. */}
@@ -1033,10 +1144,19 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
             onShotCharactersChange: saveShotCharacters,
           }}
           routeTab={mode === 'storyboard' ? null : mode}
+          chatModels={chatModels}
+          generationError={episode ? (generationErrors[episode.id] ?? null) : null}
           hasContent={episode ? hasScriptContent(episode) : false}
           highlightedShot={highlight && highlight.scriptId === episode?.id ? highlight.shot : null}
           onEpisodeChange={selectEpisode}
           onGenerate={() => requestGeneration(episode)}
+          onSelectChatModel={handleSelectChatModel}
+          onSwitchModelAndGenerate={() => {
+            if (!episode) return
+            const nextCode = cycleNextChatModel()
+            void runGeneration(episode, nextCode)
+          }}
+          selectedChatModel={selectedChatModel || chatModels[0]?.model_code || ''}
           onLeaveRouteTab={() => navigate(projectPaths.storyboard(projectId))}
           onOpenRouteTab={(tab) => navigate(projectPaths[tab](projectId))}
           onSaveShot={saveShotFromEditor}

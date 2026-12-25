@@ -2,20 +2,83 @@
 
 namespace App\Services\Ai;
 
+use App\Models\AiModel;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 class GeminiService
 {
+    private ?string $lastUsedModel = null;
+
     public function isConfigured(): bool
     {
         return filled(config('services.gemini.api_key'));
     }
 
+    public function getLastUsedModel(): ?string
+    {
+        return $this->lastUsedModel;
+    }
+
     /**
-     * Gọi Gemini API với system prompt + lịch sử hội thoại và ép trả về JSON có cấu trúc.
+     * Danh sách model ứng viên cho Structured Chat/Storyboard theo thứ tự ưu tiên + dự phòng khi 503/429.
+     *
+     * @return array<int, string>
+     */
+    public function resolveStructuredCandidates(?string $modelOverride = null): array
+    {
+        $ordered = [];
+        $push = static function (?string $code) use (&$ordered): void {
+            $trimmed = trim((string) $code);
+            if ($trimmed !== '' && ! in_array($trimmed, $ordered, true)) {
+                $ordered[] = $trimmed;
+            }
+        };
+
+        $push($modelOverride);
+        $push((string) config('services.gemini.model', 'gemini-3.1-flash-lite'));
+
+        try {
+            if (Schema::hasTable('ai_models')) {
+                $dbModels = AiModel::query()
+                    ->where('task_type', AiModel::TASK_CHAT)
+                    ->where('is_active', true)
+                    ->orderByDesc('is_default_for_task')
+                    ->orderBy('sort_order')
+                    ->orderBy('id')
+                    ->pluck('model_code');
+
+                foreach ($dbModels as $code) {
+                    $push((string) $code);
+                }
+            }
+        } catch (\Throwable) {
+            // Cho phép chạy độc lập không cần DB ở unit test
+        }
+
+        $fallbacks = config('services.gemini.fallback_models', [
+            'gemini-3.1-flash-lite',
+            'gemini-3.5-flash-lite',
+            'gemini-3.6-flash',
+        ]);
+        if (is_array($fallbacks)) {
+            foreach ($fallbacks as $fb) {
+                $push((string) $fb);
+            }
+        }
+
+        if ($ordered === []) {
+            $ordered = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'];
+        }
+
+        return $ordered;
+    }
+
+    /**
+     * Gọi Gemini API với system prompt + lịch sử hội thoại, ép JSON có cấu trúc, kèm Auto-Retry & Fallback Model.
      *
      * @param  array<int, array{role: string, text: string}>  $messages
      * @return array<string, mixed>
@@ -27,44 +90,93 @@ class GeminiService
             throw new RuntimeException('Chưa cấu hình GEMINI_API_KEY trong file .env của backend.');
         }
 
-        $model = trim((string) ($modelOverride ?: config('services.gemini.model', 'gemini-3.5-flash-lite')));
+        $this->lastUsedModel = null;
         $baseUrl = rtrim((string) config('services.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta'), '/');
-        $url = "{$baseUrl}/models/{$model}:generateContent?key={$apiKey}";
+        $candidates = $this->resolveStructuredCandidates($modelOverride);
 
         $contents = array_map(fn (array $m) => [
             'role' => $m['role'] === 'assistant' ? 'model' : 'user',
             'parts' => [['text' => $m['text']]],
         ], $messages);
 
-        $response = Http::timeout(60)
-            ->acceptJson()
-            ->post($url, [
-                'system_instruction' => [
-                    'parts' => [['text' => $systemPrompt]],
-                ],
-                'contents' => $contents,
-                'generationConfig' => [
-                    'temperature' => 0.75,
-                    'responseMimeType' => 'application/json',
-                ],
-            ]);
+        $payload = [
+            'system_instruction' => [
+                'parts' => [['text' => $systemPrompt]],
+            ],
+            'contents' => $contents,
+            'generationConfig' => [
+                'temperature' => 0.75,
+                'responseMimeType' => 'application/json',
+            ],
+        ];
 
-        if ($response->failed()) {
-            $apiMessage = $response->json('error.message') ?? $response->body();
-            throw new RuntimeException("Lỗi gọi Gemini API ({$response->status()}): {$apiMessage}");
+        $lastStatus = 0;
+        $lastMessage = '';
+        $sawTransient = false;
+
+        foreach ($candidates as $index => $model) {
+            $maxAttempts = $index === 0 ? 2 : 1;
+
+            for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
+                $url = "{$baseUrl}/models/{$model}:generateContent?key={$apiKey}";
+
+                try {
+                    $response = Http::timeout(35)
+                        ->acceptJson()
+                        ->post($url, $payload);
+                } catch (\Throwable $e) {
+                    $lastStatus = 504;
+                    $lastMessage = $e->getMessage();
+                    $sawTransient = true;
+                    break;
+                }
+
+                if ($response->successful()) {
+                    $rawText = $response->json('candidates.0.content.parts.0.text');
+                    if (! is_string($rawText) || trim($rawText) === '') {
+                        throw new RuntimeException('Gemini API không trả về nội dung hợp lệ.');
+                    }
+
+                    $this->lastUsedModel = $model;
+                    $decoded = $this->decodeJsonPayload($rawText);
+
+                    return is_array($decoded) ? $decoded : ['reply' => trim($rawText)];
+                }
+
+                $status = $response->status();
+                $apiMessage = (string) ($response->json('error.message') ?? $response->body());
+                $lastStatus = $status;
+                $lastMessage = $apiMessage;
+
+                if (in_array($status, [429, 500, 502, 503, 504], true)) {
+                    $sawTransient = true;
+                    if ($attempt < $maxAttempts) {
+                        if (! app()->runningUnitTests()) {
+                            usleep(350_000);
+                        }
+
+                        continue;
+                    }
+
+                    break;
+                }
+
+                if ($status === 404) {
+                    break;
+                }
+
+                throw new RuntimeException("Lỗi gọi Gemini API ({$status}): {$apiMessage}");
+            }
         }
 
-        $rawText = $response->json('candidates.0.content.parts.0.text');
-        if (! is_string($rawText) || trim($rawText) === '') {
-            throw new RuntimeException('Gemini API không trả về nội dung hợp lệ.');
+        if ($sawTransient) {
+            $tried = implode(', ', $candidates);
+            throw new RuntimeException(
+                "Các model AI ({$tried}) hiện đang quá tải tạm thời ({$lastStatus}). Vui lòng bấm Thử lại hoặc chuyển sang model khác ở mục Chọn Model AI. Chi tiết: {$lastMessage}"
+            );
         }
 
-        $decoded = $this->decodeJsonPayload($rawText);
-        if (! is_array($decoded)) {
-            return ['reply' => trim($rawText)];
-        }
-
-        return $decoded;
+        throw new RuntimeException("Lỗi gọi Gemini API ({$lastStatus}): {$lastMessage}");
     }
 
     private function decodeJsonPayload(string $rawText): ?array
@@ -245,37 +357,40 @@ class GeminiService
 
         return Cache::remember($cacheKey, now()->addDays(7), function () use ($clean, $contextHint): string {
             $apiKey = (string) config('services.gemini.api_key');
-            $model = (string) config('services.gemini.model', 'gemini-3.5-flash-lite');
             $baseUrl = rtrim((string) config('services.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta'), '/');
-            $url = "{$baseUrl}/models/{$model}:generateContent?key={$apiKey}";
+            $candidates = $this->resolveStructuredCandidates(null);
 
-            try {
-                $response = Http::timeout(25)
-                    ->acceptJson()
-                    ->post($url, [
-                        'contents' => [
-                            [
-                                'role' => 'user',
-                                'parts' => [
-                                    [
-                                        'text' => "Translate this film production visual description into concise, vivid English for an AI image/video prompt. Output ONLY the English phrase, no quotes or explanations.\nContext: {$contextHint}\nText: {$clean}",
+            foreach ($candidates as $model) {
+                $url = "{$baseUrl}/models/{$model}:generateContent?key={$apiKey}";
+
+                try {
+                    $response = Http::timeout(20)
+                        ->acceptJson()
+                        ->post($url, [
+                            'contents' => [
+                                [
+                                    'role' => 'user',
+                                    'parts' => [
+                                        [
+                                            'text' => "Translate this film production visual description into concise, vivid English for an AI image/video prompt. Output ONLY the English phrase, no quotes or explanations.\nContext: {$contextHint}\nText: {$clean}",
+                                        ],
                                     ],
                                 ],
                             ],
-                        ],
-                        'generationConfig' => [
-                            'temperature' => 0.2,
-                        ],
-                    ]);
+                            'generationConfig' => [
+                                'temperature' => 0.2,
+                            ],
+                        ]);
 
-                if ($response->successful()) {
-                    $translated = trim((string) $response->json('candidates.0.content.parts.0.text', ''));
-                    if ($translated !== '') {
-                        return trim($translated, " \t\n\r\0\x0B\"'");
+                    if ($response->successful()) {
+                        $translated = trim((string) $response->json('candidates.0.content.parts.0.text', ''));
+                        if ($translated !== '') {
+                            return trim($translated, " \t\n\r\0\x0B\"'");
+                        }
                     }
+                } catch (\Throwable) {
+                    continue;
                 }
-            } catch (\Throwable) {
-                // Fallback trả nguyên văn nếu gọi dịch lỗi tạm thời
             }
 
             return $clean;

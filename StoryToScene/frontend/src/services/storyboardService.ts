@@ -276,6 +276,14 @@ export type ApiAiJob<TQuota = ImageQuotaSummary | VoiceQuotaSummary | null> = {
   wallet?: CreditWallet | null
 }
 
+export type ApiChatModel = {
+  id: string
+  model_code: string
+  display_name: string
+  is_default: boolean
+  description: string
+}
+
 export type StoryboardWorkspaceResponse = {
   episodes: ApiStoryboardEpisode[]
   messages: ApiDirectorMessage[]
@@ -287,6 +295,7 @@ export type StoryboardWorkspaceResponse = {
     remaining_ai_chats: number
   }
   gemini_configured?: boolean
+  chat_models?: ApiChatModel[]
 }
 
 export function mapApiStoryboardToFrontend(
@@ -514,17 +523,18 @@ export const storyboardService = {
     return data.data
   },
 
-  async generate(projectId: string | number, episodeId: string | number) {
+  async generate(projectId: string | number, episodeId: string | number, modelCode?: string) {
     const { data } = await api.post<{
       message: string
       data: {
         storyboard: ApiStoryboard
         quota: StoryboardWorkspaceResponse['quota']
+        used_model?: string | null
       }
     }>(
       `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/storyboard/generate`,
-      {},
-      { timeout: 65_000 },
+      modelCode ? { model_code: modelCode } : {},
+      { timeout: 120_000 },
     )
     return data.data
   },
@@ -546,11 +556,12 @@ export const storyboardService = {
     projectId: string | number,
     episodeId: string | number,
     message: string,
+    modelCode?: string,
   ): Promise<StoryboardWorkspaceResponse> {
     const { data } = await api.post<{ message: string; data: StoryboardWorkspaceResponse }>(
       `/projects/${encodeURIComponent(String(projectId))}/episodes/${encodeURIComponent(String(episodeId))}/storyboard/chat`,
-      { message },
-      { timeout: 65_000 },
+      modelCode ? { message, model_code: modelCode } : { message },
+      { timeout: 120_000 },
     )
     return data.data
   },

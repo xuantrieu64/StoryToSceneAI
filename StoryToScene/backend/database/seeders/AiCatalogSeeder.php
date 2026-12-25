@@ -18,14 +18,16 @@ class AiCatalogSeeder extends Seeder
             ['is_active' => true, 'health_status' => AiProvider::HEALTH_OK]
         );
 
+        AiModel::where('task_type', AiModel::TASK_CHAT)->update(['is_default_for_task' => false]);
+
         AiModel::updateOrCreate(
             [
                 'provider_id' => $gemini->id,
                 'task_type' => AiModel::TASK_CHAT,
-                'model_code' => 'gemini-3.5-flash-lite',
+                'model_code' => 'gemini-3.1-flash-lite',
             ],
             [
-                'display_name' => 'Gemini 3.5 Flash Lite (Chat & Kịch bản)',
+                'display_name' => 'Gemini 3.1 Flash Lite (Nhanh · 500 lượt/ngày)',
                 'model_type' => 'chat',
                 'driver_key' => 'gemini',
                 'is_default_for_task' => true,
@@ -36,10 +38,60 @@ class AiCatalogSeeder extends Seeder
                 'pricing_unit' => 'per_turn',
                 'config_json' => [
                     'is_free_test' => true,
-                    'description' => 'Phân tích chương truyện, trợ lý kịch bản và đạo diễn storyboard.',
+                    'description' => 'Phản hồi nhanh, ổn định cho phân tích truyện, kịch bản và lập phân cảnh (500 lượt Free/ngày).',
                 ],
                 'is_active' => true,
                 'sort_order' => 1,
+            ]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $gemini->id,
+                'task_type' => AiModel::TASK_CHAT,
+                'model_code' => 'gemini-3.5-flash-lite',
+            ],
+            [
+                'display_name' => 'Gemini 3.5 Flash Lite (Dự phòng · 500 lượt/ngày)',
+                'model_type' => 'chat',
+                'driver_key' => 'gemini',
+                'is_default_for_task' => false,
+                'tier' => 'standard',
+                'credits_per_unit' => 0,
+                'provider_cost_vnd' => 15.00,
+                'margin_pct' => null,
+                'pricing_unit' => 'per_turn',
+                'config_json' => [
+                    'is_free_test' => true,
+                    'description' => 'Model dự phòng khi model chính quá tải tạm thời (500 lượt Free/ngày).',
+                ],
+                'is_active' => true,
+                'sort_order' => 2,
+            ]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $gemini->id,
+                'task_type' => AiModel::TASK_CHAT,
+                'model_code' => 'gemini-3.6-flash',
+            ],
+            [
+                'display_name' => 'Gemini 3.6 Flash (Chất lượng cao · 20 lượt/ngày)',
+                'model_type' => 'chat',
+                'driver_key' => 'gemini',
+                'is_default_for_task' => false,
+                'tier' => 'standard',
+                'credits_per_unit' => 0,
+                'provider_cost_vnd' => 25.00,
+                'margin_pct' => null,
+                'pricing_unit' => 'per_turn',
+                'config_json' => [
+                    'is_free_test' => true,
+                    'description' => 'Phân tích kịch bản & bảng phân cảnh chi tiết hơn; giới hạn Free Tier 20 lượt/ngày.',
+                ],
+                'is_active' => true,
+                'sort_order' => 3,
             ]
         );
 

@@ -38,7 +38,7 @@ export function setAuthToken(token: string | null): void {
 
 export const rootApi = axios.create({
   baseURL: apiRootUrl,
-  timeout: 15_000,
+  timeout: 30_000,
   withCredentials: false,
   headers: {
     Accept: 'application/json',
@@ -58,7 +58,7 @@ rootApi.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 export const api = axios.create({
   baseURL: apiBaseUrl,
-  timeout: 15_000,
+  timeout: 30_000,
   withCredentials: false,
   withXSRFToken: false,
   headers: {
