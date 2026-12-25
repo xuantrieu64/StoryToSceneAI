@@ -11,7 +11,6 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -274,10 +273,10 @@ class AdminVoiceService
             ];
         }
 
-        $storedPath = Storage::disk('public')->putFileAs('voices/previews', $file, $filename);
+        $storedPath = $this->cloudinary->publicDisk()->putFileAs('voices/previews', $file, $filename);
 
         return [
-            'url' => Storage::url($storedPath),
+            'url' => $this->cloudinary->publicUrl($storedPath),
             'size' => $size,
             'filename' => $file->getClientOriginalName() ?: $filename,
         ];

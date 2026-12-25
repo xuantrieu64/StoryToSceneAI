@@ -632,4 +632,171 @@ class AiModelCreditManagementTest extends TestCase
         $this->assertSame('released', $holdingRes->fresh()->status);
         $this->assertSame(90, $env['wallet']->fresh()->availableCredits());
     }
+
+    public function test_updating_model_driver_key_syncs_provider_id_and_credits_usage_to_new_provider(): void
+    {
+        $env = $this->seedEnvironment(200);
+        $kieModel = AiModel::where('model_code', 'nano-banana-3')->firstOrFail();
+        $kieProvider = AiProvider::where('provider_name', 'kie')->firstOrFail();
+        $geminiProvider = AiProvider::where('provider_name', 'gemini')->firstOrFail();
+
+        Sanctum::actingAs($env['admin']);
+        $this->putJson("/api/admin/ai/models/{$kieModel->id}", [
+            'task_type' => 'portrait',
+            'driver_key' => 'gemini',
+            'model_code' => 'gemini-3.1-flash-image-portrait',
+            'display_name' => 'Gemini Portrait Test',
+            'provider_cost_vnd' => 150,
+            'pricing_unit' => 'per_clip',
+            'is_default_for_task' => true,
+        ])->assertOk()
+            ->assertJsonPath('data.driver_key', 'gemini')
+            ->assertJsonPath('data.provider_id', $geminiProvider->id)
+            ->assertJsonPath('data.provider_name', 'gemini');
+
+        $this->assertSame($geminiProvider->id, (int) $kieModel->fresh()->provider_id);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'inlineData' => [
+                                'mimeType' => 'image/png',
+                                'data' => base64_encode('gemini-portrait-bytes'),
+                            ],
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        Sanctum::actingAs($env['user']);
+        $charRes = $this->postJson("/api/v1/projects/{$env['project']->id}/characters/{$env['hero']->id}/generate-image", [
+            'tier' => 'standard',
+        ]);
+        $this->assertSame(201, $charRes->status(), $charRes->getContent());
+
+        $this->assertSame(0.0, (float) $kieProvider->fresh()->used_budget_vnd);
+        $this->assertSame(150.0, (float) $geminiProvider->fresh()->used_budget_vnd);
+        $this->assertDatabaseHas('ai_usage_logs', [
+            'task_type' => 'portrait',
+            'provider_id' => $geminiProvider->id,
+            'model_id' => $kieModel->id,
+            'status' => 'success',
+        ]);
+    }
+
+    public function test_frame_generation_respects_admin_db_model_when_env_image_provider_is_kie(): void
+    {
+        $env = $this->seedEnvironment(200);
+        config(['services.image.provider' => 'kie']);
+
+        $geminiFrame = AiModel::where('model_code', 'gemini-3.1-flash-image')->firstOrFail();
+        $geminiProvider = AiProvider::where('provider_name', 'gemini')->firstOrFail();
+
+        Sanctum::actingAs($env['admin']);
+        $this->patchJson("/api/admin/ai/models/{$geminiFrame->id}/set-default")
+            ->assertOk()
+            ->assertJsonPath('data.is_default_for_task', true);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'inlineData' => [
+                                'mimeType' => 'image/png',
+                                'data' => base64_encode('gemini-frame-bytes'),
+                            ],
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        Sanctum::actingAs($env['user']);
+        $res = $this->postJson("/api/v1/projects/{$env['project']->id}/episodes/{$env['episode']->id}/frames/generate", [
+            'tier' => 'standard',
+            'shot_numbers' => [1],
+        ])->assertStatus(202);
+
+        $jobId = $res->json('data.job_id');
+        $job = AiJob::findOrFail($jobId);
+        $this->assertSame('COMPLETED', $job->status, (string) $job->error_message);
+
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'api.kie.ai'));
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'generativelanguage.googleapis.com'));
+        $this->assertDatabaseHas('ai_usage_logs', [
+            'task_type' => 'frame',
+            'provider_id' => $geminiProvider->id,
+            'model_id' => $geminiFrame->id,
+            'status' => 'success',
+        ]);
+    }
+
+    public function test_admin_model_presets_sync_driver_and_allow_same_image_model_across_portrait_and_frame(): void
+    {
+        $env = $this->seedEnvironment(50);
+        Sanctum::actingAs($env['admin']);
+
+        // 1. Metadata returns task-scoped drivers & curated model presets
+        $index = $this->getJson('/api/admin/ai/models')
+            ->assertOk()
+            ->assertJsonStructure([
+                'data' => [
+                    'drivers' => [['value', 'label', 'tasks']],
+                    'model_presets' => [['task_type', 'driver_key', 'model_code', 'display_name']],
+                ],
+            ]);
+
+        $portraitDrivers = collect($index->json('data.drivers'))
+            ->filter(fn (array $d) => in_array('portrait', $d['tasks'] ?? [], true))
+            ->pluck('value')
+            ->all();
+        $this->assertEqualsCanonicalizing(['kie', 'cloudflare', 'gemini'], $portraitDrivers);
+
+        // 2. Switching a model from kie -> cloudflare even with stale model_code 'nano-banana-3'
+        // must automatically sync to a valid Cloudflare model_code (e.g. flux-2-dev) and not collide across tasks
+        $sdxlRes = $this->postJson('/api/admin/ai/models', [
+            'task_type' => 'portrait',
+            'driver_key' => 'cloudflare',
+            'model_code' => '@cf/stabilityai/stable-diffusion-xl-base-1.0',
+            'display_name' => 'Cloudflare SDXL Base 1.0',
+            'provider_cost_vnd' => 0,
+            'credits_per_unit' => 8,
+            'pricing_unit' => 'per_clip',
+            'is_default_for_task' => false,
+        ])->assertCreated()
+            ->assertJsonPath('data.model_code', '@cf/stabilityai/stable-diffusion-xl-base-1.0');
+
+        // Same model_code can also be created independently for 'frame'
+        $this->postJson('/api/admin/ai/models', [
+            'task_type' => 'frame',
+            'driver_key' => 'cloudflare',
+            'model_code' => '@cf/stabilityai/stable-diffusion-xl-base-1.0',
+            'display_name' => 'Cloudflare SDXL Base 1.0 (Frame)',
+            'provider_cost_vnd' => 0,
+            'credits_per_unit' => 8,
+            'pricing_unit' => 'per_clip',
+            'is_default_for_task' => false,
+        ])->assertCreated();
+
+        // Simulate stale model_code ('nano-banana-3') sent alongside driver_key='gemini' on update
+        $this->putJson('/api/admin/ai/models/'.$sdxlRes->json('data.id'), [
+            'task_type' => 'portrait',
+            'driver_key' => 'gemini',
+            'model_code' => 'nano-banana-3',
+            'display_name' => 'Gemini 3.1 Flash Image',
+            'provider_cost_vnd' => 180,
+            'pricing_unit' => 'per_clip',
+        ])->assertOk()
+            ->assertJsonPath('data.driver_key', 'gemini')
+            ->assertJsonPath('data.model_code', 'gemini-3.1-flash-image');
+
+        // Delete unused model works cleanly without missing class errors
+        $this->deleteJson('/api/admin/ai/models/'.$sdxlRes->json('data.id'))
+            ->assertOk();
+        $this->assertDatabaseMissing('ai_models', ['id' => $sdxlRes->json('data.id')]);
+    }
 }

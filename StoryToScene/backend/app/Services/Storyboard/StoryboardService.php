@@ -20,7 +20,6 @@ use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -791,11 +790,7 @@ PROMPT;
                 "storytoscene/projects/{$project->id}/frames/shot-{$shot->id}"
             );
         } else {
-            $ext = match ($mimeType) {
-                'image/jpeg', 'image/jpg' => 'jpg',
-                'image/webp' => 'webp',
-                default => 'png',
-            };
+            $ext = CloudinaryService::imageExtensionFromMime($mimeType);
             $relativePath = "frame-images/project-{$project->id}/shot-{$shot->id}-".Str::uuid().".{$ext}";
             $binary = base64_decode($base64, true);
             if ($binary === false) {
@@ -803,11 +798,7 @@ PROMPT;
                     'image_data_url' => ['Dữ liệu ảnh base64 không hợp lệ.'],
                 ]);
             }
-            Storage::disk('public')->put($relativePath, $binary);
-            $stored = [
-                'url' => Storage::disk('public')->url($relativePath),
-                'public_id' => 'local/'.$relativePath,
-            ];
+            $stored = $cloudinary->storePublicBytes($relativePath, $binary, 'local/');
         }
 
         return ShotImageVariant::create([

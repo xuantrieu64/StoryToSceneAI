@@ -11,8 +11,11 @@ use App\Models\CreditPackage;
 use App\Models\CreditPurchase;
 use App\Models\CreditReservation;
 use App\Models\CreditTransaction;
+use App\Models\FinalVideoRender;
+use App\Models\ShotVideoVariant;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Services\Ai\AiModelCatalog;
 use App\Services\Ai\PricingService;
 use App\Services\Billing\CreditWalletService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -227,14 +230,29 @@ class AdminAiManagementService
                 )->id;
 
             $taskType = strtolower(trim((string) $data['task_type']));
-            $modelCode = trim((string) $data['model_code']);
+            $requestedCode = trim((string) ($data['model_code'] ?? ''));
+            if ($requestedCode === '' || AiModelCatalog::belongsToDifferentDriver($driverKey, $requestedCode)) {
+                $preset = AiModelCatalog::resolvePreset($taskType, $driverKey);
+                $modelCode = $preset !== null ? (string) $preset['model_code'] : $requestedCode;
+            } else {
+                $modelCode = $requestedCode;
+            }
+
+            if ($modelCode === '') {
+                throw ValidationException::withMessages([
+                    'model_code' => ['Không xác định được model AI cho nhà cung cấp đã chọn.'],
+                ]);
+            }
+
+            $preset = AiModelCatalog::resolvePreset($taskType, $driverKey, $modelCode);
 
             $exists = AiModel::where('provider_id', $providerId)
+                ->where('task_type', $taskType)
                 ->where('model_code', $modelCode)
                 ->exists();
             if ($exists) {
                 throw ValidationException::withMessages([
-                    'model_code' => ['Mã model này đã tồn tại dưới nhà cung cấp đã chọn.'],
+                    'model_code' => ['Model này đã tồn tại trong tác vụ và nhà cung cấp đã chọn. Bạn có thể bấm biểu tượng Ngôi sao ở bảng để đặt làm mặc định ngay.'],
                 ]);
             }
 
@@ -247,21 +265,28 @@ class AdminAiManagementService
             $marginPct = array_key_exists('margin_pct', $data) && $data['margin_pct'] !== null && $data['margin_pct'] !== ''
                 ? round(max(0.0, min(0.95, (float) $data['margin_pct'])), 4)
                 : null;
+            $resolvedDisplayName = trim((string) ($data['display_name'] ?? ''));
+            if ($resolvedDisplayName === '' && $preset !== null) {
+                $resolvedDisplayName = (string) $preset['display_name'];
+            }
+            $resolvedConfig = is_array($data['config_json'] ?? null)
+                ? $data['config_json']
+                : ($preset['config_json'] ?? null);
 
             $model = new AiModel([
                 'provider_id' => $providerId,
                 'model_code' => $modelCode,
-                'display_name' => trim((string) $data['display_name']),
+                'display_name' => $resolvedDisplayName !== '' ? $resolvedDisplayName : $modelCode,
                 'model_type' => $this->resolveModelTypeFromTask($taskType),
                 'task_type' => $taskType,
                 'driver_key' => $driverKey,
                 'is_default_for_task' => $isDefault,
-                'tier' => $data['tier'] ?? ($taskType === AiModel::TASK_TTS ? null : 'standard'),
+                'tier' => $data['tier'] ?? ($preset['tier'] ?? ($taskType === AiModel::TASK_TTS ? null : 'standard')),
                 'credits_per_unit' => 0,
                 'provider_cost_vnd' => $providerCost,
                 'margin_pct' => $marginPct,
-                'pricing_unit' => $data['pricing_unit'] ?? $this->defaultPricingUnitForTask($taskType),
-                'config_json' => is_array($data['config_json'] ?? null) ? $data['config_json'] : null,
+                'pricing_unit' => $data['pricing_unit'] ?? ($preset['pricing_unit'] ?? $this->defaultPricingUnitForTask($taskType)),
+                'config_json' => $resolvedConfig,
                 'is_active' => array_key_exists('is_active', $data) ? (bool) $data['is_active'] : true,
                 'sort_order' => (int) ($data['sort_order'] ?? 10),
             ]);
@@ -310,23 +335,42 @@ class AdminAiManagementService
                 ? strtolower(trim((string) $data['driver_key']))
                 : ($model->driver_key ?: ($model->provider?->provider_name ?? 'gemini'));
 
-            $providerId = ! empty($data['provider_id'])
-                ? (int) $data['provider_id']
-                : $model->provider_id;
+            if (! empty($data['provider_id'])) {
+                $providerId = (int) $data['provider_id'];
+            } elseif (array_key_exists('driver_key', $data) && $driverKey !== '') {
+                $currentProviderName = strtolower(trim((string) ($model->provider?->provider_name ?? '')));
+                $providerId = ($currentProviderName === $driverKey && $model->provider_id)
+                    ? $model->provider_id
+                    : AiProvider::firstOrCreate(
+                        ['provider_name' => $driverKey],
+                        ['is_active' => true, 'health_status' => AiProvider::HEALTH_OK]
+                    )->id;
+            } else {
+                $providerId = $model->provider_id;
+            }
 
-            $modelCode = array_key_exists('model_code', $data)
-                ? trim((string) $data['model_code'])
+            $requestedCode = array_key_exists('model_code', $data)
+                ? trim((string) ($data['model_code'] ?? ''))
                 : $model->model_code;
+            if ($requestedCode === '' || AiModelCatalog::belongsToDifferentDriver($driverKey, $requestedCode)) {
+                $fallbackPreset = AiModelCatalog::resolvePreset($taskType, $driverKey);
+                $modelCode = $fallbackPreset !== null ? (string) $fallbackPreset['model_code'] : $requestedCode;
+            } else {
+                $modelCode = $requestedCode;
+            }
 
             $duplicate = AiModel::where('provider_id', $providerId)
+                ->where('task_type', $taskType)
                 ->where('model_code', $modelCode)
                 ->where('id', '!=', $model->id)
                 ->exists();
             if ($duplicate) {
                 throw ValidationException::withMessages([
-                    'model_code' => ['Mã model này đã tồn tại dưới nhà cung cấp đã chọn.'],
+                    'model_code' => ['Model này đã tồn tại trong tác vụ và nhà cung cấp đã chọn. Bạn có thể bấm biểu tượng Ngôi sao ở bảng để đặt làm mặc định ngay.'],
                 ]);
             }
+
+            $preset = AiModelCatalog::resolvePreset($taskType, $driverKey, $modelCode);
 
             $isDefault = array_key_exists('is_default_for_task', $data)
                 ? (bool) $data['is_default_for_task']
@@ -347,7 +391,7 @@ class AdminAiManagementService
 
             $configJson = array_key_exists('config_json', $data)
                 ? (is_array($data['config_json']) ? $data['config_json'] : null)
-                : $model->config_json;
+                : ($preset !== null && $modelCode !== $model->model_code ? ($preset['config_json'] ?? null) : $model->config_json);
 
             $model->fill([
                 'provider_id' => $providerId,

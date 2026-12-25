@@ -21,12 +21,12 @@ class AiCatalogSeeder extends Seeder
         AiModel::updateOrCreate(
             [
                 'provider_id' => $gemini->id,
+                'task_type' => AiModel::TASK_CHAT,
                 'model_code' => 'gemini-3.5-flash-lite',
             ],
             [
                 'display_name' => 'Gemini 3.5 Flash Lite (Chat & Kịch bản)',
                 'model_type' => 'chat',
-                'task_type' => AiModel::TASK_CHAT,
                 'driver_key' => 'gemini',
                 'is_default_for_task' => true,
                 'tier' => 'standard',
@@ -46,12 +46,12 @@ class AiCatalogSeeder extends Seeder
         AiModel::updateOrCreate(
             [
                 'provider_id' => $gemini->id,
+                'task_type' => AiModel::TASK_FRAME,
                 'model_code' => 'gemini-3.1-flash-image',
             ],
             [
                 'display_name' => 'Gemini Multimodal Image (Giữ mặt nhân vật)',
                 'model_type' => 'image',
-                'task_type' => AiModel::TASK_FRAME,
                 'driver_key' => 'gemini',
                 'is_default_for_task' => false,
                 'tier' => 'premium',
@@ -77,12 +77,12 @@ class AiCatalogSeeder extends Seeder
         AiModel::updateOrCreate(
             [
                 'provider_id' => $cloudflare->id,
+                'task_type' => AiModel::TASK_FRAME,
                 'model_code' => '@cf/black-forest-labs/flux-1-schnell',
             ],
             [
                 'display_name' => 'Cloudflare Flux 1 Schnell',
                 'model_type' => 'image',
-                'task_type' => AiModel::TASK_FRAME,
                 'driver_key' => 'cloudflare',
                 'is_default_for_task' => true,
                 'tier' => 'standard',
@@ -95,6 +95,84 @@ class AiCatalogSeeder extends Seeder
                 ],
                 'is_active' => true,
                 'sort_order' => 2,
+            ]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $cloudflare->id,
+                'task_type' => AiModel::TASK_PORTRAIT,
+                'model_code' => '@cf/black-forest-labs/flux-2-dev',
+            ],
+            [
+                'display_name' => 'Cloudflare Flux 2 Dev (Hỗ trợ ảnh tham chiếu)',
+                'model_type' => 'image',
+                'driver_key' => 'cloudflare',
+                'is_default_for_task' => false,
+                'tier' => 'standard',
+                'credits_per_unit' => 10,
+                'provider_cost_vnd' => 0,
+                'margin_pct' => null,
+                'pricing_unit' => 'per_clip',
+                'config_json' => [
+                    'is_free_test' => false,
+                    'supports_reference_images' => true,
+                    'max_reference_images' => 4,
+                    'supports_aspect_ratio' => true,
+                ],
+                'is_active' => true,
+                'sort_order' => 4,
+            ]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $cloudflare->id,
+                'task_type' => AiModel::TASK_PORTRAIT,
+                'model_code' => '@cf/black-forest-labs/flux-1-schnell',
+            ],
+            [
+                'display_name' => 'Cloudflare Flux 1 Schnell (Nhanh)',
+                'model_type' => 'image',
+                'driver_key' => 'cloudflare',
+                'is_default_for_task' => false,
+                'tier' => 'standard',
+                'credits_per_unit' => 6,
+                'provider_cost_vnd' => 50.00,
+                'margin_pct' => null,
+                'pricing_unit' => 'per_clip',
+                'config_json' => [
+                    'supports_reference_images' => false,
+                ],
+                'is_active' => true,
+                'sort_order' => 5,
+            ]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $cloudflare->id,
+                'task_type' => AiModel::TASK_FRAME,
+                'model_code' => '@cf/black-forest-labs/flux-2-dev',
+            ],
+            [
+                'display_name' => 'Cloudflare Flux 2 Dev (Hỗ trợ ảnh tham chiếu)',
+                'model_type' => 'image',
+                'driver_key' => 'cloudflare',
+                'is_default_for_task' => false,
+                'tier' => 'standard',
+                'credits_per_unit' => 10,
+                'provider_cost_vnd' => 0,
+                'margin_pct' => null,
+                'pricing_unit' => 'per_clip',
+                'config_json' => [
+                    'is_free_test' => false,
+                    'supports_reference_images' => true,
+                    'max_reference_images' => 4,
+                    'supports_aspect_ratio' => true,
+                ],
+                'is_active' => true,
+                'sort_order' => 3,
             ]
         );
 
@@ -229,12 +307,12 @@ class AiCatalogSeeder extends Seeder
         AiModel::updateOrCreate(
             [
                 'provider_id' => $kie->id,
+                'task_type' => AiModel::TASK_PORTRAIT,
                 'model_code' => 'nano-banana-3',
             ],
             [
                 'display_name' => 'Kie Nano Banana 3',
                 'model_type' => 'image',
-                'task_type' => AiModel::TASK_PORTRAIT,
                 'driver_key' => 'kie',
                 'is_default_for_task' => true,
                 'tier' => 'standard',
@@ -249,6 +327,32 @@ class AiCatalogSeeder extends Seeder
                 ],
                 'is_active' => true,
                 'sort_order' => 3,
+            ]
+        );
+
+        AiModel::updateOrCreate(
+            [
+                'provider_id' => $kie->id,
+                'task_type' => AiModel::TASK_FRAME,
+                'model_code' => 'nano-banana-3',
+            ],
+            [
+                'display_name' => 'Kie Nano Banana 3 (Giữ mặt nhân vật)',
+                'model_type' => 'image',
+                'driver_key' => 'kie',
+                'is_default_for_task' => false,
+                'tier' => 'standard',
+                'credits_per_unit' => 12,
+                'provider_cost_vnd' => 100.00,
+                'margin_pct' => null,
+                'pricing_unit' => 'per_clip',
+                'config_json' => [
+                    'supports_reference_images' => true,
+                    'max_reference_images' => 14,
+                    'supports_aspect_ratio' => true,
+                ],
+                'is_active' => true,
+                'sort_order' => 4,
             ]
         );
 

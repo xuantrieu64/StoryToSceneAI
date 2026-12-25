@@ -22,7 +22,6 @@ use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -614,9 +613,8 @@ class FinalVideoAssemblyService
         }
 
         $relativePath = sprintf('subtitles/project-%d/storyboard-%d-%s.srt', $project->id, $storyboard->id, Str::random(8));
-        Storage::disk('public')->put($relativePath, $content);
 
-        return url(Storage::url($relativePath));
+        return $this->cloudinaryService->storePublicBytes($relativePath, $content)['url'];
     }
 
     /**
@@ -648,12 +646,8 @@ class FinalVideoAssemblyService
         }
 
         $relativePath = sprintf('videos/project-%d/final-sb-%d-%s.mp4', $project->id, $storyboard->id, Str::random(10));
-        Storage::disk('public')->put($relativePath, $bytes);
 
-        return [
-            'url' => url(Storage::url($relativePath)),
-            'public_id' => 'local:'.$relativePath,
-        ];
+        return $this->cloudinaryService->storePublicBytes($relativePath, $bytes, 'local:');
     }
 
     private function resolveAssembleModel(): AiModel

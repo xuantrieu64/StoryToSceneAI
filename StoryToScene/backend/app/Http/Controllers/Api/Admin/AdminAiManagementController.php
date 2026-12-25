@@ -10,6 +10,7 @@ use App\Models\CreditPackage;
 use App\Models\CreditReservation;
 use App\Models\CreditTransaction;
 use App\Services\Admin\AdminAiManagementService;
+use App\Services\Ai\AiModelCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -137,15 +138,8 @@ class AdminAiManagementController extends Controller
                     ['value' => AiModel::TASK_VIDEO, 'label' => 'Stage 8a: Tạo Video từng cú máy'],
                     ['value' => AiModel::TASK_EXPORT, 'label' => 'Stage 8b: Xuất Video hoàn chỉnh'],
                 ],
-                'drivers' => [
-                    ['value' => 'gemini', 'label' => 'Google Gemini (Chat & Ảnh Multimodal)'],
-                    ['value' => 'kie', 'label' => 'Kie.ai (Nano Banana 3 & Gemini Omni Video)'],
-                    ['value' => 'cloudflare', 'label' => 'Cloudflare Workers AI (Flux 1 / Flux 2)'],
-                    ['value' => 'resona', 'label' => 'Resona TTS v2 (Giọng nói)'],
-                    ['value' => 'json2video', 'label' => 'JSON2Video (Motion Economy & Ghép phim)'],
-                    ['value' => 'huggingface', 'label' => 'Hugging Face Wan (Video I2V)'],
-                    ['value' => 'heygen', 'label' => 'HeyGen (Video & Lip-Sync)'],
-                ],
+                'drivers' => AiModelCatalog::drivers(),
+                'model_presets' => AiModelCatalog::presets(),
             ],
         ]);
     }
@@ -156,8 +150,8 @@ class AdminAiManagementController extends Controller
             'provider_id' => ['nullable', 'integer', 'exists:ai_providers,id'],
             'task_type' => ['required', 'string', Rule::in(AiModel::TASK_TYPES)],
             'driver_key' => ['required', 'string', Rule::in(['gemini', 'kie', 'cloudflare', 'resona', 'json2video', 'huggingface', 'heygen'])],
-            'model_code' => ['required', 'string', 'max:100'],
-            'display_name' => ['required', 'string', 'max:100'],
+            'model_code' => ['nullable', 'string', 'max:100'],
+            'display_name' => ['nullable', 'string', 'max:100'],
             'provider_cost_vnd' => ['required', 'numeric', 'min:0'],
             'margin_pct' => ['nullable', 'numeric', 'min:0', 'max:0.95'],
             'pricing_unit' => ['nullable', 'string', Rule::in(['per_clip', 'per_5s', 'per_second', 'per_1k_chars', 'per_job', 'per_turn'])],

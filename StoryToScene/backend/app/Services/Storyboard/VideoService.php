@@ -877,12 +877,8 @@ class VideoService
         }
 
         $relativePath = sprintf('videos/project-%d/shot-%d-%s.%s', $project->id, $shot->id, Str::random(10), $extension);
-        Storage::disk('public')->put($relativePath, $bytes);
 
-        return [
-            'url' => url(Storage::url($relativePath)),
-            'public_id' => 'local:'.$relativePath,
-        ];
+        return $this->cloudinaryService->storePublicBytes($relativePath, $bytes, 'local:');
     }
 
     private function cleanupStoredVideo(?string $publicId): void

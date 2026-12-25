@@ -130,8 +130,18 @@ class ProviderGuardService
         $normalizedTask = strtolower(trim($taskType));
 
         if ($preferredModelCode !== null && trim($preferredModelCode) !== '') {
+            $trimmedCode = trim($preferredModelCode);
+            $byTaskAndCode = AiModel::with('provider')
+                ->where('task_type', $normalizedTask)
+                ->where('model_code', $trimmedCode)
+                ->where('is_active', true)
+                ->first();
+            if ($byTaskAndCode !== null) {
+                return $byTaskAndCode;
+            }
+
             $byCode = AiModel::with('provider')
-                ->where('model_code', trim($preferredModelCode))
+                ->where('model_code', $trimmedCode)
                 ->where('is_active', true)
                 ->first();
             if ($byCode !== null) {

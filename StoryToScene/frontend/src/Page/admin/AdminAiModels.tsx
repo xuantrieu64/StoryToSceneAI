@@ -11,6 +11,7 @@ import {
   toggleAiModel,
   updateAiModel,
   type AdminAiModel,
+  type AdminAiModelPreset,
   type AiTaskType,
 } from '@/features/admin/api/ai-management-api'
 import { AdminPage } from '@/features/admin/components/AdminPage'
@@ -78,16 +79,95 @@ function AdminAiModels() {
   const modelsData = query.data
   const faceValue = modelsData?.settings.credit_face_value_vnd ?? 10
   const defaultMargin = modelsData?.settings.default_margin_pct ?? 0.1
+  const allDrivers = modelsData?.drivers ?? []
+  const allPresets = modelsData?.model_presets ?? []
+
+  const driversForTask = useMemo(() => {
+    const matching = allDrivers.filter((d) => !d.tasks || d.tasks.length === 0 || d.tasks.includes(taskType))
+    return matching.length > 0 ? matching : allDrivers
+  }, [allDrivers, taskType])
+
+  const presetsForSelection = useMemo(
+    () => allPresets.filter((p) => p.task_type === taskType && p.driver_key === driverKey),
+    [allPresets, taskType, driverKey],
+  )
+
+  const selectedPreset = useMemo(
+    () => presetsForSelection.find((p) => p.model_code === modelCode) ?? null,
+    [presetsForSelection, modelCode],
+  )
+
+  const applyPreset = (preset: AdminAiModelPreset) => {
+    setModelCode(preset.model_code)
+    setDisplayName(preset.display_name)
+    setProviderCostVnd(String(preset.provider_cost_vnd))
+    setManualCredits(String(preset.credits_per_unit))
+    setPricingUnit(preset.pricing_unit)
+  }
+
+  const handleTaskChange = (nextTask: AiTaskType) => {
+    setTaskType(nextTask)
+    const allowedDrivers = allDrivers.filter((d) => !d.tasks || d.tasks.length === 0 || d.tasks.includes(nextTask))
+    const driverPool = allowedDrivers.length > 0 ? allowedDrivers : allDrivers
+    const nextDriver = driverPool.some((d) => d.value === driverKey)
+      ? driverKey
+      : (driverPool[0]?.value ?? 'kie')
+    setDriverKey(nextDriver)
+
+    const matchingPreset = allPresets.find((p) => p.task_type === nextTask && p.driver_key === nextDriver)
+    if (matchingPreset) {
+      applyPreset(matchingPreset)
+    } else {
+      setModelCode('')
+      if (nextTask === 'chat') setPricingUnit('per_turn')
+      else if (nextTask === 'tts') setPricingUnit('per_1k_chars')
+      else if (nextTask === 'export') setPricingUnit('per_job')
+      else setPricingUnit('per_clip')
+    }
+  }
+
+  const handleDriverChange = (nextDriver: string) => {
+    setDriverKey(nextDriver)
+    const matchingPreset = allPresets.find((p) => p.task_type === taskType && p.driver_key === nextDriver)
+    if (matchingPreset) {
+      applyPreset(matchingPreset)
+    } else {
+      setModelCode('')
+      setDisplayName('')
+    }
+  }
+
+  const handlePresetModelChange = (nextCode: string) => {
+    const preset = presetsForSelection.find((p) => p.model_code === nextCode)
+    if (preset) {
+      applyPreset(preset)
+    } else {
+      setModelCode(nextCode)
+    }
+  }
 
   const openCreate = () => {
-    setTaskType(taskFilter || 'portrait')
-    setDriverKey('kie')
-    setModelCode('')
-    setDisplayName('')
-    setProviderCostVnd('400')
-    setManualCredits('10')
+    const initialTask = taskFilter || 'portrait'
+    const allowedDrivers = allDrivers.filter((d) => !d.tasks || d.tasks.length === 0 || d.tasks.includes(initialTask))
+    const initialDriver = (allowedDrivers[0] ?? allDrivers[0])?.value ?? 'kie'
+    const initialPreset = allPresets.find((p) => p.task_type === initialTask && p.driver_key === initialDriver)
+
+    setTaskType(initialTask)
+    setDriverKey(initialDriver)
+    if (initialPreset) {
+      setModelCode(initialPreset.model_code)
+      setDisplayName(initialPreset.display_name)
+      setProviderCostVnd(String(initialPreset.provider_cost_vnd))
+      setManualCredits(String(initialPreset.credits_per_unit))
+      setPricingUnit(initialPreset.pricing_unit)
+    } else {
+      setModelCode('')
+      setDisplayName('')
+      setProviderCostVnd('0')
+      setManualCredits('10')
+      setPricingUnit(initialTask === 'video' ? 'per_5s' : 'per_clip')
+    }
     setMarginPctStr('')
-    setPricingUnit('per_clip')
     setIsDefault(true)
     setModal({ open: true, model: null })
   }
@@ -331,14 +411,7 @@ function AdminAiModels() {
                   <label className="mb-1 block text-xs font-semibold text-slate-700">1. Chọn Tác vụ</label>
                   <select
                     value={taskType}
-                    onChange={(e) => {
-                      const nextTask = e.target.value as AiTaskType
-                      setTaskType(nextTask)
-                      if (nextTask === 'chat') setPricingUnit('per_turn')
-                      else if (nextTask === 'tts') setPricingUnit('per_1k_chars')
-                      else if (nextTask === 'export') setPricingUnit('per_job')
-                      else setPricingUnit('per_clip')
-                    }}
+                    onChange={(e) => handleTaskChange(e.target.value as AiTaskType)}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
                   >
                     {(modelsData?.task_types ?? []).map((item) => (
@@ -353,10 +426,10 @@ function AdminAiModels() {
                   <label className="mb-1 block text-xs font-semibold text-slate-700">2. Chọn Provider / Driver</label>
                   <select
                     value={driverKey}
-                    onChange={(e) => setDriverKey(e.target.value)}
+                    onChange={(e) => handleDriverChange(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
                   >
-                    {(modelsData?.drivers ?? []).map((d) => (
+                    {driversForTask.map((d) => (
                       <option key={d.value} value={d.value}>
                         {d.label}
                       </option>
@@ -367,14 +440,27 @@ function AdminAiModels() {
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">3. Mã Model API</label>
-                  <input
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">3. Chọn Model AI</label>
+                  <select
                     required
                     value={modelCode}
-                    onChange={(e) => setModelCode(e.target.value)}
-                    placeholder="vd: nano-banana-3"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
-                  />
+                    onChange={(e) => handlePresetModelChange(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                  >
+                    {presetsForSelection.map((preset) => (
+                      <option key={preset.model_code} value={preset.model_code}>
+                        {preset.display_name}
+                      </option>
+                    ))}
+                    {modelCode !== '' && !presetsForSelection.some((p) => p.model_code === modelCode) && (
+                      <option value={modelCode}>{displayName || modelCode}</option>
+                    )}
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {selectedPreset?.description
+                      ? selectedPreset.description
+                      : 'Tự động đồng bộ model kỹ thuật theo nhà cung cấp đã chọn.'}
+                  </p>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Tên hiển thị</label>
@@ -382,7 +468,7 @@ function AdminAiModels() {
                     required
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="vd: Nano Banana 3 (Nhanh)"
+                    placeholder="vd: Cloudflare Flux 2 Dev"
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
                   />
                 </div>

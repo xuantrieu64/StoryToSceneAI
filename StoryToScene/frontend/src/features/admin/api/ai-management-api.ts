@@ -47,6 +47,25 @@ export type AdminAiModel = {
   config_json: Record<string, unknown> | null
 }
 
+export type AdminAiModelPreset = {
+  task_type: AiTaskType
+  driver_key: string
+  model_code: string
+  display_name: string
+  tier: string | null
+  provider_cost_vnd: number
+  credits_per_unit: number
+  pricing_unit: 'per_clip' | 'per_5s' | 'per_second' | 'per_1k_chars' | 'per_job' | 'per_turn'
+  description: string
+  config_json: Record<string, unknown> | null
+}
+
+export type AdminAiDriverOption = {
+  value: string
+  label: string
+  tasks?: AiTaskType[]
+}
+
 export type AdminAiModelsResponse = {
   models: AdminAiModel[]
   settings: {
@@ -54,7 +73,8 @@ export type AdminAiModelsResponse = {
     default_margin_pct: number
   }
   task_types: { value: AiTaskType; label: string }[]
-  drivers: { value: string; label: string }[]
+  drivers: AdminAiDriverOption[]
+  model_presets?: AdminAiModelPreset[]
 }
 
 export type AdminAiModelInput = {

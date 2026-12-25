@@ -434,6 +434,7 @@ class CharacterService
     private function resolvePortraitModelAndDriver(ProviderGuardService $guard, KieService $kie): array
     {
         $configuredProvider = strtolower(trim((string) config('services.image.provider', 'cloudflare')));
+        $gemini = $this->geminiService ?? app(GeminiService::class);
         $defaultPortrait = AiModel::with('provider')
             ->where('task_type', AiModel::TASK_PORTRAIT)
             ->where('is_default_for_task', true)
@@ -444,7 +445,7 @@ class CharacterService
             $driverName = strtolower(trim((string) ($defaultPortrait->driver_key ?: $defaultPortrait->provider?->provider_name ?: 'cloudflare')));
             $isDriverConfigured = match ($driverName) {
                 'kie' => $kie->isConfigured(),
-                'gemini' => (bool) ($this->geminiService?->isConfigured()),
+                'gemini' => $gemini->isConfigured(),
                 default => $this->cloudflareImageService->isConfigured(),
             };
 
@@ -455,7 +456,7 @@ class CharacterService
 
         $preferredModel = $guard->resolveTaskModel(AiModel::TASK_PORTRAIT, null, $configuredProvider);
         $useKie = $configuredProvider === 'kie' && $kie->isConfigured();
-        $driverName = $useKie ? 'kie' : ($configuredProvider === 'gemini' && ($this->geminiService?->isConfigured() ?? false) ? 'gemini' : 'cloudflare');
+        $driverName = $useKie ? 'kie' : ($configuredProvider === 'gemini' && $gemini->isConfigured() ? 'gemini' : 'cloudflare');
         $modelUsed = $preferredModel !== null && strtolower((string) ($preferredModel->driver_key ?: $preferredModel->provider?->provider_name)) === $driverName
             ? $preferredModel->model_code
             : match ($driverName) {
@@ -592,8 +593,9 @@ class CharacterService
         $project->loadMissing(['visualStyle', 'context']);
 
         $appearance = trim((string) $asset->description);
-        if ($appearance !== '' && $this->geminiService?->isConfigured()) {
-            $appearance = $this->geminiService->translateVisualTextToEnglish(
+        $gemini = $this->geminiService ?? app(GeminiService::class);
+        if ($appearance !== '' && $gemini->isConfigured()) {
+            $appearance = $gemini->translateVisualTextToEnglish(
                 $appearance,
                 "character appearance for '{$asset->name}'"
             );
@@ -653,20 +655,12 @@ class CharacterService
             );
         }
 
-        $ext = match ($mimeType) {
-            'image/jpeg', 'image/jpg' => 'jpg',
-            'image/webp' => 'webp',
-            default => 'png',
-        };
-
-        $relativePath = "character-images/project-{$project->id}/asset-{$asset->id}-".Str::uuid().".{$ext}";
-        $binary = base64_decode($base64, true);
-        Storage::disk('public')->put($relativePath, $binary !== false ? $binary : $base64);
-
-        return [
-            'url' => Storage::disk('public')->url($relativePath),
-            'public_id' => 'local/'.$relativePath,
-        ];
+        return $this->cloudinaryService->storePublicBase64Image(
+            "character-images/project-{$project->id}/asset-{$asset->id}-".Str::uuid(),
+            $base64,
+            $mimeType,
+            'local/'
+        );
     }
 
     private function authorizeProject(User $user, Project $project): void

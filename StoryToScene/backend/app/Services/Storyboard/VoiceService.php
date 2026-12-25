@@ -1005,12 +1005,8 @@ class VoiceService
         }
 
         $filename = sprintf('audios/project-%d/shot-%d-%s.%s', $project->id, $shot->id, Str::random(10), $extension);
-        Storage::disk('public')->put($filename, $bytes);
 
-        return [
-            'url' => url(Storage::url($filename)),
-            'public_id' => 'local:'.$filename,
-        ];
+        return $this->cloudinaryService->storePublicBytes($filename, $bytes, 'local:');
     }
 
     private function authorizeProject(User $user, Project $project): void

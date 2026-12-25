@@ -256,8 +256,8 @@ class FrameService
             $imageProvider = strtolower(trim((string) config('services.image.provider', 'cloudflare')));
             $kie = $this->kieService ?? app(KieService::class);
             $modelDriver = strtolower(trim((string) ($frameModel->driver_key ?: $frameModel->provider?->provider_name ?: '')));
-            $useKie = ($modelDriver === 'kie' || $imageProvider === 'kie') && $kie->isConfigured();
-            $useGeminiMultimodal = ! $useKie && ($modelDriver === 'gemini' || in_array($imageProvider, ['gemini', 'auto'], true)) && $this->geminiService->isConfigured();
+            $useKie = ($modelDriver === 'kie' || ($modelDriver === '' && $imageProvider === 'kie')) && $kie->isConfigured();
+            $useGeminiMultimodal = ! $useKie && ($modelDriver === 'gemini' || ($modelDriver === '' && in_array($imageProvider, ['gemini', 'auto'], true))) && $this->geminiService->isConfigured();
             $kieProvider = $useKie
                 ? AiProvider::firstOrCreate(['provider_name' => 'kie'], ['is_active' => true])
                 : null;
@@ -374,7 +374,7 @@ class FrameService
                     ]);
 
                     try {
-                        $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds, $usedProviderId, $geminiProvider, $kieProvider, $frameModel, $reservation, $shotCredits, $shotProviderCostVnd, $walletService, $guard) {
+                        $variant = DB::transaction(function () use ($aiJob, $user, $project, $shot, $stored, $promptUsed, $tier, $referenceImageIds, $usedProviderId, $geminiProvider, $kieProvider, $frameModel, $modelDriver, $reservation, $shotCredits, $shotProviderCostVnd, $walletService, $guard) {
                             if ($reservation !== null && $shotCredits > 0) {
                                 $walletService->commitCredits(
                                     $reservation,
@@ -400,8 +400,12 @@ class FrameService
                             ]);
 
                             $modelUsed = match ($usedProviderId) {
-                                $kieProvider?->id => (string) config('services.kie.image_model', 'nano-banana-3'),
-                                $geminiProvider?->id => (string) config('services.gemini.image_model', 'gemini-3.1-flash-image'),
+                                $kieProvider?->id => ($modelDriver === 'kie' && $frameModel->model_code)
+                                    ? $frameModel->model_code
+                                    : (string) config('services.kie.image_model', 'nano-banana-3'),
+                                $geminiProvider?->id => ($modelDriver === 'gemini' && $frameModel->model_code)
+                                    ? $frameModel->model_code
+                                    : (string) config('services.gemini.image_model', 'gemini-3.1-flash-image'),
                                 default => ($frameModel->model_code ?: (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE)),
                             };
 
@@ -855,20 +859,12 @@ class FrameService
             );
         }
 
-        $ext = match ($mimeType) {
-            'image/jpeg', 'image/jpg' => 'jpg',
-            'image/webp' => 'webp',
-            default => 'png',
-        };
-
-        $relativePath = "frame-images/project-{$project->id}/shot-{$shot->id}-".Str::uuid().".{$ext}";
-        $binary = base64_decode($base64, true);
-        Storage::disk('public')->put($relativePath, $binary !== false ? $binary : $base64);
-
-        return [
-            'url' => Storage::disk('public')->url($relativePath),
-            'public_id' => 'local/'.$relativePath,
-        ];
+        return $this->cloudinaryService->storePublicBase64Image(
+            "frame-images/project-{$project->id}/shot-{$shot->id}-".Str::uuid(),
+            $base64,
+            $mimeType,
+            'local/'
+        );
     }
 
     private function cleanupStoredImage(?string $publicId): void
