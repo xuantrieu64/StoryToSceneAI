@@ -3,13 +3,18 @@
 namespace App\Services\Project;
 
 use App\Exceptions\QuotaExceededException;
+use App\Models\AiMessage;
+use App\Models\AiModel;
+use App\Models\FinalVideoRender;
 use App\Models\Project;
 use App\Models\ProjectContext;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\GeminiService;
+use App\Services\Ai\ProviderGuardService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -18,6 +23,7 @@ class ProjectService
     public function __construct(
         private GeminiService $gemini,
         private AiQuotaService $aiQuotaService,
+        private ?ProviderGuardService $providerGuard = null,
     ) {}
 
     public function getProjectQuota(User $user): array
@@ -43,55 +49,57 @@ class ProjectService
 
     public function createProject(User $user, array $data): Project
     {
-        // 1. Kiểm tra hạn mức (max_active_projects) dựa trên gói hiện tại
-        $quota = $this->getProjectQuota($user);
+        return Cache::lock("create_project:user:{$user->id}", 10)->block(5, function () use ($user, $data) {
+            // 1. Kiểm tra hạn mức (max_active_projects) dựa trên gói hiện tại
+            $quota = $this->getProjectQuota($user);
 
-        if ($quota['used_active_projects'] >= $quota['max_active_projects']) {
-            throw new QuotaExceededException(
-                "Gói {$quota['plan_name']} tạo tối đa {$quota['max_active_projects']} dự án. Vui lòng xóa bớt hoặc nâng gói để tạo thêm."
-            );
-        }
-
-        // 2. Transaction tạo dự án và bối cảnh
-        return DB::transaction(function () use ($user, $data) {
-            $project = Project::create([
-                'user_id' => $user->id,
-                'project_type' => $data['project_type'],
-                'title' => $data['title'],
-                'genre' => $data['genre'],
-                'visual_style_id' => $data['visual_style_id'],
-                'storytelling_style_id' => $data['storytelling_style_id'],
-                'target_language' => $data['target_language'],
-                'aspect_ratio' => $data['aspect_ratio'],
-                'summary' => $data['summary'] ?? null,
-                'status' => 'draft',
-            ]);
-
-            if (! empty($data['context'])) {
-                $project->projectContext()->create([
-                    'era' => $data['context']['era'] ?? null,
-                    'people' => $data['context']['people'] ?? null,
-                    'place' => $data['context']['place'] ?? null,
-                    'costume' => $data['context']['costume'] ?? null,
-                    'architecture' => $data['context']['architecture'] ?? null,
-                    'signage_text' => $data['context']['signage_text'] ?? null,
-                    'life_details' => $data['context']['life_details'] ?? null,
-                    'negative_prompt' => $data['context']['negative_prompt'] ?? null,
-                    'source' => 'manual', // Hoặc 'ai' nếu có cờ từ client
-                ]);
+            if ($quota['used_active_projects'] >= $quota['max_active_projects']) {
+                throw new QuotaExceededException(
+                    "Gói {$quota['plan_name']} tạo tối đa {$quota['max_active_projects']} dự án. Vui lòng xóa bớt hoặc nâng gói để tạo thêm."
+                );
             }
 
-            // Ghi log (sử dụng bảng activity_logs)
-            DB::table('activity_logs')->insert([
-                'user_id' => $user->id,
-                'project_id' => $project->id,
-                'action' => 'CREATE_PROJECT',
-                'entity_name' => 'projects',
-                'entity_id' => (string) $project->id,
-                'created_at' => now(),
-            ]);
+            // 2. Transaction tạo dự án và bối cảnh
+            return DB::transaction(function () use ($user, $data) {
+                $project = Project::create([
+                    'user_id' => $user->id,
+                    'project_type' => $data['project_type'],
+                    'title' => $data['title'],
+                    'genre' => $data['genre'],
+                    'visual_style_id' => $data['visual_style_id'],
+                    'storytelling_style_id' => $data['storytelling_style_id'],
+                    'target_language' => $data['target_language'],
+                    'aspect_ratio' => $data['aspect_ratio'],
+                    'summary' => $data['summary'] ?? null,
+                    'status' => 'draft',
+                ]);
 
-            return $project;
+                if (! empty($data['context'])) {
+                    $project->projectContext()->create([
+                        'era' => $data['context']['era'] ?? null,
+                        'people' => $data['context']['people'] ?? null,
+                        'place' => $data['context']['place'] ?? null,
+                        'costume' => $data['context']['costume'] ?? null,
+                        'architecture' => $data['context']['architecture'] ?? null,
+                        'signage_text' => $data['context']['signage_text'] ?? null,
+                        'life_details' => $data['context']['life_details'] ?? null,
+                        'negative_prompt' => $data['context']['negative_prompt'] ?? null,
+                        'source' => 'manual', // Hoặc 'ai' nếu có cờ từ client
+                    ]);
+                }
+
+                // Ghi log (sử dụng bảng activity_logs)
+                DB::table('activity_logs')->insert([
+                    'user_id' => $user->id,
+                    'project_id' => $project->id,
+                    'action' => 'CREATE_PROJECT',
+                    'entity_name' => 'projects',
+                    'entity_id' => (string) $project->id,
+                    'created_at' => now(),
+                ]);
+
+                return $project;
+            });
         });
     }
 
@@ -109,8 +117,45 @@ class ProjectService
                 'assets' => fn ($q) => $q->where('asset_type', 'character'),
             ]);
         $project->storyboards_count = $project->episodes()->whereHas('storyboard')->count();
+        $this->attachPipelineMetrics($project);
 
         return $project;
+    }
+
+    private function attachPipelineMetrics(Project $project): void
+    {
+        $hasScriptAssistant = ($project->episodes_count ?? 0) > 0
+            || filled($project->logline)
+            || $project->adaptationStrategy()->exists()
+            || AiMessage::query()
+                ->whereHas('conversation', fn ($q) => $q->where('project_id', $project->id)->where('assistant_type', 'script_assistant'))
+                ->exists();
+
+        $shotStats = DB::table('shots')
+            ->join('storyboards', 'storyboards.id', '=', 'shots.storyboard_id')
+            ->join('episodes', 'episodes.id', '=', 'storyboards.episode_id')
+            ->where('episodes.project_id', $project->id)
+            ->selectRaw('COUNT(*) as total_shots')
+            ->selectRaw('SUM(CASE WHEN shots.active_image_variant_id IS NOT NULL THEN 1 ELSE 0 END) as frames_ready')
+            ->selectRaw("SUM(CASE WHEN shots.dialogue_text IS NOT NULL AND TRIM(shots.dialogue_text) <> '' THEN 1 ELSE 0 END) as voice_lines")
+            ->selectRaw("SUM(CASE WHEN shots.dialogue_text IS NOT NULL AND TRIM(shots.dialogue_text) <> '' AND shots.active_audio_id IS NOT NULL THEN 1 ELSE 0 END) as voices_ready")
+            ->selectRaw('SUM(CASE WHEN shots.active_video_variant_id IS NOT NULL THEN 1 ELSE 0 END) as videos_ready')
+            ->first();
+
+        $finalExportsCount = FinalVideoRender::query()
+            ->join('storyboards', 'storyboards.id', '=', 'final_video_renders.storyboard_id')
+            ->join('episodes', 'episodes.id', '=', 'storyboards.episode_id')
+            ->where('episodes.project_id', $project->id)
+            ->where('final_video_renders.render_status', 'COMPLETED')
+            ->count();
+
+        $project->script_assistant_started = $hasScriptAssistant;
+        $project->total_shots_count = (int) ($shotStats->total_shots ?? 0);
+        $project->frames_ready_count = (int) ($shotStats->frames_ready ?? 0);
+        $project->voice_lines_count = (int) ($shotStats->voice_lines ?? 0);
+        $project->voices_ready_count = (int) ($shotStats->voices_ready ?? 0);
+        $project->videos_ready_count = (int) ($shotStats->videos_ready ?? 0);
+        $project->final_exports_count = $finalExportsCount;
     }
 
     public function listProjects(User $user, array $filters = []): LengthAwarePaginator
@@ -241,20 +286,36 @@ class ProjectService
             throw new RuntimeException('Dự án chưa có nội dung truyện. Vui lòng nhập truyện ở Công đoạn 1 trước khi nhờ AI đề xuất bối cảnh.');
         }
 
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $chatModel = $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
         $this->aiQuotaService->ensureCanChat($user);
 
         [$systemPrompt, $userPrompt] = $this->buildSuggestContextPrompts($project, $storyDigest);
 
-        $response = $this->gemini->generateStructuredScriptResponse($systemPrompt, [
-            ['role' => 'user', 'text' => $userPrompt],
-        ]);
+        try {
+            $response = $this->gemini->generateStructuredScriptResponse($systemPrompt, [
+                ['role' => 'user', 'text' => $userPrompt],
+            ], $chatModel?->model_code);
+        } catch (\Throwable $e) {
+            $guard->recordUsageFailure([
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'provider_id' => $chatModel?->provider_id,
+                'provider_name' => $chatModel?->provider?->provider_name ?? 'gemini',
+                'model_id' => $chatModel?->id,
+                'task_type' => AiModel::TASK_CHAT,
+                'error_message' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
 
         $normalized = $this->normalizeSuggestedContext($response);
         if (empty(array_filter($normalized, fn (?string $v) => $v !== null && $v !== ''))) {
             throw new RuntimeException('AI chưa trích xuất được bối cảnh hợp lệ từ truyện. Vui lòng thử lại.');
         }
 
-        return DB::transaction(function () use ($user, $project, $normalized) {
+        return DB::transaction(function () use ($user, $project, $normalized, $chatModel) {
             /** @var ProjectContext $context */
             $context = $project->context()->updateOrCreate(
                 ['project_id' => $project->id],
@@ -263,7 +324,7 @@ class ProjectService
 
             $quota = $this->aiQuotaService->consumeChatTurn($user, $project->id, [
                 'feature' => 'suggest_context',
-                'model' => config('services.gemini.model', 'gemini-3.5-flash-lite'),
+                'model' => $chatModel?->model_code ?? config('services.gemini.model', 'gemini-3.5-flash-lite'),
             ]);
 
             DB::table('activity_logs')->insert([

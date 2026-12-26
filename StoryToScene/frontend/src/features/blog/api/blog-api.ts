@@ -1,5 +1,5 @@
 import { AxiosError } from 'axios'
-import { api } from '@/lib/api'
+import { rootApi } from '@/lib/api'
 
 /**
  * 404 "thật" từ API Laravel (JSON có message) – khác với 404 do không tới được backend
@@ -88,17 +88,17 @@ export type BlogCategoryWithCount = BlogCategoryRef & { description: string | nu
 export type BlogListParams = { category?: string; tag?: string; q?: string; page?: number; per_page?: number }
 
 export async function fetchBlogPosts(params: BlogListParams = {}, signal?: AbortSignal): Promise<BlogListResponse> {
-  const { data } = await api.get<BlogListResponse>('/blog/posts', { params, signal, timeout: PUBLIC_REQUEST_TIMEOUT })
+  const { data } = await rootApi.get<BlogListResponse>('/blog/posts', { params, signal, timeout: PUBLIC_REQUEST_TIMEOUT })
   return data
 }
 
 export async function fetchBlogPost(slug: string, signal?: AbortSignal): Promise<BlogPostDetail> {
-  const { data } = await api.get<{ data: BlogPostDetail }>(`/blog/posts/${encodeURIComponent(slug)}`, { signal, timeout: PUBLIC_REQUEST_TIMEOUT })
+  const { data } = await rootApi.get<{ data: BlogPostDetail }>(`/blog/posts/${encodeURIComponent(slug)}`, { signal, timeout: PUBLIC_REQUEST_TIMEOUT })
   return data.data
 }
 
 export async function fetchBlogCategories(): Promise<BlogCategoryWithCount[]> {
-  const { data } = await api.get<{ data: BlogCategoryWithCount[] }>('/blog/categories', { timeout: PUBLIC_REQUEST_TIMEOUT })
+  const { data } = await rootApi.get<{ data: BlogCategoryWithCount[] }>('/blog/categories', { timeout: PUBLIC_REQUEST_TIMEOUT })
   return data.data
 }
 

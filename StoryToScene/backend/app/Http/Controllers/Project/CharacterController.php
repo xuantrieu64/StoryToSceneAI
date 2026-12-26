@@ -81,11 +81,16 @@ class CharacterController extends Controller
         ProjectAsset $asset
     ): JsonResponse {
         try {
+            $payload = $request->validated();
+            if ($request->hasFile('reference_image')) {
+                $payload['reference_image'] = $request->file('reference_image');
+            }
+
             $result = $this->characterService->generateImage(
                 $request->user(),
                 $project,
                 $asset,
-                $request->validated()
+                $payload
             );
 
             return response()->json([

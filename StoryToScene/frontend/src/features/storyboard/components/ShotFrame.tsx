@@ -15,6 +15,8 @@ const FIGURE: Record<ShotSize, { scale: number; baseY: number; horizon: number; 
   'Viễn cảnh': { scale: 0.22, baseY: 74, horizon: 62, buildings: true },
   'Toàn cảnh': { scale: 0.42, baseY: 80, horizon: 58, buildings: true },
   'Trung cảnh': { scale: 0.95, baseY: 104, horizon: 52, buildings: false },
+  'Qua vai (OTS)': { scale: 1.15, baseY: 114, horizon: 50, buildings: false },
+  'Trung cận động': { scale: 1.35, baseY: 124, horizon: 49, buildings: false },
   'Cận cảnh': { scale: 1.7, baseY: 140, horizon: 48, buildings: false },
   'Đặc tả': { scale: 3, baseY: 190, horizon: 44, buildings: false },
 }

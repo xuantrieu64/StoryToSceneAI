@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Project;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Story\AnalyzeStoryRequest;
 use App\Http\Requests\Story\BulkDeleteChaptersRequest;
+use App\Http\Requests\Story\GenerateStoryFromIdeaRequest;
 use App\Http\Requests\Story\ImportStoryRequest;
 use App\Http\Requests\Story\SaveStorySourceRequest;
 use App\Http\Requests\Story\UpdateChapterRequest;
@@ -58,6 +59,21 @@ class StoryController extends Controller
                 'word_count' => (int) $storySource->word_count,
                 'source_saved_at' => $storySource->updated_at?->toIso8601String(),
             ],
+        ]);
+    }
+
+    public function generateFromIdea(GenerateStoryFromIdeaRequest $request, Project $project): JsonResponse
+    {
+        $result = $this->storyService->generateFromIdea(
+            $request->user(),
+            $project,
+            (string) $request->validated('idea'),
+            (int) ($request->validated('target_seconds') ?? 60)
+        );
+
+        return response()->json([
+            'message' => 'AI đã viết truyện từ ý tưởng của bạn.',
+            'data' => $result,
         ]);
     }
 

@@ -33,6 +33,8 @@ type VoiceWorkspaceProps = {
   onRead: (lines: VoiceLine[]) => void
   /** Sửa lời của một câu (ghi vào cú máy của bảng phân cảnh); false = không lưu được. */
   onSaveLineText: (line: VoiceLine, text: string) => boolean
+  /** Đổi người nói của câu thoại sang nhân vật khác (kể cả nhân vật mới tạo/đổi tên). */
+  onChangeSpeaker?: (line: VoiceLine, speakerName: string) => boolean
   /** Cập nhật giọng hoặc tốc độ cho người nói (lưu xuống DB). */
   onUpdateSetting: (payload: {
     speaker_type: 'narrator' | 'character'
@@ -74,14 +76,51 @@ export function VoiceWorkspace({
   activeJobId = null,
   onRead,
   onSaveLineText,
+  onChangeSpeaker,
   onUpdateSetting,
 }: VoiceWorkspaceProps) {
   const sb = useT().storyboard
   const [savingSpeaker, setSavingSpeaker] = useState<string | null>(null)
   const voices = voiceWorkspace?.voices ?? []
   const defaultVoiceId = voices[0]?.id ?? null
-  const speakers = speakersOf(storyboard)
   const characters = characterAssets.filter((asset) => asset.asset_type === 'character')
+  const lineSpeakers = speakersOf(storyboard)
+  const seenSpeakerKeys = new Set(lineSpeakers.map((item) => speakerKey(item.speaker)))
+  const mergedSpeakers: Array<{ speaker: string; lines: number; chars: number; assetId?: string }> = [...lineSpeakers]
+
+  for (const character of characters) {
+    const key = speakerKey(character.name)
+    if (!seenSpeakerKeys.has(key)) {
+      seenSpeakerKeys.add(key)
+      mergedSpeakers.push({ speaker: character.name, lines: 0, chars: 0, assetId: character.id })
+    }
+  }
+
+  for (const wsChar of voiceWorkspace?.characters ?? []) {
+    const key = speakerKey(wsChar.name)
+    if (!seenSpeakerKeys.has(key)) {
+      seenSpeakerKeys.add(key)
+      mergedSpeakers.push({ speaker: wsChar.name, lines: 0, chars: 0, assetId: wsChar.asset_id })
+    }
+  }
+
+  const characterNameOptions: string[] = []
+  const seenOptionKeys = new Set<string>()
+  for (const char of characters) {
+    const key = speakerKey(char.name)
+    if (!seenOptionKeys.has(key)) {
+      seenOptionKeys.add(key)
+      characterNameOptions.push(char.name)
+    }
+  }
+  for (const wsChar of voiceWorkspace?.characters ?? []) {
+    const key = speakerKey(wsChar.name)
+    if (!seenOptionKeys.has(key)) {
+      seenOptionKeys.add(key)
+      characterNameOptions.push(wsChar.name)
+    }
+  }
+
   const quota = voiceWorkspace?.quota
   const cycleLimit = quota?.voice_chars_per_cycle ?? 0
   const remainingChars = quota?.remaining_voice_chars ?? 0
@@ -94,10 +133,13 @@ export function VoiceWorkspace({
       }
     }
     const key = speakerKey(speaker)
-    const matched = voiceWorkspace?.characters.find((c) => speakerKey(c.name) === key)
+    const matchedAsset = characters.find((c) => speakerKey(c.name) === key)
+    const matchedWs =
+      (matchedAsset ? voiceWorkspace?.characters.find((c) => c.asset_id === matchedAsset.id) : undefined)
+      ?? voiceWorkspace?.characters.find((c) => speakerKey(c.name) === key)
     return {
-      ttsVoiceId: matched?.tts_voice_id ?? defaultVoiceId,
-      speedRate: matched?.voice_speed ?? 'normal',
+      ttsVoiceId: matchedWs?.tts_voice_id ?? defaultVoiceId,
+      speedRate: matchedWs?.voice_speed ?? 'normal',
     }
   }
 
@@ -117,20 +159,6 @@ export function VoiceWorkspace({
   const toRead = allLines.filter((_, idx) => statuses[idx] === 'none' || statuses[idx] === 'outdated')
   const toReadChars = toRead.reduce((sum, line) => sum + line.chars, 0)
 
-  if (allLines.length === 0) {
-    return (
-      <div className="grid place-items-center py-14 text-center">
-        <span className="grid size-14 place-items-center rounded-2xl border border-[#d6efd5] bg-[#ecf8eb] text-[#39b536]">
-          <Mic aria-hidden="true" className="size-6" />
-        </span>
-        <h3 className="mb-0 mt-4 text-base font-bold text-[#111827]">{sb.voice.emptyTitle}</h3>
-        <p className="mb-0 mt-1.5 max-w-[380px] text-[13px] leading-[22px] text-[#6b7280]">
-          {sb.voice.emptyBody}
-        </p>
-      </div>
-    )
-  }
-
   async function handleSettingChange(
     speaker: string,
     patch: { tts_voice_id?: number; speed_rate?: VoiceSpeed },
@@ -144,15 +172,20 @@ export function VoiceWorkspace({
     }
 
     const isNarrator = speakerKey(speaker) === speakerKey(NARRATOR)
-    const matchedChar = !isNarrator
-      ? voiceWorkspace?.characters.find((c) => speakerKey(c.name) === speakerKey(speaker))
+    const matchedAsset = !isNarrator
+      ? characters.find((c) => speakerKey(c.name) === speakerKey(speaker))
       : undefined
+    const matchedChar = !isNarrator
+      ? (matchedAsset ? voiceWorkspace?.characters.find((c) => c.asset_id === matchedAsset.id) : undefined)
+        ?? voiceWorkspace?.characters.find((c) => speakerKey(c.name) === speakerKey(speaker))
+      : undefined
+    const resolvedAssetId = matchedChar?.asset_id ?? matchedAsset?.id
 
     setSavingSpeaker(speaker)
     try {
       await onUpdateSetting({
         speaker_type: isNarrator ? 'narrator' : 'character',
-        ...(matchedChar?.asset_id ? { asset_id: matchedChar.asset_id } : {}),
+        ...(resolvedAssetId ? { asset_id: resolvedAssetId } : {}),
         ...(!isNarrator ? { speaker_name: speaker } : {}),
         tts_voice_id: nextVoiceId,
         speed_rate: nextSpeed,
@@ -173,10 +206,112 @@ export function VoiceWorkspace({
           : sb.voice.readyCount(readyCount, allLines.length)
 
   const distinctVoices = new Set(
-    speakers.map((item) => speakerSettingFor(item.speaker).ttsVoiceId).filter(Boolean),
+    mergedSpeakers.map((item) => speakerSettingFor(item.speaker).ttsVoiceId).filter(Boolean),
   ).size
 
   const canGenerateBatch = !generating && toRead.length > 0 && remainingChars > 0 && voices.length > 0
+
+  const speakersSection = mergedSpeakers.length > 0 ? (
+    <section aria-label={sb.voice.voices} className="rounded-xl border border-[#eceef1] bg-white p-4">
+      <h3 className="m-0 text-sm font-semibold text-[#111827]">
+        {sb.voice.voices}{' '}
+        <span className="ml-1 text-xs font-normal text-[#6b7280]">
+          {sb.voice.projectLanguage(voiceWorkspace?.target_language?.toUpperCase() ?? 'VI')}
+        </span>
+      </h3>
+      <ul className="m-0 mt-3 list-none space-y-2 p-0">
+        {mergedSpeakers.map((item) => {
+          const setting = speakerSettingFor(item.speaker)
+          const narrator = speakerKey(item.speaker) === speakerKey(NARRATOR)
+          const character = characters.find((entry) => nameKey(entry.name) === nameKey(item.speaker))
+          const wsChar = !character ? voiceWorkspace?.characters.find((entry) => nameKey(entry.name) === nameKey(item.speaker)) : undefined
+          const selectedVoice = voices.find((v) => v.id === setting.ttsVoiceId) ?? voices[0]
+          const busySpeaker = savingSpeaker === item.speaker
+          return (
+            <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[#eceef1] bg-[#fbfcfb] px-3 py-2.5" key={item.assetId ? `asset-${item.assetId}` : item.speaker}>
+              {narrator ? (
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f3f4f6] text-[#4b5563]">
+                  <BookOpen aria-hidden="true" className="size-4" />
+                </span>
+              ) : (
+                <CharacterSampleImage
+                  className="size-9 shrink-0 rounded-full text-sm ring-1 ring-[#e5e7eb]"
+                  imageUrl={character ? getApprovedAssetImage(character)?.image_url ?? null : null}
+                  name={item.speaker}
+                />
+              )}
+              <div className="min-w-[120px] flex-1">
+                <p className="m-0 text-[13px] font-semibold text-[#111827]">{item.speaker}</p>
+                <p className="m-0 text-[11px] text-[#6b7280]">
+                  {sb.voice.speakerStats(item.lines, formatNumber(item.chars))}
+                  {!narrator && !character && !wsChar && <span className="text-[#b45309]">{sb.voice.notInCharacters}</span>}
+                </p>
+              </div>
+              <label className="relative">
+                <span className="sr-only">{sb.voice.presetOf(item.speaker)}</span>
+                <select
+                  className="h-8 w-[220px] cursor-pointer appearance-none rounded-md border border-[#e5e7eb] bg-white pl-2.5 pr-7 text-xs font-medium text-[#111827] outline-none hover:border-[#d1d5db] focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15 disabled:opacity-60"
+                  disabled={busySpeaker || voices.length === 0}
+                  onChange={(event) => void handleSettingChange(item.speaker, { tts_voice_id: Number(event.target.value) })}
+                  value={setting.ttsVoiceId ?? ''}
+                >
+                  {voices.map((voice) => {
+                    const genderText = voice.gender ? GENDER_LABEL[voice.gender] ?? voice.gender : ''
+                    return (
+                      <option key={voice.id} value={voice.id}>
+                        {voice.label}
+                        {genderText ? ` · ${genderText}` : ''}
+                      </option>
+                    )
+                  })}
+                </select>
+                <AudioLines aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-[#9ca3af]" />
+              </label>
+              <div aria-label={sb.voice.speedOf(item.speaker)} className="inline-flex rounded-md bg-[#f3f4f6] p-0.5" role="radiogroup">
+                {VOICE_SPEEDS.map((speed) => (
+                  <button
+                    aria-checked={setting.speedRate === speed.id}
+                    className={cn(
+                      'h-7 rounded px-2.5 text-xs transition-colors disabled:opacity-60',
+                      setting.speedRate === speed.id ? 'bg-[#39b536] font-semibold text-white shadow-sm' : 'text-[#4b5563] hover:bg-white/70',
+                    )}
+                    disabled={busySpeaker}
+                    key={speed.id}
+                    onClick={() => setting.speedRate !== speed.id && void handleSettingChange(item.speaker, { speed_rate: speed.id })}
+                    role="radio"
+                    type="button"
+                  >
+                    {sb.voiceSpeeds[speed.id]}
+                  </button>
+                ))}
+              </div>
+              <PreviewButton key={selectedVoice?.preview_url ?? 'none'} speaker={item.speaker} voice={selectedVoice} />
+            </li>
+          )
+        })}
+      </ul>
+      <p className="mb-0 mt-2.5 text-xs text-[#6b7280]">
+        {sb.voice.distinctLead} <b className="text-[#111827]">{distinctVoices}</b> {sb.voice.distinctTail(mergedSpeakers.length)}
+      </p>
+    </section>
+  ) : null
+
+  if (allLines.length === 0) {
+    return (
+      <div className="space-y-4">
+        {speakersSection}
+        <div className="grid place-items-center py-14 text-center">
+          <span className="grid size-14 place-items-center rounded-2xl border border-[#d6efd5] bg-[#ecf8eb] text-[#39b536]">
+            <Mic aria-hidden="true" className="size-6" />
+          </span>
+          <h3 className="mb-0 mt-4 text-base font-bold text-[#111827]">{sb.voice.emptyTitle}</h3>
+          <p className="mb-0 mt-1.5 max-w-[380px] text-[13px] leading-[22px] text-[#6b7280]">
+            {sb.voice.emptyBody}
+          </p>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-4">
@@ -248,87 +383,7 @@ export function VoiceWorkspace({
       </section>
 
       {/* Giọng nhân vật */}
-      <section aria-label={sb.voice.voices} className="rounded-xl border border-[#eceef1] bg-white p-4">
-        <h3 className="m-0 text-sm font-semibold text-[#111827]">
-          {sb.voice.voices}{' '}
-          <span className="ml-1 text-xs font-normal text-[#6b7280]">
-            {sb.voice.projectLanguage(voiceWorkspace?.target_language?.toUpperCase() ?? 'VI')}
-          </span>
-        </h3>
-        <ul className="m-0 mt-3 list-none space-y-2 p-0">
-          {speakers.map((item) => {
-            const setting = speakerSettingFor(item.speaker)
-            const narrator = speakerKey(item.speaker) === speakerKey(NARRATOR)
-            const character = characters.find((entry) => nameKey(entry.name) === nameKey(item.speaker))
-            const selectedVoice = voices.find((v) => v.id === setting.ttsVoiceId) ?? voices[0]
-            const busySpeaker = savingSpeaker === item.speaker
-            return (
-              <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[#eceef1] bg-[#fbfcfb] px-3 py-2.5" key={item.speaker}>
-                {narrator ? (
-                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f3f4f6] text-[#4b5563]">
-                    <BookOpen aria-hidden="true" className="size-4" />
-                  </span>
-                ) : (
-                  <CharacterSampleImage
-                    className="size-9 shrink-0 rounded-full text-sm ring-1 ring-[#e5e7eb]"
-                    imageUrl={character ? getApprovedAssetImage(character)?.image_url ?? null : null}
-                    name={item.speaker}
-                  />
-                )}
-                <div className="min-w-[120px] flex-1">
-                  <p className="m-0 text-[13px] font-semibold text-[#111827]">{item.speaker}</p>
-                  <p className="m-0 text-[11px] text-[#6b7280]">
-                    {sb.voice.speakerStats(item.lines, formatNumber(item.chars))}
-                    {!narrator && !character && <span className="text-[#b45309]">{sb.voice.notInCharacters}</span>}
-                  </p>
-                </div>
-                <label className="relative">
-                  <span className="sr-only">{sb.voice.presetOf(item.speaker)}</span>
-                  <select
-                    className="h-8 w-[220px] cursor-pointer appearance-none rounded-md border border-[#e5e7eb] bg-white pl-2.5 pr-7 text-xs font-medium text-[#111827] outline-none hover:border-[#d1d5db] focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15 disabled:opacity-60"
-                    disabled={busySpeaker || voices.length === 0}
-                    onChange={(event) => void handleSettingChange(item.speaker, { tts_voice_id: Number(event.target.value) })}
-                    value={setting.ttsVoiceId ?? ''}
-                  >
-                    {voices.map((voice) => {
-                      const genderText = voice.gender ? GENDER_LABEL[voice.gender] ?? voice.gender : ''
-                      return (
-                        <option key={voice.id} value={voice.id}>
-                          {voice.label}
-                          {genderText ? ` · ${genderText}` : ''}
-                        </option>
-                      )
-                    })}
-                  </select>
-                  <AudioLines aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-[#9ca3af]" />
-                </label>
-                <div aria-label={sb.voice.speedOf(item.speaker)} className="inline-flex rounded-md bg-[#f3f4f6] p-0.5" role="radiogroup">
-                  {VOICE_SPEEDS.map((speed) => (
-                    <button
-                      aria-checked={setting.speedRate === speed.id}
-                      className={cn(
-                        'h-7 rounded px-2.5 text-xs transition-colors disabled:opacity-60',
-                        setting.speedRate === speed.id ? 'bg-[#39b536] font-semibold text-white shadow-sm' : 'text-[#4b5563] hover:bg-white/70',
-                      )}
-                      disabled={busySpeaker}
-                      key={speed.id}
-                      onClick={() => setting.speedRate !== speed.id && void handleSettingChange(item.speaker, { speed_rate: speed.id })}
-                      role="radio"
-                      type="button"
-                    >
-                      {sb.voiceSpeeds[speed.id]}
-                    </button>
-                  ))}
-                </div>
-                <PreviewButton key={selectedVoice?.preview_url ?? 'none'} speaker={item.speaker} voice={selectedVoice} />
-              </li>
-            )
-          })}
-        </ul>
-        <p className="mb-0 mt-2.5 text-xs text-[#6b7280]">
-          {sb.voice.distinctLead} <b className="text-[#111827]">{distinctVoices}</b> {sb.voice.distinctTail(speakers.length)}
-        </p>
-      </section>
+      {speakersSection}
 
       {/* Câu đọc theo cảnh */}
       {storyboard.scenes.map((scene) => {
@@ -353,9 +408,11 @@ export function VoiceWorkspace({
                 const status = voiceStatusFromBackend(line, setting, isLineGenerating)
                 return (
                   <VoiceLineRow
+                    characterOptions={characterNameOptions}
                     disabled={generating || remainingChars < line.chars}
                     key={`${line.id}:${lineRender(line)?.id ?? lineRender(line)?.audioUrl ?? 'none'}`}
                     line={line}
+                    onChangeSpeaker={onChangeSpeaker ? (nextSpeaker) => onChangeSpeaker(line, nextSpeaker) : undefined}
                     onRead={() => onRead([line])}
                     onSaveText={(text) => onSaveLineText(line, text)}
                     setting={setting}
@@ -437,6 +494,8 @@ type VoiceLineRowProps = {
   status: VoiceStatus
   setting: SpeakerBackendSetting
   disabled: boolean
+  characterOptions?: string[]
+  onChangeSpeaker?: (speakerName: string) => boolean
   onRead: () => void
   onSaveText: (text: string) => boolean
 }
@@ -451,7 +510,7 @@ const STATUS_LABEL: Record<VoiceStatus, { dot: string; chip: string }> = {
 }
 
 /** Một câu đọc: người nói · cú máy · ký tự · trạng thái · nút phát ▶ 0:03 · tải xuống · đọc lại · sửa lời. */
-function VoiceLineRow({ line, status, setting, disabled, onRead, onSaveText }: VoiceLineRowProps) {
+function VoiceLineRow({ line, status, setting, disabled, characterOptions = [], onChangeSpeaker, onRead, onSaveText }: VoiceLineRowProps) {
   const sb = useT().storyboard
   const [editing, setEditing] = useState<string | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -555,7 +614,31 @@ function VoiceLineRow({ line, status, setting, disabled, onRead, onSaveText }: V
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', config.dot)} />
         <p className="m-0 min-w-0 flex-1 text-[13px]">
-          <span className="font-semibold text-[#111827]">{line.speaker}</span>
+          {line.kind === 'dialogue' && onChangeSpeaker && characterOptions.length > 0 ? (
+            <select
+              aria-label={`${sb.editor.speaker} (${sb.shot(line.shot.number)})`}
+              className="mr-1 h-7 max-w-[180px] cursor-pointer rounded-md border border-[#e5e7eb] bg-white px-2 text-xs font-semibold text-[#111827] outline-none hover:border-[#d1d5db] focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15 disabled:opacity-60"
+              disabled={busy}
+              onChange={(event) => {
+                const next = event.target.value
+                if (next && next !== line.speaker) {
+                  onChangeSpeaker(next)
+                }
+              }}
+              value={line.speaker}
+            >
+              {!characterOptions.some((name) => speakerKey(name) === speakerKey(line.speaker)) && (
+                <option value={line.speaker}>{line.speaker}</option>
+              )}
+              {characterOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="font-semibold text-[#111827]">{line.speaker}</span>
+          )}
           {line.delivery && <span className="text-[#6b7280]"> ({line.delivery})</span>}
           <span className="ml-2 text-xs text-[#9ca3af]">
             {sb.voice.lineMeta(line.shot.number, line.chars, Math.max(1, Math.round(seconds)))}

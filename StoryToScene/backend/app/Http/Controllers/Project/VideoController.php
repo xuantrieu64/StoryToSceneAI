@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Project;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\CreditWalletResource;
+use App\Http\Resources\StoryboardResource;
 use App\Models\Episode;
 use App\Models\Project;
 use App\Services\Billing\CreditWalletService;
@@ -19,11 +20,21 @@ class VideoController extends Controller
         private CreditWalletService $creditWalletService,
     ) {}
 
+    public function models(): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->videoService->listAvailableVideoModels(),
+        ]);
+    }
+
     public function generate(Request $request, Project $project, Episode $episode): JsonResponse
     {
         $validated = $request->validate([
             'shot_numbers' => ['nullable', 'array'],
             'shot_numbers.*' => ['integer', 'min:1'],
+            'model_code' => ['nullable', 'string', 'max:100'],
+            'shot_models' => ['nullable', 'array'],
+            'shot_models.*' => ['string', 'max:100'],
         ]);
 
         try {
@@ -31,14 +42,16 @@ class VideoController extends Controller
                 $request->user(),
                 $project,
                 $episode,
-                $validated['shot_numbers'] ?? []
+                $validated['shot_numbers'] ?? [],
+                $validated['model_code'] ?? null,
+                $validated['shot_models'] ?? []
             );
 
             $wallet = $this->creditWalletService->getOrCreateWallet($request->user());
 
             if ($result['already_up_to_date']) {
                 return response()->json([
-                    'message' => 'Tất cả cú máy đã có video khớp với khung hình và mô tả chuyển động hiện tại.',
+                    'message' => 'Tất cả cú máy đã có video khớp với khung hình, model và mô tả chuyển động hiện tại.',
                     'data' => [
                         'job_id' => null,
                         'id' => null,
@@ -59,10 +72,9 @@ class VideoController extends Controller
 
             $aiJob = $result['ai_job']->fresh() ?? $result['ai_job'];
 
-            $message = "Đã đưa {$result['allowed_shots']} cú máy vào tạo video ({$result['reserved_credits']} Điểm).";
-            if ($result['skipped_due_to_credits'] > 0) {
-                $message .= " {$result['skipped_due_to_credits']} cú máy còn lại tạm bỏ qua do chưa đủ Điểm tạo video.";
-            }
+            $message = $result['reserved_credits'] > 0
+                ? "Đã đưa {$result['allowed_shots']} cú máy vào tạo video (tạm giữ {$result['reserved_credits']} Điểm — chỉ trừ khi tạo thành công, lỗi sẽ tự hoàn lại)."
+                : "Đã đưa {$result['allowed_shots']} cú máy vào tạo video.";
 
             return response()->json([
                 'message' => $message,
@@ -88,5 +100,29 @@ class VideoController extends Controller
                 'message' => $e->getMessage(),
             ], 422);
         }
+    }
+
+    public function selectVariant(
+        Request $request,
+        Project $project,
+        Episode $episode,
+        int $shotNumber
+    ): JsonResponse {
+        $validated = $request->validate([
+            'variant_id' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $storyboard = $this->videoService->selectVariant(
+            $request->user(),
+            $project,
+            $episode,
+            $shotNumber,
+            (int) $validated['variant_id']
+        );
+
+        return response()->json([
+            'message' => "Đã chọn biến thể video cho cú máy {$shotNumber}.",
+            'data' => new StoryboardResource($storyboard),
+        ]);
     }
 }

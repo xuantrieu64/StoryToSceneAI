@@ -24,7 +24,7 @@ export const checkout = {
     cycleValue: (days: number) => `${days} ngày`,
     benefitsTitle: 'Quyền lợi gói',
     benefits: {
-      videoCredits: (credits: string, shots: number) => `${credits} Điểm tạo video / chu kỳ (~${shots} cú máy)`,
+      videoCredits: (credits: string, shots: number) => `${credits} Điểm sáng tạo / chu kỳ (~${shots} cú máy)`,
       projects: (count: number) => `${count} dự án hoạt động cùng lúc`,
       storyWords: (words: string) => `Truyện tối đa ${words} từ`,
       aiChats: (count: number) => `${count} lượt AI biên tập / ngày`,

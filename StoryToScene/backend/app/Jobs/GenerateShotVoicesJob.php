@@ -3,6 +3,9 @@
 namespace App\Jobs;
 
 use App\Models\AiJob;
+use App\Models\AiModel;
+use App\Models\CreditReservation;
+use App\Services\Billing\CreditWalletService;
 use App\Services\Storyboard\VoiceService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -35,6 +38,18 @@ class GenerateShotVoicesJob implements ShouldQueue
             'ai_job_id' => $this->aiJobId,
             'error' => $e->getMessage(),
         ]);
+
+        $reservation = CreditReservation::where('ai_job_id', $this->aiJobId)->first();
+        if ($reservation && $reservation->status === 'holding') {
+            try {
+                app(CreditWalletService::class)->releaseCredits($reservation, AiModel::TASK_TTS);
+            } catch (Throwable $releaseError) {
+                Log::error('Không thể hoàn trả Điểm đặt cọc khi job lồng tiếng thất bại.', [
+                    'ai_job_id' => $this->aiJobId,
+                    'error' => $releaseError->getMessage(),
+                ]);
+            }
+        }
 
         $aiJob = AiJob::find($this->aiJobId);
         if (! $aiJob || in_array($aiJob->status, ['COMPLETED', 'FAILED'], true)) {

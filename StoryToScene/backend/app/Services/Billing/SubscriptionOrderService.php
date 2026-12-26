@@ -28,6 +28,7 @@ class SubscriptionOrderService
 
     public function __construct(
         private readonly CreditWalletService $creditWalletService,
+        private readonly ?CreditPurchaseService $creditPurchaseService = null,
     ) {}
 
     /**
@@ -367,7 +368,21 @@ class SubscriptionOrderService
             return $result;
         }
 
-        // 3. Trích xuất order_code chuẩn (chỉ chữ hoa + số, vd. STS1042)
+        // 3. Trích xuất mã đơn gói tháng (STS...) hoặc mã đơn nạp lẻ Credit (TOP...)
+        $topupCode = $this->extractTopupOrderCode($tx);
+        if ($orderCode === null && $topupCode !== null) {
+            $topupResult = ($this->creditPurchaseService ?? app(CreditPurchaseService::class))->processWebhookTransaction(
+                $sanitizedPayload,
+                $transactionCode,
+                $topupCode,
+                $transferAmount,
+                $ipAddress
+            );
+            $this->recordWebhookLog($tx, $sanitizedPayload, $ipAddress, $transactionCode, $topupCode, null, $transferAmount, $topupResult['status']);
+
+            return $topupResult;
+        }
+
         if ($orderCode === null) {
             $result = ['status' => 'ignored_no_order_code'];
             $this->recordWebhookLog($tx, $sanitizedPayload, $ipAddress, $transactionCode, null, null, $transferAmount, $result['status']);
@@ -772,7 +787,7 @@ class SubscriptionOrderService
                 ? "Gia hạn gói {$plan->name} thành công"
                 : "Kích hoạt gói {$plan->name} thành công",
             'message' => sprintf(
-                'Đơn hàng %s đã được thanh toán (%s đ). Tài khoản đã được cộng +%s Điểm tạo video (hạn dùng đến %s).',
+                'Đơn hàng %s đã được thanh toán (%s đ). Tài khoản đã được cộng +%s Điểm sáng tạo (hạn dùng đến %s).',
                 $order->order_code,
                 number_format((int) round($receivedAmount), 0, ',', '.'),
                 number_format($creditsAdded, 0, ',', '.'),
@@ -1153,6 +1168,27 @@ class SubscriptionOrderService
     {
         $prefix = $this->normalizedOrderPrefix();
         $pattern = '/(?<![A-Z0-9])('.preg_quote($prefix, '/').'[0-9]{1,20})(?![A-Z0-9])/i';
+
+        foreach (['code', 'content', 'description'] as $field) {
+            $raw = $tx[$field] ?? null;
+            if (! is_string($raw) || trim($raw) === '') {
+                continue;
+            }
+
+            if (preg_match($pattern, $raw, $matches) === 1) {
+                return strtoupper($matches[1]);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $tx
+     */
+    private function extractTopupOrderCode(array $tx): ?string
+    {
+        $pattern = '/(?<![A-Z0-9])('.preg_quote(CreditPurchaseService::ORDER_PREFIX, '/').'[0-9]{1,20})(?![A-Z0-9])/i';
 
         foreach (['code', 'content', 'description'] as $field) {
             $raw = $tx[$field] ?? null;

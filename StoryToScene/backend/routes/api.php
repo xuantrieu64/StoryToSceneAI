@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\Admin\AdminAiManagementController;
 use App\Http\Controllers\Api\Admin\AdminPlanController;
 use App\Http\Controllers\Api\Admin\AdminStorytellingStyleController;
 use App\Http\Controllers\Api\Admin\AdminSubscriptionController;
@@ -13,9 +14,11 @@ use App\Http\Controllers\Api\Admin\BlogUploadController;
 use App\Http\Controllers\Api\AuthController as AdminAuthController;
 use App\Http\Controllers\Api\Blog\PublicBlogController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\Billing\CreditPurchaseController;
 use App\Http\Controllers\Plan\PlanController;
 use App\Http\Controllers\Project\AiJobController;
 use App\Http\Controllers\Project\CharacterController;
+use App\Http\Controllers\Project\FinalVideoController;
 use App\Http\Controllers\Project\FrameController;
 use App\Http\Controllers\Project\ProjectController;
 use App\Http\Controllers\Project\ScriptAssistantController;
@@ -40,7 +43,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:auth-login');
         Route::post('/google', [AuthController::class, 'googleLogin'])->middleware('throttle:auth-google');
 
-        // 2FA challenge (dùng challenge token)
+        // 2FA challenge (chỉ cho token challenge truy cập 3 route verify/resend/cancel + logout)
         Route::middleware('auth:sanctum')->group(function () {
             Route::post('/2fa/verify', [AuthController::class, 'verifyTwoFactor'])
                 ->middleware('throttle:auth-two-factor-verify');
@@ -48,7 +51,12 @@ Route::prefix('v1')->group(function () {
                 ->middleware('throttle:auth-two-factor-resend');
             Route::post('/2fa/cancel', [AuthController::class, 'cancelTwoFactor'])
                 ->middleware('throttle:auth-two-factor-verify');
+            Route::post('/logout', [AuthController::class, 'logout'])
+                ->middleware('throttle:auth-logout');
+        });
 
+        // Các route quản lý 2FA & heartbeat bắt buộc phiên đăng nhập đầy đủ (chặn challenge token)
+        Route::middleware(['auth:sanctum', 'full_session'])->group(function () {
             Route::post('/2fa/enable/request', [AuthController::class, 'requestEnableTwoFactor'])
                 ->middleware('throttle:auth-two-factor-enable');
             Route::post('/2fa/enable/confirm', [AuthController::class, 'confirmEnableTwoFactor'])
@@ -60,19 +68,31 @@ Route::prefix('v1')->group(function () {
             Route::post('/2fa/recovery-codes/regenerate', [AuthController::class, 'regenerateRecoveryCodes'])
                 ->middleware('throttle:auth-two-factor-recovery-codes');
 
-            Route::post('/logout', [AuthController::class, 'logout'])
-                ->middleware('throttle:auth-logout');
             Route::post('/heartbeat', [AuthController::class, 'heartbeat'])
                 ->middleware('throttle:60,1');
         });
     });
 
     Route::get('/me', [AuthController::class, 'me'])
-        ->middleware(['auth:sanctum', 'throttle:auth-me']);
+        ->middleware(['auth:sanctum', 'full_session', 'throttle:auth-me']);
 
     Route::get('/plans', [PlanController::class, 'index']);
+    Route::get('/credit-packages', [CreditPurchaseController::class, 'packages']);
 
-    Route::prefix('subscriptions')->middleware('auth:sanctum')->group(function () {
+    Route::prefix('credits')->middleware(['auth:sanctum', 'full_session'])->group(function () {
+        Route::get('/orders', [CreditPurchaseController::class, 'index'])
+            ->middleware('throttle:subscription-poll');
+        Route::post('/orders', [CreditPurchaseController::class, 'store'])
+            ->middleware('throttle:subscription-orders');
+        Route::get('/orders/{order}', [CreditPurchaseController::class, 'show'])
+            ->whereNumber('order')
+            ->middleware('throttle:subscription-poll');
+        Route::post('/orders/{order}/cancel', [CreditPurchaseController::class, 'cancel'])
+            ->whereNumber('order')
+            ->middleware('throttle:subscription-orders');
+    });
+
+    Route::prefix('subscriptions')->middleware(['auth:sanctum', 'full_session'])->group(function () {
         Route::get('/orders', [SubscriptionController::class, 'index'])
             ->middleware('throttle:subscription-poll');
         Route::post('/orders', [SubscriptionController::class, 'store'])
@@ -88,7 +108,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/webhooks/vietqr', [VietQrWebhookController::class, 'handle'])
         ->middleware('throttle:vietqr-webhook');
 
-    Route::prefix('projects')->middleware('auth:sanctum')->group(function () {
+    Route::prefix('projects')->middleware(['auth:sanctum', 'full_session'])->group(function () {
         Route::get('/', [ProjectController::class, 'index']);
         Route::post('/', [ProjectController::class, 'store']);
         Route::get('/{project}', [ProjectController::class, 'show']);
@@ -98,6 +118,7 @@ Route::prefix('v1')->group(function () {
 
         Route::get('/{project}/story', [StoryController::class, 'show']);
         Route::put('/{project}/story/source', [StoryController::class, 'saveSource']);
+        Route::post('/{project}/story/generate-from-idea', [StoryController::class, 'generateFromIdea']);
         Route::post('/{project}/story/import', [StoryController::class, 'import']);
         Route::post('/{project}/story/analyze', [StoryController::class, 'analyze']);
         Route::patch('/{project}/chapters/{chapter}', [StoryController::class, 'updateChapter']);
@@ -115,6 +136,8 @@ Route::prefix('v1')->group(function () {
 
         Route::get('/{project}/scripts', [ScriptController::class, 'index']);
         Route::post('/{project}/scripts', [ScriptController::class, 'store']);
+        Route::get('/{project}/scripts/{episode}', [ScriptController::class, 'show']);
+        Route::match(['put', 'patch'], '/{project}/scripts/{episode}', [ScriptController::class, 'update']);
         Route::post('/{project}/scripts/bulk', [ScriptController::class, 'bulkStore']);
         Route::post('/{project}/scripts/bulk-delete', [ScriptController::class, 'bulkDestroy']);
         Route::delete('/{project}/scripts/{episode}', [ScriptController::class, 'destroy']);
@@ -141,11 +164,16 @@ Route::prefix('v1')->group(function () {
         Route::post('/{project}/episodes/{episode}/voice/generate', [VoiceController::class, 'generate']);
 
         Route::post('/{project}/episodes/{episode}/video/generate', [VideoController::class, 'generate']);
+        Route::post('/{project}/episodes/{episode}/shots/{shotNumber}/video/select', [VideoController::class, 'selectVariant']);
+        Route::get('/{project}/episodes/{episode}/video/exports', [FinalVideoController::class, 'index']);
+        Route::post('/{project}/episodes/{episode}/video/export', [FinalVideoController::class, 'store']);
+        Route::get('/{project}/episodes/{episode}/video/exports/{render}', [FinalVideoController::class, 'show']);
 
         Route::get('/{project}/ai-jobs/{aiJob}', [AiJobController::class, 'show'])->whereUuid('aiJob');
     });
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'full_session'])->group(function () {
+        Route::get('/video-models', [VideoController::class, 'models']);
         Route::get('/visual-styles', [VisualStyleController::class, 'index']);
         Route::get('/storytelling-styles', [StorytellingStyleController::class, 'index']);
     });
@@ -165,8 +193,11 @@ Route::get('/health', function () {
 Route::prefix('auth')->group(function () {
     Route::post('/login', [AdminAuthController::class, 'login'])->middleware('throttle:20,1');
     Route::middleware('auth:sanctum')->group(function () {
-        Route::get('/me', [AdminAuthController::class, 'me']);
+        Route::post('/2fa/verify', [AdminAuthController::class, 'verifyTwoFactor'])->middleware('throttle:auth-two-factor-verify');
         Route::post('/logout', [AdminAuthController::class, 'logout']);
+    });
+    Route::middleware(['auth:sanctum', 'full_session', 'admin'])->group(function () {
+        Route::get('/me', [AdminAuthController::class, 'me']);
         Route::post('/heartbeat', [AdminAuthController::class, 'heartbeat'])->middleware('throttle:60,1');
     });
 });
@@ -305,3 +336,40 @@ Route::prefix('admin/subscriptions')
 Route::get('/admin/webhook-logs', [AdminWebhookLogController::class, 'index'])
     ->middleware(['auth:sanctum', 'admin'])
     ->name('admin.webhook-logs.index');
+
+/* -------------------- Hệ thống AI, Credit & Hạn mức – quản trị ------------ */
+
+Route::prefix('admin/ai')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.ai.')
+    ->group(function () {
+        Route::get('/settings', [AdminAiManagementController::class, 'settings'])->name('settings');
+        Route::put('/settings', [AdminAiManagementController::class, 'updateSettings'])->name('settings.update');
+
+        Route::get('/providers', [AdminAiManagementController::class, 'providers'])->name('providers.index');
+        Route::put('/providers/{provider}', [AdminAiManagementController::class, 'updateProvider'])->whereNumber('provider')->name('providers.update');
+        Route::patch('/providers/{provider}/toggle', [AdminAiManagementController::class, 'toggleProvider'])->whereNumber('provider')->name('providers.toggle');
+        Route::post('/providers/{provider}/reset-budget', [AdminAiManagementController::class, 'resetProviderBudget'])->whereNumber('provider')->name('providers.reset-budget');
+
+        Route::get('/models', [AdminAiManagementController::class, 'models'])->name('models.index');
+        Route::post('/models', [AdminAiManagementController::class, 'storeModel'])->name('models.store');
+        Route::put('/models/{model}', [AdminAiManagementController::class, 'updateModel'])->whereNumber('model')->name('models.update');
+        Route::patch('/models/{model}/toggle', [AdminAiManagementController::class, 'toggleModel'])->whereNumber('model')->name('models.toggle');
+        Route::patch('/models/{model}/set-default', [AdminAiManagementController::class, 'setDefaultModel'])->whereNumber('model')->name('models.set-default');
+        Route::delete('/models/{model}', [AdminAiManagementController::class, 'destroyModel'])->whereNumber('model')->name('models.destroy');
+
+        Route::get('/usage', [AdminAiManagementController::class, 'usage'])->name('usage');
+        Route::get('/reservations', [AdminAiManagementController::class, 'reservations'])->name('reservations.index');
+        Route::post('/reservations/reconcile', [AdminAiManagementController::class, 'reconcileReservations'])->name('reservations.reconcile');
+        Route::post('/reservations/{reservation}/release', [AdminAiManagementController::class, 'releaseReservation'])->name('reservations.release');
+    });
+
+Route::prefix('admin/credits')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->name('admin.credits.')
+    ->group(function () {
+        Route::get('/transactions', [AdminAiManagementController::class, 'creditTransactions'])->name('transactions');
+        Route::get('/packages', [AdminAiManagementController::class, 'creditPackages'])->name('packages');
+        Route::post('/packages', [AdminAiManagementController::class, 'storeCreditPackage'])->name('packages.store');
+        Route::put('/packages/{package}', [AdminAiManagementController::class, 'updateCreditPackage'])->whereNumber('package')->name('packages.update');
+    });

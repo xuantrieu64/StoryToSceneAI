@@ -34,6 +34,7 @@ export type User = {
   email: string
   avatar_url: string | null
   role: string
+  has_password?: boolean
   two_factor_enabled: boolean
   two_factor_recovery_codes_remaining: number
   wallet?: CreditWallet | null

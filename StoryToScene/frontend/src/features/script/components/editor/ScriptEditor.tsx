@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { FileText, Plus } from 'lucide-react'
+import { Check, CloudAlert, FileText, LoaderCircle, Plus } from 'lucide-react'
 import { toast } from 'sonner'
+import { isApiError } from '@/lib/api'
+import { scriptService } from '@/services/scriptService'
 import {
   blocksFromScript,
   convertBlock,
@@ -60,6 +62,69 @@ export function ScriptEditor({ projectId, script, scripts }: ScriptEditorProps) 
     ensureBaseline(projectId, script.id, blocks.filter((block) => !isEmptyBlock(block)), script.updatedAt),
   )
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const saveTimerRef = useRef<number | null>(null)
+  const pendingPayloadRef = useRef<{ content: string; blocks: ScriptBlock[] } | null>(null)
+  const unmountedRef = useRef(false)
+
+  async function flushServerSave(payloadOverride?: { content: string; blocks: ScriptBlock[] }) {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    const payload = payloadOverride ?? pendingPayloadRef.current
+    if (!payload) return
+    pendingPayloadRef.current = null
+    if (!unmountedRef.current) setSyncStatus('saving')
+    try {
+      await scriptService.update(projectId, script.id, {
+        title: script.title,
+        content: payload.content,
+        blocks: payload.blocks,
+      })
+      if (!unmountedRef.current) setSyncStatus('saved')
+    } catch (error) {
+      if (!unmountedRef.current) {
+        setSyncStatus('error')
+        toast.error(isApiError(error) ? error.message : t.script.saveFailed)
+      }
+    }
+  }
+
+  function scheduleServerSave(content: string, cleanBlocks: ScriptBlock[], immediate = false) {
+    pendingPayloadRef.current = { content, blocks: cleanBlocks }
+    if (immediate) {
+      void flushServerSave()
+      return
+    }
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current)
+    }
+    setSyncStatus('saving')
+    saveTimerRef.current = window.setTimeout(() => {
+      void flushServerSave()
+    }, 350)
+  }
+
+  useEffect(() => {
+    unmountedRef.current = false
+    return () => {
+      unmountedRef.current = true
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = null
+      }
+      if (pendingPayloadRef.current) {
+        const payload = pendingPayloadRef.current
+        pendingPayloadRef.current = null
+        void scriptService.update(projectId, script.id, {
+          title: script.title,
+          content: payload.content,
+          blocks: payload.blocks,
+        }).catch(() => undefined)
+      }
+    }
+  }, [projectId, script.id, script.title])
 
   const groups = groupByScene(blocks)
   const sceneGroups = groups.filter((group) => group.scene)
@@ -86,9 +151,12 @@ export function ScriptEditor({ projectId, script, scripts }: ScriptEditorProps) 
     const saved = saveScriptBlocks(projectId, script.id, next)
     if (!saved) {
       toast.error(t.script.saveFailed, { description: t.script.storageFull })
-    } else if (recordAs) {
-      // Nội dung không đổi (vd. vừa thêm một dòng trống) → recordVersion không tạo bản mới
-      setHistory(recordVersion(projectId, script.id, saved.blocks ?? [], { source: recordAs, sessionId: sessionId.current }))
+    } else {
+      scheduleServerSave(saved.content, saved.blocks ?? [], recordAs === false)
+      if (recordAs) {
+        // Nội dung không đổi (vd. vừa thêm một dòng trống) → recordVersion không tạo bản mới
+        setHistory(recordVersion(projectId, script.id, saved.blocks ?? [], { source: recordAs, sessionId: sessionId.current }))
+      }
     }
     return true
   }
@@ -271,9 +339,33 @@ export function ScriptEditor({ projectId, script, scripts }: ScriptEditorProps) 
           <ReadingView blocks={blocks} />
         ) : (
           <>
-            <p className="mb-4 mt-0 text-xs leading-5 text-[#9ca3af] max-[560px]:hidden">
-              {e.helpClick} · <Kbd>Enter</Kbd> {e.helpEnter} · <Kbd>Shift+Enter</Kbd> {e.helpShiftEnter} · <Kbd>Esc</Kbd> {e.helpEsc} · {e.helpLabel}
-            </p>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs leading-5 text-[#9ca3af]">
+              <p className="m-0 max-[560px]:hidden">
+                {e.helpClick} · <Kbd>Enter</Kbd> {e.helpEnter} · <Kbd>Shift+Enter</Kbd> {e.helpShiftEnter} · <Kbd>Esc</Kbd> {e.helpEsc} · {e.helpLabel}
+              </p>
+              {syncStatus !== 'idle' && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium">
+                  {syncStatus === 'saving' && (
+                    <>
+                      <LoaderCircle aria-hidden="true" className="size-3 animate-spin text-[#6b7280]" />
+                      Đang lưu...
+                    </>
+                  )}
+                  {syncStatus === 'saved' && (
+                    <>
+                      <Check aria-hidden="true" className="size-3 text-[#198c22]" />
+                      <span className="text-[#198c22]">Đã lưu</span>
+                    </>
+                  )}
+                  {syncStatus === 'error' && (
+                    <>
+                      <CloudAlert aria-hidden="true" className="size-3 text-[#dc2626]" />
+                      <span className="text-[#dc2626]">Lỗi đồng bộ máy chủ</span>
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
             <div className="flex flex-col gap-9">
               {groups.map((group) => (
                 <section className="flex scroll-mt-40 flex-col gap-2.5" id={group.scene ? `scene-${group.scene.id}` : undefined} key={group.scene?.id ?? 'intro'}>

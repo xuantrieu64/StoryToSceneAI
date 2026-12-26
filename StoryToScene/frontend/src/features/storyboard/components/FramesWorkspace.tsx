@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Image as ImageIcon, ImagePlus, LoaderCircle, PencilLine, RefreshCw, TriangleAlert, Users } from 'lucide-react'
 import { TierToggle } from '@/features/characters/components/TierToggle'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
@@ -26,6 +26,8 @@ type FramesWorkspaceProps = {
   onQuotaChange?: (quota: ImageQuotaSummary) => void
   /** Tạo (hoặc tạo lại) ảnh cho các cú máy. */
   onGenerate: (shotNumbers: number[]) => void
+  /** Chọn lại biến thể khung hình đã tạo cho một cú máy. */
+  onSelectVariant?: (shotNumber: number, variantId: string) => Promise<void> | void
   /** Mở hộp sửa chi tiết cú máy (đổi mô tả, tải ảnh…). */
   onEditShot: (shotNumber: number) => void
   /** Nhân vật thay đổi (thêm / sửa / xóa / ảnh mẫu) → đọc lại dữ liệu. */
@@ -38,8 +40,9 @@ type FramesWorkspaceProps = {
  * Bước 6 – Khung hình (dùng chung cho tab "Khung hình" ở mục 5 và mục 6 trên Sidebar):
  * chọn chất lượng · nhân vật & ảnh mẫu · tiến độ · thẻ khung hình theo cảnh / cú máy của bảng phân cảnh.
  */
-export function FramesWorkspace({ projectId, storyboard, now, tier, quota, characterAssets, charactersLoading = false, generating = false, progress = null, onTierChange, onCharacterAssetsChange, onQuotaChange, onGenerate, onEditShot, onCharactersChanged, onShotCharactersChange }: FramesWorkspaceProps) {
+export function FramesWorkspace({ projectId, storyboard, now, tier, quota, characterAssets, charactersLoading = false, generating = false, progress = null, onTierChange, onCharacterAssetsChange, onQuotaChange, onGenerate, onSelectVariant, onEditShot, onCharactersChanged, onShotCharactersChange }: FramesWorkspaceProps) {
   const t = useT()
+  const [selectingShot, setSelectingShot] = useState<number | null>(null)
   const stats = frameStats(storyboard, now)
   const tierLabel = generationTierLabel(tier).toLocaleLowerCase('vi')
   const remaining = quota ? quota[tier].remaining : remainingToday(tier)
@@ -155,7 +158,20 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, quota, chara
                     now={now}
                     onEdit={() => onEditShot(shot.number)}
                     onGenerate={() => onGenerate([shot.number])}
+                    onSelectVariant={
+                      onSelectVariant
+                        ? async (variantId) => {
+                            setSelectingShot(shot.number)
+                            try {
+                              await onSelectVariant(shot.number, variantId)
+                            } finally {
+                              setSelectingShot((curr) => (curr === shot.number ? null : curr))
+                            }
+                          }
+                        : undefined
+                    }
                     queuePosition={queue.indexOf(shot.number) + 1}
+                    selectingVariant={selectingShot === shot.number}
                     shot={shot}
                     tierLabel={tierLabel}
                   />
@@ -169,7 +185,17 @@ export function FramesWorkspace({ projectId, storyboard, now, tier, quota, chara
   )
 }
 
-type FrameCardProps = { shot: Shot; heading: string; now: number; tierLabel: string; queuePosition: number; onGenerate: () => void; onEdit: () => void }
+type FrameCardProps = {
+  shot: Shot
+  heading: string
+  now: number
+  tierLabel: string
+  queuePosition: number
+  selectingVariant: boolean
+  onGenerate: () => void
+  onEdit: () => void
+  onSelectVariant?: (variantId: string) => void
+}
 
 /** Nhãn: `t.storyboard.frames.status[status]`. */
 const STATUS_CHIP: Record<FrameStatus, { className: string }> = {
@@ -181,7 +207,7 @@ const STATUS_CHIP: Record<FrameStatus, { className: string }> = {
 }
 
 /** Thẻ khung hình của một cú máy – trạng thái riêng: chưa tạo · chờ · đang tạo (tiến độ) · đã có ảnh · lỗi. */
-function FrameCard({ shot, heading, now, tierLabel, queuePosition, onGenerate, onEdit }: FrameCardProps) {
+function FrameCard({ shot, heading, now, tierLabel, queuePosition, selectingVariant, onGenerate, onEdit, onSelectVariant }: FrameCardProps) {
   const t = useT()
   const status: FrameStatus = shot.image ? 'ready' : frameStatus(shot, now)
   const busy = status === 'queued' || status === 'generating'
@@ -249,6 +275,37 @@ function FrameCard({ shot, heading, now, tierLabel, queuePosition, onGenerate, o
       <p className="mb-0 mt-2.5 line-clamp-2 px-1 text-[13px] leading-5 text-[#1f2937]" title={shot.description}>
         {shot.description}
       </p>
+
+      {shot.imageVariants && shot.imageVariants.length > 1 && onSelectVariant && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1">
+          <span className="text-[11px] font-medium text-[#6b7280]">{t.storyboard.frames.variantsLabel}</span>
+          {shot.imageVariants.map((variant, idx) => {
+            const isActive = shot.activeImageVariantId
+              ? shot.activeImageVariantId === variant.id
+              : shot.image === variant.imageUrl
+            return (
+              <button
+                aria-label={t.storyboard.frames.variantOption(idx + 1, variant.tier)}
+                aria-pressed={isActive}
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-md border p-0.5 pr-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+                  isActive
+                    ? 'border-[#39b536] bg-[#ecf8eb] text-[#198c22] ring-1 ring-[#39b536]/30'
+                    : 'border-[#e5e7eb] bg-[#f9fafb] text-[#4b5563] hover:border-[#b9e3b6] hover:bg-white',
+                )}
+                disabled={selectingVariant || busy}
+                key={variant.id}
+                onClick={() => !isActive && onSelectVariant(variant.id)}
+                title={t.storyboard.frames.variantOption(idx + 1, variant.tier)}
+                type="button"
+              >
+                <img alt="" className="h-5 w-8 rounded-xs object-cover" src={variant.imageUrl} />
+                <span>v{idx + 1}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       <div className="mt-auto flex items-center justify-between gap-2 px-1 pt-2.5">
         <span className={cn('inline-flex h-5 shrink-0 items-center rounded px-1.5 text-[11px] font-medium', STATUS_CHIP[status].className)}>

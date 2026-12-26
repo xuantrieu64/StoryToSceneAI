@@ -47,9 +47,11 @@ class AiJobController extends Controller
                         ->with([
                             'shots' => fn ($q) => $q->orderBy('order_index'),
                             'shots.scene',
-                            'shots.assets',
+                            'shots.assets.approvedImage',
                             'shots.activeImageVariant',
-                            'shots.activeVideoVariant',
+                            'shots.imageVariants',
+                            'shots.activeVideoVariant.aiModel.provider',
+                            'shots.videoVariants.aiModel.provider',
                             'shots.activeAudio.voice',
                         ])
                         ->first();

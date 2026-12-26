@@ -4,6 +4,7 @@ namespace App\Services\Ai;
 
 use App\Exceptions\QuotaExceededException;
 use App\Models\ActivityLog;
+use App\Models\AiModel;
 use App\Models\Plan;
 use App\Models\UsageLog;
 use App\Models\User;
@@ -12,12 +13,15 @@ use App\Models\UserSubscription;
 use App\Services\Billing\CreditWalletService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class AiQuotaService
 {
     public function __construct(
         private readonly CreditWalletService $creditWalletService,
+        private readonly ?ProviderGuardService $providerGuard = null,
+        private readonly ?PricingService $pricingService = null,
     ) {}
 
     /**
@@ -99,6 +103,7 @@ class AiQuotaService
 
             if ($activePaidSub !== null && $activePaidSub->plan !== null) {
                 $activePlan = $activePaidSub->plan;
+                $previousCycleEnd = $lockedQuota->cycle_end_date?->toDateString() ?? $today;
                 $subEnd = CarbonImmutable::instance($activePaidSub->end_date);
                 $cycleDays = min(30, max(1, (int) ($activePlan->duration_days ?: 30)));
                 $nextCycleEnd = CarbonImmutable::parse($today)->addDays($cycleDays);
@@ -110,6 +115,15 @@ class AiQuotaService
                     'cycle_start_date' => $today,
                     'cycle_end_date' => $cappedCycleEnd->toDateString(),
                 ]);
+
+                if ((int) $activePlan->included_video_credits > 0) {
+                    $rolloverKey = sprintf('plan_cycle_rollover_sub_%d_prev_%s', $activePaidSub->id, $previousCycleEnd);
+                    $this->creditWalletService->grantCycleRolloverCreditsInTransaction($user, $activePlan, $rolloverKey);
+
+                    if ($user->relationLoaded('creditWallet')) {
+                        $user->creditWallet?->refresh();
+                    }
+                }
 
                 return $lockedQuota->fresh(['currentPlan']);
             }
@@ -170,10 +184,17 @@ class AiQuotaService
 
     /**
      * Kiểm tra lượt AI Chat còn lại trong ngày (theo plans.daily_ai_chats_limit).
+     * Quy ước: >0 kiểm tra theo hạn mức ngày; =0 khóa tính năng chat; =-1 không giới hạn.
      */
     public function ensureCanChat(User $user): array
     {
         $info = $this->resolveQuota($user);
+
+        if ($info['limit'] === 0) {
+            throw new QuotaExceededException(
+                "Gói {$info['plan']?->name} hiện không hỗ trợ AI Chat. Vui lòng nâng cấp gói để sử dụng."
+            );
+        }
 
         if ($info['limit'] > 0 && $info['used'] >= $info['limit']) {
             throw new QuotaExceededException(
@@ -185,7 +206,7 @@ class AiQuotaService
     }
 
     /**
-     * Trừ 1 lượt AI Chat sau khi AI sinh câu trả lời thành công.
+     * Trừ 1 lượt AI Chat sau khi AI sinh câu trả lời thành công và ghi chi phí gốc vào ai_usage_logs (0 Credit user).
      */
     public function consumeChatTurn(User $user, ?int $projectId = null, array $meta = []): array
     {
@@ -213,12 +234,30 @@ class AiQuotaService
                 'created_at' => now(),
             ]);
 
+            if (Schema::hasTable('ai_usage_logs')) {
+                $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+                $pricing = $this->pricingService ?? app(PricingService::class);
+                $chatModel = $guard->resolveTaskModel(AiModel::TASK_CHAT, is_string($meta['model'] ?? null) ? $meta['model'] : null, 'gemini');
+                $providerCostVnd = $chatModel ? $pricing->estimateBreakdown($chatModel, 1)['provider_cost_vnd'] : 0.0;
+
+                $guard->recordUsageSuccess([
+                    'user_id' => $user->id,
+                    'project_id' => $projectId,
+                    'provider_id' => $chatModel?->provider_id,
+                    'provider_name' => $chatModel?->provider?->provider_name ?? 'gemini',
+                    'model_id' => $chatModel?->id,
+                    'task_type' => AiModel::TASK_CHAT,
+                    'credits_charged' => 0,
+                    'provider_cost_vnd' => $providerCostVnd,
+                ]);
+            }
+
             return [
                 'plan_code' => $info['plan']?->code ?? 'free',
                 'plan_name' => $info['plan']?->name ?? 'Miễn phí',
                 'daily_ai_chats_limit' => $info['limit'],
                 'used_ai_chats' => (int) $quota->used_ai_chats,
-                'remaining_ai_chats' => max(0, $info['limit'] - (int) $quota->used_ai_chats),
+                'remaining_ai_chats' => $info['limit'] < 0 ? PHP_INT_MAX : max(0, $info['limit'] - (int) $quota->used_ai_chats),
             ];
         });
     }

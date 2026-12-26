@@ -12,7 +12,7 @@ export const admin = {
   login: {
     docTitle: 'Đăng nhập quản trị | StoryToScene',
     title: 'Đăng nhập quản trị',
-    description: 'Khu vực quản lý bài viết Blog.',
+    description: 'Khu vực quản trị hệ thống StoryToScene.',
     password: 'Mật khẩu',
     submit: 'Đăng nhập',
     notAdmin: 'Tài khoản này không có quyền quản trị.',
@@ -305,7 +305,7 @@ export const admin = {
       daily_std_images_limit: { label: 'Ảnh Standard mỗi ngày', unit: 'ảnh' },
       daily_prem_images_limit: { label: 'Ảnh Premium mỗi ngày', unit: 'ảnh' },
       voice_chars_per_cycle: { label: 'Ký tự giọng đọc mỗi chu kỳ', unit: 'ký tự' },
-      included_video_credits: { label: 'Video Credits tặng kèm', unit: 'credits' },
+      included_video_credits: { label: 'Điểm sáng tạo tặng kèm', unit: 'điểm' },
     },
     form: {
       editTitle: (name: string) => `Chỉnh sửa gói “${name}”`,
@@ -914,7 +914,7 @@ export const admin = {
     },
     activateDialog: {
       title: (code: string) => `Kích hoạt thủ công đơn ${code}`,
-      description: 'Cộng Điểm tạo video vào ví và kích hoạt gói ngay trong transaction. Mọi thao tác được ghi vào ActivityLog.',
+      description: 'Cộng Điểm sáng tạo vào ví và kích hoạt gói ngay trong transaction. Mọi thao tác được ghi vào ActivityLog.',
       txCodeLabel: 'Mã giao dịch ngân hàng *',
       txCodePlaceholder: 'vd. FT2635412345 hoặc MBBANK_12345',
       amountLabel: 'Tổng số tiền thực nhận (VNĐ)',

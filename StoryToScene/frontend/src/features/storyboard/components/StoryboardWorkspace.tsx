@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useAuth } from '@/auth/useAuth'
@@ -11,6 +11,9 @@ import {
   storyboardService,
   type ApiAiJob,
   type ApiAiJobStatus,
+  type ApiChatModel,
+  type ApiFinalVideoRender,
+  type ApiVideoModel,
   type VoiceQuotaSummary,
   type VoiceWorkspaceData,
 } from '@/services/storyboardService'
@@ -22,19 +25,18 @@ import { scriptHeading, loadScripts, saveScripts, type Script } from '@/features
 import { ConfirmDeleteDialog } from '@/features/story/components/ConfirmDeleteDialog'
 import { hasScriptContent } from '../lib/build-storyboard'
 import { parseDirectorCommand } from '../lib/director-commands'
-import { pushMessage, resetConversation, updateSession, useDirectorSession } from '../lib/director-session'
+import { hydrateMessages, pushMessage, resetConversation, updateSession, useDirectorSession } from '../lib/director-session'
 import { framesDeadline, pendingShots, shotsMissingFrames } from '../lib/frames'
 import { allShots, formatDuration, loadStoryboards, replaceStoryboards, saveStoryboard, totalDuration, updateShot, type ExportSettings, type ShotPatch, type Storyboard, type VideoSettings } from '../lib/storyboard-storage'
 import {
   clipsDeadline,
   exportDeadline,
-  exportStatus,
   shotsMissingClips,
-  startExport,
+  sumShotsVideoCredits,
 } from '../lib/clips'
 import { linesToRead, voiceDeadline, voiceLines, type VoiceLine } from '../lib/voice'
 import { loadVoiceSettings, type VoiceSpeed } from '../lib/voice-settings'
-import { remainingStoryboardRuns } from '../lib/storyboard-usage'
+import { remainingStoryboardRuns, STORYBOARD_DAILY_LIMIT } from '../lib/storyboard-usage'
 import { useChatSplit } from '../lib/use-chat-split'
 import { cn } from '@/lib/utils'
 import { DirectorChat } from './DirectorChat'
@@ -48,6 +50,47 @@ const RESERVED_WIDTH = 62
 /** Thời gian giả lập cho các bước chưa nối API (video). */
 const REPLY_MS = 700
 const POLL_INTERVAL_MS = 2500
+const CHAT_MODEL_STORAGE_KEY = 'storytoscene.storyboard.chat_model'
+
+const FALLBACK_CHAT_MODELS: ApiChatModel[] = [
+  {
+    id: 'gemini-3.1-flash-lite',
+    model_code: 'gemini-3.1-flash-lite',
+    display_name: 'Gemini 3.1 Flash Lite (Nhanh · 500 lượt/ngày)',
+    is_default: true,
+    description: 'Phản hồi nhanh, ổn định cho lập phân cảnh và đạo diễn.',
+  },
+  {
+    id: 'gemini-3.5-flash-lite',
+    model_code: 'gemini-3.5-flash-lite',
+    display_name: 'Gemini 3.5 Flash Lite (Dự phòng · 500 lượt/ngày)',
+    is_default: false,
+    description: 'Model dự phòng khi model chính bận tạm thời.',
+  },
+  {
+    id: 'gemini-3.6-flash',
+    model_code: 'gemini-3.6-flash',
+    display_name: 'Gemini 3.6 Flash (Chất lượng cao · 20 lượt/ngày)',
+    is_default: false,
+    description: 'Phân tích sâu hơn; giới hạn Free Tier 20 lượt/ngày.',
+  },
+]
+
+function loadSavedChatModel(): string {
+  try {
+    return window.localStorage.getItem(CHAT_MODEL_STORAGE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function saveSelectedChatModel(code: string): void {
+  try {
+    if (code) window.localStorage.setItem(CHAT_MODEL_STORAGE_KEY, code)
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn localStorage
+  }
+}
 
 type StoryboardWorkspaceProps = {
   projectId: string
@@ -69,13 +112,14 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const t = useT()
   const dir = t.storyboard.director
   const navigate = useNavigate()
-  const { refreshCurrentUser } = useAuth()
+  const { user, refreshCurrentUser } = useAuth()
   const session = useDirectorSession(projectId)
   const [replying, setReplying] = useState(false)
   const [highlight] = useState<{ scriptId: string; shot: number } | null>(null)
   const [confirmRegenerate, setConfirmRegenerate] = useState<string | null>(null)
   const [tier, setTier] = useState<GenerationTierId>(loadSelectedTier)
   const [backendRemainingChats, setBackendRemainingChats] = useState<number | null>(null)
+  const [backendDailyAiLimit, setBackendDailyAiLimit] = useState<number | null>(null)
   const [imageQuota, setImageQuota] = useState<ImageQuotaSummary | null>(null)
   const [characterAssets, setCharacterAssets] = useState<ApiProjectAsset[]>([])
   const [charactersLoading, setCharactersLoading] = useState(true)
@@ -89,6 +133,14 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const [generatingVideos, setGeneratingVideos] = useState(false)
   const [generatingVideoShots, setGeneratingVideoShots] = useState<number[]>([])
   const [videosProgress, setVideosProgress] = useState<number | null>(null)
+  const [videoModels, setVideoModels] = useState<ApiVideoModel[]>([])
+  const [chatModels, setChatModels] = useState<ApiChatModel[]>(FALLBACK_CHAT_MODELS)
+  const [selectedChatModel, setSelectedChatModel] = useState<string>(loadSavedChatModel)
+  const [generationErrors, setGenerationErrors] = useState<Record<string, string>>({})
+  const [lastFailedAction, setLastFailedAction] = useState<
+    { type: 'generate'; scriptId: string } | { type: 'chat'; scriptId: string; text: string } | null
+  >(null)
+  const [activeFinalExport, setActiveFinalExport] = useState<ApiFinalVideoRender | null>(null)
   const unmountedRef = useRef(false)
   const pollTimersRef = useRef<Set<number>>(new Set())
   const { containerRef: splitRef, width: chatWidth, resizing: chatResizing, handleProps: splitHandleProps } = useChatSplit(RESERVED_WIDTH)
@@ -114,17 +166,28 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       .then((data) => {
         if (cancelled) return
         setBackendRemainingChats(data.quota.remaining_ai_chats)
+        setBackendDailyAiLimit(data.quota.daily_ai_chats_limit)
         publishAiChatQuota(data.quota)
+        if (data.chat_models && data.chat_models.length > 0) {
+          setChatModels(data.chat_models)
+          const saved = loadSavedChatModel()
+          const validSaved = data.chat_models.find((m) => m.model_code === saved)?.model_code
+          const defaultModel = data.chat_models.find((m) => m.is_default)?.model_code ?? data.chat_models[0].model_code
+          setSelectedChatModel(validSaved || defaultModel)
+        } else {
+          setSelectedChatModel((prev) => prev || FALLBACK_CHAT_MODELS[0].model_code)
+        }
         const existingBoards = loadStoryboards(projectId)
         const existingScripts = loadScripts(projectId)
         const existingScriptsById = new Map(existingScripts.map((s) => [s.id, s]))
 
         // Đồng bộ danh sách tập & bảng phân cảnh chuẩn theo database (loại bỏ dữ liệu cũ chỉ nằm ở localStorage)
+        const projectAspectRatio = data.project_aspect_ratio ?? '16:9'
         const nextBoards: Record<string, Storyboard> = {}
         const syncedScripts: Script[] = data.episodes.map((ep) => {
           const prev = existingScriptsById.get(ep.id)
           if (ep.storyboard) {
-            nextBoards[ep.id] = mapApiStoryboardToFrontend(ep.storyboard, prev?.scenes ? '16:9' : '16:9', existingBoards[ep.id])
+            nextBoards[ep.id] = mapApiStoryboardToFrontend(ep.storyboard, projectAspectRatio, existingBoards[ep.id])
           }
           const scenesFromBoard = ep.storyboard?.shots
             ? [...new Map(
@@ -155,11 +218,31 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
         replaceStoryboards(projectId, nextBoards)
         saveScripts(projectId, syncedScripts)
+        hydrateMessages(projectId, data.messages)
         setVersion((v) => v + 1)
+        onStoryboardsChange()
       })
       .catch(() => {
         // Fallback giữ nguyên dữ liệu local nếu chưa kết nối
       })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId])
+
+  const refreshVoiceWorkspace = useCallback((isCancelled?: () => boolean) => {
+    storyboardService
+      .getVoiceWorkspace(projectId)
+      .then((data) => {
+        if (!isCancelled?.()) setVoiceWorkspace(data)
+      })
+      .catch(() => {
+        // Bỏ qua nếu chưa tải được voice workspace
+      })
+  }, [projectId])
+
+  useEffect(() => {
+    let cancelled = false
     characterService
       .list(projectId)
       .then((res) => {
@@ -174,13 +257,21 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       .finally(() => {
         if (!cancelled) setCharactersLoading(false)
       })
+    refreshVoiceWorkspace(() => cancelled)
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, mode, refreshVoiceWorkspace])
+
+  useEffect(() => {
+    let cancelled = false
     storyboardService
-      .getVoiceWorkspace(projectId)
-      .then((data) => {
-        if (!cancelled) setVoiceWorkspace(data)
+      .getVideoModels()
+      .then((models) => {
+        if (!cancelled) setVideoModels(models)
       })
       .catch(() => {
-        // Bỏ qua nếu chưa tải được voice workspace
+        // Fallback giữ danh sách mặc định nếu chưa tải được video models
       })
     return () => {
       cancelled = true
@@ -191,11 +282,35 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
   const scripts = loadScripts(projectId)
   const storyboards = loadStoryboards(projectId)
   const episode = scripts.find((script) => script.id === session.episodeId) ?? scripts[0]
+  const activeEpisodeId = episode?.id ?? null
+
+  useEffect(() => {
+    if (!activeEpisodeId) {
+      return
+    }
+    let cancelled = false
+    storyboardService
+      .getFinalVideoExports(projectId, activeEpisodeId)
+      .then((renders) => {
+        if (!cancelled) {
+          setActiveFinalExport(renders[0] ?? null)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setActiveFinalExport(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, activeEpisodeId])
+
+  const resolvedFinalExport = activeEpisodeId ? activeFinalExport : null
   const storyboard = episode ? storyboards[episode.id] : undefined
   const generating = session.generating
   const statusOf = (scriptId: string): EpisodeStatus => (generating[scriptId] ? 'generating' : storyboards[scriptId] ? 'ready' : 'none')
   const status: EpisodeStatus = episode ? statusOf(episode.id) : 'none'
-  const remainingRuns = backendRemainingChats ?? remainingStoryboardRuns()
+  const remainingRuns = backendRemainingChats ?? user?.ai_quota?.remaining_ai_chats ?? remainingStoryboardRuns()
+  const dailyAiLimit = backendDailyAiLimit ?? user?.ai_quota?.daily_ai_chats_limit ?? STORYBOARD_DAILY_LIMIT
   // Đồng hồ chỉ chạy khi có ảnh đang tạo → thẻ chuyển Chờ tạo → Đang tạo → Có ảnh
   const now = useNow(
     Math.max(framesDeadline(storyboard), voiceDeadline(storyboard), clipsDeadline(storyboard), exportDeadline(storyboard)),
@@ -248,22 +363,37 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
   /* ------------------------------ Lập bảng phân cảnh ------------------------------ */
 
-  async function runGeneration(script: Script) {
+  async function runGeneration(script: Script, modelOverride?: string) {
+    const modelToUse = modelOverride || selectedChatModel || undefined
+    setGenerationErrors((prev) => {
+      if (!(script.id in prev)) return prev
+      const next = { ...prev }
+      delete next[script.id]
+      return next
+    })
+    setLastFailedAction(null)
     updateSession(projectId, (current) => ({ generating: { ...current.generating, [script.id]: true } }))
     try {
-      const res = await storyboardService.generate(projectId, script.id)
+      const res = await storyboardService.generate(projectId, script.id, modelToUse)
       const existing = loadStoryboards(projectId)[script.id]
       const board = mapApiStoryboardToFrontend(res.storyboard, existing?.aspectRatio ?? '16:9', existing)
       saveStoryboard(projectId, board)
       setBackendRemainingChats(res.quota.remaining_ai_chats)
+      setBackendDailyAiLimit(res.quota.daily_ai_chats_limit)
       publishAiChatQuota(res.quota)
       persistChange()
+      if (res.used_model && modelToUse && res.used_model !== modelToUse) {
+        const usedMeta = chatModels.find((m) => m.model_code === res.used_model)
+        toast.info(`Đã tự động chuyển sang model dự phòng ${usedMeta?.display_name ?? res.used_model}.`)
+      }
       say(
         dir.boardDone(scriptHeading(script), board.scenes.length, allShots(board).length, formatDuration(totalDuration(board))),
       )
       toast.success(dir.boardDoneToast(scriptHeading(script)))
     } catch (error) {
       const msg = isApiError(error) ? error.message : dir.boardFailed
+      setGenerationErrors((prev) => ({ ...prev, [script.id]: msg }))
+      setLastFailedAction({ type: 'generate', scriptId: script.id })
       say(msg, 'error')
       toast.error(msg)
     } finally {
@@ -315,11 +445,18 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       return false
     }
     persistChange()
-    void storyboardService.updateShot(projectId, episode.id, shotNumber, patch).catch((error) => {
-      if (isApiError(error)) {
-        toast.error(error.message)
-      }
-    })
+    void storyboardService
+      .updateShot(projectId, episode.id, shotNumber, patch)
+      .then((apiBoard) => {
+        const latest = loadStoryboards(projectId)[episode.id] ?? updated
+        saveStoryboard(projectId, mapApiStoryboardToFrontend(apiBoard, latest.aspectRatio, latest))
+        persistChange()
+      })
+      .catch((error) => {
+        if (isApiError(error)) {
+          toast.error(error.message)
+        }
+      })
     toast.success(dir.shotSaved(shotNumber))
     return true
   }
@@ -414,7 +551,34 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     const updated = board ? updateShot(board, shotNumber, { characters: names }) : null
     if (!updated || !saveStoryboard(projectId, updated)) return false
     persistChange()
+    void storyboardService.updateShot(projectId, episode.id, shotNumber, { characters: names })
+      .then((apiBoard) => {
+        const latest = loadStoryboards(projectId)[episode.id] ?? updated
+        saveStoryboard(projectId, mapApiStoryboardToFrontend(apiBoard, latest.aspectRatio, latest))
+        persistChange()
+      })
+      .catch((error) => {
+        if (isApiError(error)) toast.error(error.message)
+      })
     return true
+  }
+
+  /** Chọn lại biến thể khung hình đã tạo cho 1 cú máy (Bước 6). */
+  async function selectFrameVariantFor(script: Script | undefined, shotNumber: number, variantId: string) {
+    if (!script) return
+    const board = loadStoryboards(projectId)[script.id]
+    try {
+      const updatedApiBoard = await storyboardService.selectFrameVariant(projectId, script.id, shotNumber, variantId)
+      const mapped = mapApiStoryboardToFrontend(updatedApiBoard, board?.aspectRatio ?? '16:9', board)
+      saveStoryboard(projectId, mapped)
+      persistChange()
+      const targetShot = allShots(mapped).find((s) => s.number === shotNumber)
+      const versionIdx = (targetShot?.imageVariants?.findIndex((v) => v.id === variantId) ?? -1) + 1
+      toast.success(t.storyboard.frames.variantSelected(shotNumber, versionIdx > 0 ? versionIdx : 1))
+    } catch (error) {
+      const msg = isApiError(error) ? error.message : t.storyboard.frames.variantSelectFailed
+      toast.error(msg)
+    }
   }
 
   /* --------------------------------- Lồng tiếng (mục 7) --------------------------------- */
@@ -544,9 +708,31 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     return true
   }
 
+  /** Đổi người nói của một câu thoại → cập nhật speaker_name & speaker_asset_id ở backend. */
+  function saveLineSpeaker(line: VoiceLine, speakerName: string) {
+    if (!episode || line.kind !== 'dialogue') return false
+    const nextName = speakerName.trim()
+    if (!nextName) return false
+    const board = loadStoryboards(projectId)[episode.id]
+    const updated = board ? updateShot(board, line.shot.number, { character: nextName }) : null
+    if (!updated || !saveStoryboard(projectId, updated)) {
+      toast.error(t.storyboard.director.lineSaveFailed)
+      return false
+    }
+    persistChange()
+    void storyboardService
+      .updateShot(projectId, episode.id, line.shot.number, { character: nextName })
+      .then(() => refreshVoiceWorkspace())
+      .catch((error) => {
+        if (isApiError(error)) toast.error(error.message)
+      })
+    toast.success(dir.lineEdited(line.shot.number))
+    return true
+  }
+
   /* ------------------------------------ Video (mục 8) ------------------------------------ */
 
-  async function generateClips(script: Script | undefined, shotNumbers: number[]) {
+  async function generateClips(script: Script | undefined, shotNumbers: number[], modelCodeOverride?: string) {
     if (!script) return
     const board = loadStoryboards(projectId)[script.id]
     if (!board) {
@@ -564,12 +750,46 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       return
     }
 
+    const chosenModelCode =
+      modelCodeOverride
+      || board.videoSettings?.model
+      || videoModels.find((m) => m.is_configured)?.model_code
+      || videoModels[0]?.model_code
+
+    const chosenModel =
+      videoModels.find((m) => m.model_code === chosenModelCode)
+      ?? videoModels.find((m) => m.is_configured)
+      ?? videoModels[0]
+      ?? null
+    const requestedShots = shots.filter((shot) => shotNumbers.includes(shot.number))
+    const totalRequiredCredits = sumShotsVideoCredits(
+      requestedShots,
+      chosenModel,
+      user?.wallet?.video_credits_per_shot || 10,
+    )
+    if (user?.wallet && totalRequiredCredits > 0) {
+      const availableCredits =
+        user.wallet.available_credits ??
+        ((user.wallet.plan_credits ?? 0) + (user.wallet.usable_credits ?? 0))
+      if (availableCredits < totalRequiredCredits) {
+        const msg = t.storyboard.video.batchCreditsShortage(
+          requestedShots.length,
+          totalRequiredCredits,
+          availableCredits,
+          totalRequiredCredits - availableCredits,
+        )
+        say(msg, 'error')
+        toast.error(msg)
+        return
+      }
+    }
+
     setGeneratingVideos(true)
     setGeneratingVideoShots(shotNumbers)
     setVideosProgress(0)
 
     try {
-      const response = await storyboardService.generateVideos(projectId, script.id, shotNumbers)
+      const response = await storyboardService.generateVideos(projectId, script.id, shotNumbers, chosenModelCode)
       const dispatched = response.data
       void refreshCurrentUser().catch(() => undefined)
 
@@ -622,6 +842,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       if (error instanceof Error && error.message === 'POLL_CANCELLED') {
         return
       }
+      void refreshCurrentUser().catch(() => undefined)
       const msg = isApiError(error) ? error.message : dir.videoRequestError
       say(msg, 'error')
       toast.error(msg)
@@ -629,6 +850,22 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
       setGeneratingVideos(false)
       setGeneratingVideoShots([])
       setVideosProgress(null)
+    }
+  }
+
+  /** Chọn lại biến thể video đã tạo cho 1 cú máy. */
+  async function selectVideoVariantFor(script: Script | undefined, shotNumber: number, variantId: string) {
+    if (!script) return
+    const board = loadStoryboards(projectId)[script.id]
+    try {
+      const updatedApiBoard = await storyboardService.selectVideoVariant(projectId, script.id, shotNumber, variantId)
+      const mapped = mapApiStoryboardToFrontend(updatedApiBoard, board?.aspectRatio ?? '16:9', board)
+      saveStoryboard(projectId, mapped)
+      persistChange()
+      toast.success(`Đã chọn biến thể video cho cú máy ${shotNumber}.`)
+    } catch (error) {
+      const msg = isApiError(error) ? error.message : 'Không thể chọn biến thể video.'
+      toast.error(msg)
     }
   }
 
@@ -643,35 +880,75 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     persistChange()
   }
 
-  function startExportFor(script: Script | undefined, settings: ExportSettings) {
+  async function startExportFor(script: Script | undefined, settings: ExportSettings) {
     if (!script) return
     const board = loadStoryboards(projectId)[script.id]
     if (!board) return
-    if (exportStatus(board) === 'exporting') {
+    if (activeFinalExport && (activeFinalExport.render_status === 'PENDING' || activeFinalExport.render_status === 'RENDERING')) {
       toast.info(t.storyboard.director.exportBusy)
       return
     }
-    const startAt = Date.now()
-    const next = startExport(board, settings, startAt)
-    if (!saveStoryboard(projectId, next)) {
-      toast.error(t.storyboard.director.exportRequestFailed)
-      return
+
+    const qualityCode =
+      settings.quality === 'Tối đa' ? 'high' : settings.quality === 'Cao' ? 'high' : 'standard'
+    const resolutionCode = settings.resolution === '1080p' ? '1080p' : '720p'
+
+    try {
+      const res = await storyboardService.startFinalVideoExport(projectId, script.id, {
+        aspect: settings.aspect,
+        resolution: resolutionCode,
+        quality: qualityCode,
+      })
+      let current = res.data
+      setActiveFinalExport(current)
+      const totalShots = allShots(board).length
+      const readyShots = allShots(board).filter((s) => Boolean(s.clip?.videoUrl)).length
+      say(dir.exporting(scriptHeading(script), resolutionCode, settings.aspect, settings.quality, readyShots, totalShots))
+
+      while (!unmountedRef.current && (current.render_status === 'PENDING' || current.render_status === 'RENDERING')) {
+        await waitPollInterval(3000)
+        if (unmountedRef.current) return
+        current = await storyboardService.getFinalVideoExportStatus(projectId, script.id, current.id)
+        setActiveFinalExport(current)
+      }
+
+      if (current.render_status === 'COMPLETED') {
+        persistChange()
+        say(dir.exported(scriptHeading(script)))
+        toast.success(t.storyboard.director.exportedToast)
+      } else if (current.render_status === 'FAILED') {
+        const errMsg = current.error_message || t.storyboard.director.exportRequestFailed
+        say(errMsg, 'error')
+        toast.error(errMsg)
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === 'POLL_CANCELLED') {
+        return
+      }
+      const msg = isApiError(error) ? error.message : t.storyboard.director.exportRequestFailed
+      say(msg, 'error')
+      toast.error(msg)
     }
-    persistChange()
-    const job = next.exportJob!
-    say(dir.exporting(scriptHeading(script), settings.resolution, settings.aspect, settings.quality, job.clipsReady, job.clipsTotal))
-    later(() => {
-      const latest = loadStoryboards(projectId)[script.id]
-      if (!latest?.exportJob || latest.exportJob.startedAt !== job.startedAt) return
-      persistChange()
-      say(dir.exported(scriptHeading(script)))
-      toast.success(t.storyboard.director.exportedToast)
-    }, job.durationMs + 150)
   }
 
   /* ------------------------------------- Chat ------------------------------------- */
 
-  async function send(text: string) {
+  function handleSelectChatModel(code: string) {
+    setSelectedChatModel(code)
+    saveSelectedChatModel(code)
+  }
+
+  function cycleNextChatModel(): string | undefined {
+    if (chatModels.length < 2) return selectedChatModel || undefined
+    const idx = chatModels.findIndex((m) => m.model_code === selectedChatModel)
+    const next = chatModels[(idx + 1) % chatModels.length]
+    if (!next) return undefined
+    handleSelectChatModel(next.model_code)
+    toast.info(`Đã chuyển sang model ${next.display_name}`)
+    return next.model_code
+  }
+
+  async function send(text: string, modelOverride?: string) {
     pushMessage(projectId, 'user', text)
     // Lệnh áp dụng cho tập đang chọn lúc gửi
     const target = episode
@@ -725,9 +1002,12 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
     }
 
     setReplying(true)
+    setLastFailedAction(null)
     try {
-      const res = await storyboardService.chat(projectId, target.id, text)
+      const res = await storyboardService.chat(projectId, target.id, text, modelOverride || selectedChatModel || undefined)
       setBackendRemainingChats(res.quota.remaining_ai_chats)
+      setBackendDailyAiLimit(res.quota.daily_ai_chats_limit)
+      publishAiChatQuota(res.quota)
       const existingBoards = loadStoryboards(projectId)
       for (const ep of res.episodes) {
         if (ep.storyboard) {
@@ -735,14 +1015,32 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
         }
       }
       persistChange()
-      const lastAssistant = [...res.messages].reverse().find((m) => m.sender === 'assistant')
-      say(lastAssistant?.message_text ?? dir.boardUpdated)
+      if (res.messages.length > 0) {
+        hydrateMessages(projectId, res.messages)
+      } else {
+        say(dir.boardUpdated)
+      }
     } catch (error) {
       const msg = isApiError(error) ? error.message : dir.connectFailed
+      setLastFailedAction({ type: 'chat', scriptId: target.id, text })
       say(msg, 'error')
       toast.error(msg)
     } finally {
       setReplying(false)
+    }
+  }
+
+  function retryLastAction(switchModel = false) {
+    const nextModel = switchModel ? cycleNextChatModel() : selectedChatModel || undefined
+    if (lastFailedAction?.type === 'chat') {
+      const targetScript = scripts.find((s) => s.id === lastFailedAction.scriptId) ?? episode
+      if (targetScript) {
+        void send(lastFailedAction.text, nextModel)
+      }
+      return
+    }
+    if (episode) {
+      void runGeneration(episode, nextModel)
     }
   }
 
@@ -778,7 +1076,16 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
       {/* Cột chat: rộng theo thanh kéo (280–600px); màn hẹp xếp dọc, chiếm hết hàng */}
       <div className="flex w-(--chat-width) min-w-0 shrink-0 max-[900px]:h-[560px] max-[900px]:w-full max-[900px]:border-b max-[900px]:border-[#eceef1] [&>section]:flex-1">
-        <DirectorChat messages={session.messages} onSend={send} processingLabel={processingLabel} />
+        <DirectorChat
+          chatModels={chatModels}
+          messages={session.messages}
+          onRetryLast={lastFailedAction ? () => retryLastAction(false) : undefined}
+          onSelectModel={handleSelectChatModel}
+          onSend={(text) => void send(text)}
+          onSwitchModelAndRetry={lastFailedAction ? () => retryLastAction(true) : undefined}
+          processingLabel={processingLabel}
+          selectedModelCode={selectedChatModel || chatModels[0]?.model_code || ''}
+        />
       </div>
 
       {/* Thanh kéo đổi chiều rộng chat ↔ kết quả. Vùng bắt chuột rộng 12px, vạch hiển thị 1px; ẩn khi xếp dọc. */}
@@ -810,6 +1117,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
 
       <div className="flex min-w-0 flex-1 max-[900px]:min-h-[520px] [&>section]:flex-1">
         <StoryboardPanel
+          dailyLimit={dailyAiLimit}
           episode={episode}
           frames={{
             now,
@@ -823,17 +1131,33 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
               setTier(next)
               saveSelectedTier(next)
             },
-            onCharacterAssetsChange: setCharacterAssets,
+            onCharacterAssetsChange: (nextAssets) => {
+              setCharacterAssets(nextAssets)
+              refreshVoiceWorkspace()
+            },
             onQuotaChange: setImageQuota,
             onGenerateFrames: (shotNumbers) => void generateFrames(episode, shotNumbers),
-            onCharactersChanged: persistChange,
+            onSelectVariant: (shotNumber, variantId) => selectFrameVariantFor(episode, shotNumber, variantId),
+            onCharactersChanged: () => {
+              persistChange()
+              refreshVoiceWorkspace()
+            },
             onShotCharactersChange: saveShotCharacters,
           }}
           routeTab={mode === 'storyboard' ? null : mode}
+          chatModels={chatModels}
+          generationError={episode ? (generationErrors[episode.id] ?? null) : null}
           hasContent={episode ? hasScriptContent(episode) : false}
           highlightedShot={highlight && highlight.scriptId === episode?.id ? highlight.shot : null}
           onEpisodeChange={selectEpisode}
           onGenerate={() => requestGeneration(episode)}
+          onSelectChatModel={handleSelectChatModel}
+          onSwitchModelAndGenerate={() => {
+            if (!episode) return
+            const nextCode = cycleNextChatModel()
+            void runGeneration(episode, nextCode)
+          }}
+          selectedChatModel={selectedChatModel || chatModels[0]?.model_code || ''}
           onLeaveRouteTab={() => navigate(projectPaths.storyboard(projectId))}
           onOpenRouteTab={(tab) => navigate(projectPaths[tab](projectId))}
           onSaveShot={saveShotFromEditor}
@@ -843,8 +1167,11 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
             generating: generatingVideos,
             progress: videosProgress,
             generatingShotNumbers: generatingVideoShots,
-            onGenerateClips: (shotNumbers) => void generateClips(episode, shotNumbers),
-            onStartExport: (settings) => startExportFor(episode, settings),
+            videoModels,
+            activeExport: resolvedFinalExport,
+            onGenerateClips: (shotNumbers, modelCodeOverride) => void generateClips(episode, shotNumbers, modelCodeOverride),
+            onSelectVideoVariant: (shotNumber, variantId) => void selectVideoVariantFor(episode, shotNumber, variantId),
+            onStartExport: (settings) => void startExportFor(episode, settings),
             onVideoSettingsChange: saveVideoSettings,
           }}
           voice={{
@@ -855,6 +1182,7 @@ export function StoryboardWorkspace({ projectId, mode, onStoryboardsChange }: St
             activeJobId: activeVoiceJobId,
             onRead: (lines) => void readVoices(episode, lines),
             onSaveLineText: saveLineText,
+            onChangeLineSpeaker: saveLineSpeaker,
             onUpdateSetting: updateVoiceSetting,
           }}
           scripts={scripts}

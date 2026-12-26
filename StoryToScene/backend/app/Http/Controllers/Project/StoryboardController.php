@@ -23,6 +23,7 @@ class StoryboardController extends Controller
 
         return response()->json([
             'data' => [
+                'project_aspect_ratio' => $data['project_aspect_ratio'] ?? ($project->aspect_ratio ?: '16:9'),
                 'episodes' => $data['episodes']->map(fn (Episode $episode) => [
                     'id' => (string) $episode->id,
                     'episode_number' => (int) $episode->episode_number,
@@ -33,6 +34,7 @@ class StoryboardController extends Controller
                 'messages' => $data['messages'],
                 'quota' => $data['quota'],
                 'gemini_configured' => $data['gemini_configured'],
+                'chat_models' => $data['chat_models'],
             ],
         ]);
     }
@@ -48,19 +50,31 @@ class StoryboardController extends Controller
 
     public function generate(Request $request, Project $project, Episode $episode): JsonResponse
     {
+        $validated = $request->validate([
+            'model_code' => ['nullable', 'string', 'max:100'],
+        ]);
+
         try {
-            $result = $this->storyboardService->generateForEpisode($request->user(), $project, $episode);
+            $result = $this->storyboardService->generateForEpisode(
+                $request->user(),
+                $project,
+                $episode,
+                $validated['model_code'] ?? null
+            );
 
             return response()->json([
                 'message' => 'Lập bảng phân cảnh thành công.',
                 'data' => [
                     'storyboard' => new StoryboardResource($result['storyboard']),
                     'quota' => $result['quota'],
+                    'used_model' => $result['used_model'],
                 ],
             ]);
         } catch (RuntimeException $e) {
+            $isOverloaded = str_contains($e->getMessage(), 'quá tải') || str_contains($e->getMessage(), '(503)') || str_contains($e->getMessage(), '(429)');
+
             return response()->json([
-                'code' => 'gemini_error',
+                'code' => $isOverloaded ? 'gemini_overloaded' : 'gemini_error',
                 'message' => $e->getMessage(),
             ], 422);
         }
@@ -96,7 +110,8 @@ class StoryboardController extends Controller
                 $request->user(),
                 $project,
                 $episode,
-                $request->validated('message')
+                $request->validated('message'),
+                $request->validated('model_code')
             );
 
             return response()->json([

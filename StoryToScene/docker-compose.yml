@@ -32,6 +32,16 @@ services:
     depends_on:
       - app
 
+  scheduler:
+    build:
+      context: ./backend
+      target: dev
+    command: php artisan schedule:work
+    volumes:
+      - ./backend:/var/www/html
+    depends_on:
+      - app
+
   frontend:
     build: ./frontend
     environment:

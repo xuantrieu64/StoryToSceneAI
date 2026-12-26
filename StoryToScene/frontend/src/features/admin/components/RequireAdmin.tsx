@@ -25,8 +25,9 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
     return <Navigate to={`/admin/login?next=${next}`} replace />
   }
 
+  // Duy trì/kiểm tra phiên quản trị ngầm, không hiển thị màn hình chờ phiên cho người dùng
   if (session.isPending) {
-    return <div className="grid min-h-svh place-items-center bg-admin-bg text-sm text-admin-muted">{a.checkingSession}</div>
+    return null
   }
 
   if (session.isError || !session.data?.is_admin) {

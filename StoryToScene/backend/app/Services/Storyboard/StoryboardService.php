@@ -4,18 +4,23 @@ namespace App\Services\Storyboard;
 
 use App\Models\AiConversation;
 use App\Models\AiMessage;
+use App\Models\AiModel;
 use App\Models\Episode;
 use App\Models\Project;
 use App\Models\ProjectAsset;
 use App\Models\Scene;
 use App\Models\Shot;
+use App\Models\ShotImageVariant;
 use App\Models\Storyboard;
 use App\Models\User;
 use App\Services\Ai\AiQuotaService;
 use App\Services\Ai\GeminiService;
+use App\Services\Ai\ProviderGuardService;
+use App\Services\Media\CloudinaryService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class StoryboardService
@@ -23,6 +28,8 @@ class StoryboardService
     public function __construct(
         private GeminiService $geminiService,
         private AiQuotaService $aiQuotaService,
+        private CascadeCleanupService $cascadeCleanup,
+        private ?ProviderGuardService $providerGuard = null,
     ) {}
 
     public function getWorkspaceData(User $user, Project $project): array
@@ -35,9 +42,11 @@ class StoryboardService
                 'activeScriptVersion.scenes.lines' => fn ($q) => $q->orderBy('line_order'),
                 'storyboard.shots' => fn ($q) => $q->orderBy('order_index'),
                 'storyboard.shots.scene',
-                'storyboard.shots.assets',
+                'storyboard.shots.assets.approvedImage',
                 'storyboard.shots.activeImageVariant',
-                'storyboard.shots.activeVideoVariant',
+                'storyboard.shots.imageVariants',
+                'storyboard.shots.activeVideoVariant.aiModel.provider',
+                'storyboard.shots.videoVariants.aiModel.provider',
                 'storyboard.shots.activeAudio.voice',
             ])
             ->orderBy('episode_number')
@@ -57,11 +66,43 @@ class StoryboardService
             ->values();
 
         return [
+            'project_aspect_ratio' => $project->aspect_ratio ?: '16:9',
             'episodes' => $episodes,
             'messages' => $messages,
             'quota' => $this->aiQuotaService->formatQuotaSummary($user),
             'gemini_configured' => $this->geminiService->isConfigured(),
+            'chat_models' => $this->listAvailableChatModels(),
         ];
+    }
+
+    /**
+     * Danh sách các model chat / phân cảnh đang bật để người dùng chọn hoặc chuyển nhanh khi gặp quá tải.
+     *
+     * @return array<int, array{id: string, model_code: string, display_name: string, is_default: bool, description: string}>
+     */
+    public function listAvailableChatModels(): array
+    {
+        $models = AiModel::with('provider')
+            ->where('task_type', AiModel::TASK_CHAT)
+            ->where('is_active', true)
+            ->orderByDesc('is_default_for_task')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (AiModel $m) => $m->provider === null || (bool) $m->provider->is_active)
+            ->values();
+
+        return $models->map(function (AiModel $model): array {
+            $config = is_array($model->config_json) ? $model->config_json : [];
+
+            return [
+                'id' => (string) $model->id,
+                'model_code' => $model->model_code,
+                'display_name' => $model->display_name ?: $model->model_code,
+                'is_default' => (bool) $model->is_default_for_task,
+                'description' => (string) ($config['description'] ?? ''),
+            ];
+        })->all();
     }
 
     public function getEpisodeStoryboard(User $user, Project $project, Episode $episode): ?Storyboard
@@ -72,17 +113,26 @@ class StoryboardService
             ->with([
                 'shots' => fn ($q) => $q->orderBy('order_index'),
                 'shots.scene',
-                'shots.assets',
+                'shots.assets.approvedImage',
                 'shots.activeImageVariant',
-                'shots.activeVideoVariant',
+                'shots.imageVariants',
+                'shots.activeVideoVariant.aiModel.provider',
+                'shots.videoVariants.aiModel.provider',
                 'shots.activeAudio.voice',
             ])
             ->first();
     }
 
-    public function generateForEpisode(User $user, Project $project, Episode $episode): array
+    public function generateForEpisode(User $user, Project $project, Episode $episode, ?string $requestedModelCode = null): array
     {
         $this->authorizeEpisode($user, $project, $episode);
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $chatModel = $guard->resolveTaskModel(AiModel::TASK_CHAT, $requestedModelCode, 'gemini');
+        if ($chatModel !== null) {
+            $guard->ensureCanRunModel($chatModel);
+        } else {
+            $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
+        }
         $this->aiQuotaService->ensureCanChat($user);
 
         $episode->load([
@@ -98,17 +148,33 @@ class StoryboardService
         }
 
         $characterAssets = $project->assets()
-            ->where('asset_type', 'character')
+            ->whereIn('asset_type', ['character', 'prop'])
             ->get()
             ->keyBy(fn (ProjectAsset $asset) => mb_strtolower(trim($asset->name)));
 
+        $preferredCode = trim((string) ($requestedModelCode ?: $chatModel?->model_code ?: ''));
+
         $systemPrompt = $this->buildGenerateSystemPrompt($project, $episode, $scriptVersion->scenes, $characterAssets);
-        $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, [
-            [
-                'role' => 'user',
-                'text' => "Hãy lập bảng phân cảnh chi tiết cho Tập {$episode->episode_number}: {$episode->title}.",
-            ],
-        ]);
+        try {
+            $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, [
+                [
+                    'role' => 'user',
+                    'text' => "Hãy lập bảng phân cảnh chi tiết cho Tập {$episode->episode_number}: {$episode->title}.",
+                ],
+            ], $preferredCode !== '' ? $preferredCode : null);
+        } catch (\Throwable $e) {
+            $guard->recordUsageFailure([
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'provider_id' => $chatModel?->provider_id,
+                'provider_name' => $chatModel?->provider?->provider_name ?? 'gemini',
+                'model_id' => $chatModel?->id,
+                'task_type' => AiModel::TASK_CHAT,
+                'error_message' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
 
         $scenesByOrder = $scriptVersion->scenes->keyBy('scene_order');
         $defaultScene = $scriptVersion->scenes->first();
@@ -132,7 +198,8 @@ class StoryboardService
             $directorPlan,
             $characterAssets,
             $conversation,
-            $aiPayload
+            $aiPayload,
+            $chatModel
         ) {
             $storyboard = Storyboard::updateOrCreate(
                 ['episode_id' => $episode->id],
@@ -145,8 +212,7 @@ class StoryboardService
 
             $oldShotIds = $storyboard->shots()->pluck('id');
             if ($oldShotIds->isNotEmpty()) {
-                DB::table('shot_assets')->whereIn('shot_id', $oldShotIds)->delete();
-                $storyboard->shots()->delete();
+                $this->cascadeCleanup->deleteShots($oldShotIds);
             }
 
             $totalDuration = 0.0;
@@ -171,7 +237,7 @@ class StoryboardService
                     : null;
 
                 $speakerAsset = $speakerName
-                    ? $characterAssets->get(mb_strtolower($speakerName))
+                    ? $this->matchCharacterAsset($characterAssets, $speakerName, true)
                     : null;
 
                 $dialogueText = isset($item['dialogue_text']) && trim((string) $item['dialogue_text']) !== ''
@@ -195,6 +261,7 @@ class StoryboardService
                     'motion_prompt' => isset($item['motion_prompt']) ? trim((string) $item['motion_prompt']) : null,
                     'shot_size' => isset($item['shot_size']) ? mb_substr(trim((string) $item['shot_size']), 0, 30) : 'Trung cảnh',
                     'camera_movement' => isset($item['camera_movement']) ? mb_substr(trim((string) $item['camera_movement']), 0, 100) : 'Đứng yên',
+                    'transition' => isset($item['transition']) && trim((string) $item['transition']) !== '' ? mb_substr(trim((string) $item['transition']), 0, 100) : 'Cut',
                     'dialogue_kind' => $dialogueKind,
                     'speaker_asset_id' => $speakerAsset?->id,
                     'speaker_name' => $speakerName,
@@ -207,6 +274,22 @@ class StoryboardService
                 $charNames = is_array($item['character_names'] ?? null) ? $item['character_names'] : [];
                 if ($speakerName !== null && ! in_array($speakerName, $charNames, true)) {
                     $charNames[] = $speakerName;
+                }
+                // Tự động gắn thêm nhân vật/đạo cụ xuất hiện rõ trong mô tả nếu Gemini quên liệt kê vào character_names
+                $searchableText = mb_strtolower(
+                    trim((string) ($item['description'] ?? '').' '.(string) ($item['visual_prompt'] ?? '')),
+                    'UTF-8'
+                );
+                if ($searchableText !== '') {
+                    foreach ($characterAssets as $assetCandidate) {
+                        $candName = trim((string) $assetCandidate->name);
+                        if ($candName !== '' && mb_strlen($candName, 'UTF-8') >= 2) {
+                            $lowerCand = mb_strtolower($candName, 'UTF-8');
+                            if (preg_match('/(?<![\p{L}\p{N}])'.preg_quote($lowerCand, '/').'(?![\p{L}\p{N}])/u', $searchableText)) {
+                                $charNames[] = $candName;
+                            }
+                        }
+                    }
                 }
                 $this->syncShotAssets($shot, $charNames, $characterAssets);
             }
@@ -231,7 +314,7 @@ class StoryboardService
             $this->aiQuotaService->consumeChatTurn($user, $project->id, [
                 'feature' => 'storyboard_generate',
                 'episode_id' => $episode->id,
-                'model' => config('services.gemini.model'),
+                'model' => $this->geminiService->getLastUsedModel() ?: ($chatModel?->model_code ?? config('services.gemini.model')),
             ]);
 
             DB::table('activity_logs')->insert([
@@ -250,7 +333,7 @@ class StoryboardService
         $storyboard->load([
             'shots' => fn ($q) => $q->orderBy('order_index'),
             'shots.scene',
-            'shots.assets',
+            'shots.assets.approvedImage',
             'shots.activeImageVariant',
             'shots.activeVideoVariant',
             'shots.activeAudio.voice',
@@ -259,6 +342,7 @@ class StoryboardService
         return [
             'storyboard' => $storyboard,
             'quota' => $this->aiQuotaService->formatQuotaSummary($user),
+            'used_model' => $this->geminiService->getLastUsedModel() ?: ($chatModel?->model_code ?? config('services.gemini.model')),
         ];
     }
 
@@ -283,17 +367,18 @@ class StoryboardService
         }
 
         $characterAssets = $project->assets()
-            ->where('asset_type', 'character')
+            ->whereIn('asset_type', ['character', 'prop'])
             ->get()
             ->keyBy(fn (ProjectAsset $asset) => mb_strtolower(trim($asset->name)));
 
-        DB::transaction(function () use ($storyboard, $shot, $data, $characterAssets) {
+        DB::transaction(function () use ($project, $storyboard, $shot, $data, $characterAssets) {
             $updates = array_intersect_key($data, array_flip([
                 'description',
                 'visual_prompt',
                 'motion_prompt',
                 'shot_size',
                 'camera_movement',
+                'transition',
                 'dialogue_kind',
                 'speaker_name',
                 'dialogue_text',
@@ -306,8 +391,17 @@ class StoryboardService
                 $speaker = $updates['speaker_name'] ? trim((string) $updates['speaker_name']) : null;
                 $updates['speaker_name'] = $speaker;
                 $updates['speaker_asset_id'] = $speaker
-                    ? $characterAssets->get(mb_strtolower($speaker))?->id
+                    ? $this->matchCharacterAsset($characterAssets, $speaker, true)?->id
                     : null;
+            }
+
+            if (! empty($data['remove_image'])) {
+                $updates['active_image_variant_id'] = null;
+            } elseif (! empty($data['image_data_url']) && is_string($data['image_data_url'])) {
+                $uploadedVariant = $this->storeUploadedShotImage($project, $shot, $data['image_data_url']);
+                if ($uploadedVariant !== null) {
+                    $updates['active_image_variant_id'] = $uploadedVariant->id;
+                }
             }
 
             if (! empty($updates)) {
@@ -325,16 +419,25 @@ class StoryboardService
         return $storyboard->fresh([
             'shots' => fn ($q) => $q->orderBy('order_index'),
             'shots.scene',
-            'shots.assets',
+            'shots.assets.approvedImage',
             'shots.activeImageVariant',
-            'shots.activeVideoVariant',
+            'shots.imageVariants',
+            'shots.activeVideoVariant.aiModel.provider',
+            'shots.videoVariants.aiModel.provider',
             'shots.activeAudio.voice',
         ]);
     }
 
-    public function chatWithDirector(User $user, Project $project, Episode $episode, string $messageText): array
+    public function chatWithDirector(User $user, Project $project, Episode $episode, string $messageText, ?string $requestedModelCode = null): array
     {
         $this->authorizeEpisode($user, $project, $episode);
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $chatModel = $guard->resolveTaskModel(AiModel::TASK_CHAT, $requestedModelCode, 'gemini');
+        if ($chatModel !== null) {
+            $guard->ensureCanRunModel($chatModel);
+        } else {
+            $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
+        }
         $this->aiQuotaService->ensureCanChat($user);
 
         $storyboard = $episode->storyboard()
@@ -357,13 +460,33 @@ class StoryboardService
 
         $history[] = ['role' => 'user', 'text' => $messageText];
 
+        $preferredCode = trim((string) ($requestedModelCode ?: $chatModel?->model_code ?: ''));
+
         $systemPrompt = $this->buildDirectorChatSystemPrompt($project, $episode, $storyboard);
-        $aiPayload = $this->geminiService->generateStructuredScriptResponse($systemPrompt, $history);
+        try {
+            $aiPayload = $this->geminiService->generateStructuredScriptResponse(
+                $systemPrompt,
+                $history,
+                $preferredCode !== '' ? $preferredCode : null
+            );
+        } catch (\Throwable $e) {
+            $guard->recordUsageFailure([
+                'user_id' => $user->id,
+                'project_id' => $project->id,
+                'provider_id' => $chatModel?->provider_id,
+                'provider_name' => $chatModel?->provider?->provider_name ?? 'gemini',
+                'model_id' => $chatModel?->id,
+                'task_type' => AiModel::TASK_CHAT,
+                'error_message' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
 
         $reply = trim((string) ($aiPayload['reply'] ?? 'Đã cập nhật bảng phân cảnh theo yêu cầu của bạn.'));
         $shotUpdates = is_array($aiPayload['shot_updates'] ?? null) ? $aiPayload['shot_updates'] : [];
 
-        DB::transaction(function () use ($user, $project, $conversation, $messageText, $reply, $storyboard, $shotUpdates) {
+        DB::transaction(function () use ($user, $project, $conversation, $messageText, $reply, $storyboard, $shotUpdates, $chatModel) {
             AiMessage::create([
                 'conversation_id' => $conversation->id,
                 'sender' => 'user',
@@ -372,6 +495,10 @@ class StoryboardService
             ]);
 
             if ($storyboard && ! empty($shotUpdates)) {
+                $characterAssets = $project->assets()
+                    ->get(['id', 'name', 'asset_type'])
+                    ->keyBy(fn ($a) => mb_strtolower(trim((string) $a->name)));
+
                 foreach ($shotUpdates as $update) {
                     if (! is_array($update) || empty($update['shot_number'])) {
                         continue;
@@ -386,6 +513,7 @@ class StoryboardService
                         'motion_prompt',
                         'shot_size',
                         'camera_movement',
+                        'transition',
                         'dialogue_kind',
                         'speaker_name',
                         'dialogue_text',
@@ -393,6 +521,8 @@ class StoryboardService
                         'sound_fx_description',
                         'duration_seconds',
                     ]));
+
+                    $fields = $this->sanitizeShotUpdateFields($fields, $characterAssets);
                     if (! empty($fields)) {
                         $shot->update($fields);
                     }
@@ -413,18 +543,58 @@ class StoryboardService
             $this->aiQuotaService->consumeChatTurn($user, $project->id, [
                 'feature' => 'director_chat',
                 'conversation_id' => $conversation->id,
-                'model' => config('services.gemini.model'),
+                'model' => $chatModel?->model_code ?? config('services.gemini.model'),
             ]);
         });
 
         return $this->getWorkspaceData($user, $project);
     }
 
+    /**
+     * Khớp tên nhân vật/đạo cụ theo 3 tầng: khớp chính xác -> bỏ chú thích ngoặc -> khớp chuỗi con.
+     */
+    private function matchCharacterAsset(Collection $characterAssets, string $rawName, bool $charactersOnly = false): ?ProjectAsset
+    {
+        $normalized = mb_strtolower(trim($rawName), 'UTF-8');
+        if ($normalized === '') {
+            return null;
+        }
+
+        $pool = $charactersOnly
+            ? $characterAssets->filter(fn (ProjectAsset $asset) => $asset->asset_type === 'character')
+            : $characterAssets;
+
+        $exact = $pool->first(
+            fn (ProjectAsset $candidate) => mb_strtolower(trim((string) $candidate->name), 'UTF-8') === $normalized
+        );
+        if ($exact) {
+            return $exact;
+        }
+
+        // Hỗ trợ khớp an toàn khi AI viết thêm chú thích trong ngoặc, vd: "Trần Minh (lúc nhỏ)"
+        $stripped = trim((string) preg_replace('/\s*\(.*?\)\s*/u', '', $normalized));
+        if ($stripped !== '') {
+            $strippedMatch = $pool->first(
+                fn (ProjectAsset $candidate) => mb_strtolower(trim((string) $candidate->name), 'UTF-8') === $stripped
+            );
+            if ($strippedMatch) {
+                return $strippedMatch;
+            }
+        }
+
+        return $pool->first(function (ProjectAsset $candidate) use ($normalized) {
+            $candidateName = mb_strtolower(trim((string) $candidate->name), 'UTF-8');
+
+            return $candidateName !== ''
+                && (str_contains($normalized, $candidateName) || str_contains($candidateName, $normalized));
+        });
+    }
+
     private function syncShotAssets(Shot $shot, array $charNames, Collection $characterAssets): void
     {
         $assetIds = [];
         foreach ($charNames as $name) {
-            $asset = $characterAssets->get(mb_strtolower(trim((string) $name)));
+            $asset = $this->matchCharacterAsset($characterAssets, (string) $name);
             if ($asset) {
                 $assetIds[] = $asset->id;
             }
@@ -452,6 +622,7 @@ class StoryboardService
         $styleName = $project->visualStyle?->name ?? 'Điện ảnh';
         $stylePrompt = $project->visualStyle?->style_prompt ?? '';
         $storytellingName = $project->storytellingStyle?->name ?? 'Tự sự giàu cảm xúc';
+        $narrationPrompt = $project->storytellingStyle?->narration_prompt ?? '';
         $era = $project->context?->era ?? '';
         $place = $project->context?->place ?? '';
         $costume = $project->context?->costume ?? '';
@@ -459,9 +630,13 @@ class StoryboardService
         $negativePrompt = $project->context?->negative_prompt ?? '';
 
         $charsList = $characterAssets->map(function (ProjectAsset $a) {
+            $typeLabel = $a->asset_type === 'prop' ? '[Đạo cụ]' : '[Nhân vật]';
+            $anchorEn = trim((string) ($a->lock_metadata_json['anchor_traits_en'] ?? ''));
+            $anchorVi = trim((string) ($a->lock_metadata_json['anchor_traits_vi'] ?? ''));
             $visual = $a->visual_prompt ? " | Visual: {$a->visual_prompt}" : '';
+            $anchorNote = $anchorEn !== '' ? " | Fixed Anchor (EN): {$anchorEn}" : ($anchorVi !== '' ? " | Anchor: {$anchorVi}" : '');
 
-            return "- {$a->name}: {$a->description}{$visual}";
+            return "- {$typeLabel} {$a->name}: {$a->description}{$anchorNote}{$visual}";
         })->implode("\n");
 
         $scenesText = $scenes->map(function (Scene $scene) {
@@ -476,7 +651,10 @@ class StoryboardService
                 return "  [Hành động]: {$line->content}";
             })->implode("\n");
 
-            return "Cảnh {$scene->scene_order}: {$scene->title}\n{$lines}";
+            $sceneDesc = trim((string) ($scene->description ?? ''));
+            $descLine = $sceneDesc !== '' ? "\n  Mô tả bối cảnh & âm thanh cảnh: {$sceneDesc}" : '';
+
+            return "Cảnh {$scene->scene_order}: {$scene->title}{$descLine}\n{$lines}";
         })->implode("\n\n");
 
         return <<<PROMPT
@@ -486,51 +664,72 @@ Nhiệm vụ: Chuyển thể kịch bản Tập {$episode->episode_number} ("{$e
 THÔNG TIN NGỮ CẢNH 4 TẦNG CỦA DỰ ÁN:
 - Tỷ lệ khung hình: {$project->aspect_ratio}
 - Phong cách hình ảnh: {$styleName} ({$stylePrompt})
-- Phong cách kể chuyện: {$storytellingName}
+- Phong cách kể chuyện: {$storytellingName} ({$narrationPrompt})
 - Bối cảnh: Thời đại "{$era}", Địa điểm "{$place}", Trang phục "{$costume}", Kiến trúc "{$architecture}"
 - Tránh các lỗi (negative_prompt): {$negativePrompt}
-- Nhân vật đã thiết lập:
+- Nhân vật & Đạo cụ đã thiết lập (dùng CHÍNH XÁC tên dưới đây cho `character_names` nếu xuất hiện hoặc được cầm/đặt trong khung hình):
 {$charsList}
 
-NỘI DUNG KỊCH BẢN:
+NỘI DUNG KỊCH BẢN (PHẢI PHỦ ĐẦY ĐỦ MỌI CẢNH TỪ 1 ĐẾN {$scenes->count()}):
 {$scenesText}
 
-QUY TẮC PHÂN LOẠI CÚ MÁY & TÁCH BẠCH 2 LỚP PROMPT (BẮT BUỘC):
-1. Phân loại cú máy để tránh lỗi AI Video (biến dạng miệng/tay):
-   - Lời dẫn (dialogue_kind = "narration"): dùng Toàn cảnh / Trung cảnh giàu không khí + chuyển động máy chậm; nhân vật không mấp máy môi (đọc voice-over).
-   - Thoại dài (dialogue_kind = "dialogue"): ưu tiên góc máy qua vai / góc nghiêng khi đọc câu dài; chỉ dùng "Cận cảnh" cho 1-2 câu thoại đắt giá nhất cảnh.
-   - Hành động (dialogue_kind = null): giới hạn 1 chuyển động đơn giản trong 3-5 giây, tránh đám đông hỗn loạn hoặc thao tác tay phức tạp.
-2. visual_prompt (tiếng Anh thuần, dùng cho Tạo Ảnh Key-frame tĩnh):
-   - CHỈ mô tả 1 khoảnh khắc tĩnh (pose, biểu cảm, ánh sáng, góc máy, trang phục, kiến trúc, phong cách).
-   - TUYỆT ĐỐI KHÔNG chứa động từ chuyển động nối tiếp nhiều giai đoạn ("runs to door then turns back").
-3. motion_prompt (tiếng Anh thuần, dùng cho Video Image-to-Video lấy ảnh Key-frame làm khung đầu):
-   - KHÔNG lặp lại mô tả trang phục hay màu tường đã có sẵn trong ảnh.
-   - CHỈ tập trung vào 3 yếu tố ngắn gọn: (a) 1 chuyển động chủ thể liên tục (Subject Motion), (b) chuyển động vật lý môi trường (Environment Physics như mưa rơi, tóc bay, ánh nến), và (c) 1 quỹ đạo máy quay duy nhất khớp với camera_movement (Đẩy chậm vào -> Slow cinematic dolly in; Kéo ra -> Slow cinematic pull back; Lia máy -> Smooth slow horizontal pan; Máy cầm tay -> Gentle natural handheld sway; Đứng yên -> Static locked-off tripod shot).
+QUY TẮC ĐẠO DIỄN GÓC MÁY TÂM LÝ, BÁM SÁT BỐI CẢNH & TÁCH 3 LỚP PROMPT (BẮT BUỘC):
+1. Bao phủ TOÀN BỘ cảnh & không gán nhầm `scene_order`:
+   - BẮT BUỘC tạo đủ cú máy cho TẤT CẢ `scene_order` (1..{$scenes->count()}) theo đúng trình tự; KHÔNG bỏ sót dòng thoại, lời dẫn hoặc bước ngoặt nào ở giữa và cuối kịch bản.
+   - Gán chính xác `scene_order` khớp với từng Cảnh trong kịch bản; nếu cảnh dài có nhiều hành động/thoại, hãy chia thành nhiều shot liên tiếp trong cùng `scene_order` đó.
+2. Thời lượng động theo nội dung từng cú máy (`duration_seconds`, KHÔNG cào bằng 5 giây):
+   - Tính `duration_seconds` thực tế từ 2 đến 12 giây cho từng cú máy:
+     * Cú máy có `dialogue` / `narration`: độ dài thoại (~3 từ/giây) + 1.0–1.5 giây phản ứng/khoảng thở (vd: câu 6 từ -> 3s; câu 12 từ -> 5s; câu 20 từ -> 8s).
+     * Cú máy không thoại: Toàn cảnh/Viễn cảnh mở không gian -> 4–6s; Trung cảnh chuyển động -> 3–4s; Trung cận động/Cận hành động -> 2–3s; Đặc tả/Khoảng lặng -> 2s.
+3. Khóa Thời gian, Thời tiết & Chủ thể trong `visual_prompt`:
+   - Nếu cảnh diễn ra vào ban đêm/mưa (kể cả cảnh quay BÊN TRONG toa tàu hoặc phòng kín có cửa sổ): `visual_prompt` BẮT BUỘC nêu rõ ánh sáng bên ngoài (`pitch-black rainy night outside the train window, raindrops streaking across dark glass, NO daylight, warm golden interior tungsten lamp`), tuyệt đối không để AI vẽ trời sáng ban ngày.
+   - Nếu cú máy KHÔNG có nhân vật nào (`character_names: []` hoặc chỉ có đạo cụ, ví dụ toàn cảnh sân ga đêm vắng hoặc đặc tả đồng hồ/vé tàu): `visual_prompt` PHẢI bắt đầu bằng `Uninhabited` / `Empty atmospheric` hoặc `Macro close-up of ...`, ghi rõ `no people, no strangers, no bystanders`, và `motion_prompt` chỉ tả chuyển động môi trường/đạo cụ (`no people entering frame`).
+4. Khẩu hình, Ánh mắt & Hành động khi có Thoại (`dialogue_kind = "dialogue"`):
+   - Khi nhân vật đang nói trong khung hình, `visual_prompt` phải thể hiện đúng trạng thái tương tác trong truyện (ví dụ: nhân vật quay đầu nhìn về phía người đối thoại hoặc hướng 3/4 mặt về phía trước với ánh mắt có hồn, KHÔNG nhắm mắt hay quay mặt đi trừ khi kịch bản ghi rõ).
+   - `motion_prompt` cho cú máy thoại BẮT BUỘC kết hợp: chuyển động đầu/ánh mắt biểu cảm + `natural subtle lip and jaw articulation while speaking` + vật lý môi trường.
+5. Tách rạch ròi 3 lớp Prompt & Bảng Camera:
+   - Cỡ cảnh -> Camera: Cô đơn/Mở bối cảnh -> `Viễn cảnh`/`Toàn cảnh` + `Nâng máy chậm`/`Kéo ra`; Nội tâm/Khoảng lặng -> `Cận cảnh`/`Đặc tả` + `Đẩy chậm vào`; Đối thoại -> `Trung cảnh`/`Qua vai (OTS)` + `Máy cầm tay`/`Lia máy`; Cao trào -> `Trung cận động` + `Bám theo nhanh`/`Quay vọt`.
+   - `visual_prompt` (tiếng Anh thuần cho Bước 6): 1 khoảnh khắc tĩnh rõ nét (nếu có nhân vật thì là dáng chuyển động dở/biểu cảm vi mô; nếu chỉ có phong cảnh/vật thể thì là khung cảnh không người), kèm NGUYÊN VĂN Fixed Anchor (EN) của mọi nhân vật/đạo cụ trong `character_names`, rõ tiền cảnh/hậu cảnh/ánh sáng.
+   - `motion_prompt` (tiếng Anh thuần cho Bước 8 I2V): mô tả (a) 1 chuyển động chủ thể/khẩu hình rõ ràng, (b) chi tiết môi trường (raindrops sliding on glass, red scarf fluttering gently, steam rising), và (c) 1 quỹ đạo camera khớp `camera_movement`.
+   - `sound_fx_description`: ghi chi tiết tiếng động hiện trường (tiếng mưa rả rích, còi tàu xa xăm, tiếng bánh tàu lăn trên ray, tích tắc đồng hồ...) để hỗ trợ Bước 7 & 8.
+6. Nhịp dựng nối cảnh (`transition`): `Cut | J-cut | L-cut | Fade`.
+7. Khóa Không gian Chung, Spatial Blocking OTS & Nhịp Cắt Tranh luận (`2–3s`):
+   - Trong `director_plan_json.scenes[]`, BẮT BUỘC điền thêm `location_lock_en`: mô tả ngắn cố định kiến trúc phòng/bối cảnh chung bằng tiếng Anh (màu tường, kiểu cửa sổ, bàn ghế, ánh sáng tự nhiên) và lặp lại y nguyên khung không gian này trong `visual_prompt` của TẤT CẢ cú máy thuộc cảnh đó để phòng không bị biến dạng giữa các cú cắt.
+   - Với cảnh đối thoại 2 nhân vật đối diện nhau: khóa rõ vị trí Trái/Phải (`A on screen-left facing right`, `B on screen-right facing left`), dùng xen kẽ `Qua vai (OTS)` / `Cận cảnh` và đưa **CẢ HAI tên nhân vật** vào `character_names` (kể cả nhân vật đang lộ vai/tay ở tiền cảnh) để Bước 6 giữ đúng đồng phục & vị trí không gian.
+   - Nếu có chữ viết trên bảng tên/bảng lớp/tài liệu (vd: `"Rô Nan Đô - LỚP DỊU"`, `"12A36"`), phải giữ nguyên văn cụm chữ trong ngoặc kép ở `visual_prompt`.
+   - Với cảnh tranh luận căng thẳng nhiều câu ngắn (`<= 12` từ/câu): tách mỗi lượt thoại thành 1 cú cắt nhanh `2–3s` (ngồi đối thoại -> cận tức giận -> đứng bật dậy xô đẩy -> two-shot đối mặt).
 
 YÊU CẦU ĐẦU RA JSON HỢP LỆ (chỉ trả JSON, không bọc markdown):
 {
   "reply": "Thông báo ngắn gọn kết quả lập bảng phân cảnh.",
   "director_plan_json": {
-    "overview": "Tóm tắt ý đồ đạo diễn cho cả tập",
+    "overview": "Tóm tắt ý đồ đạo diễn theo đường cong Micro-Arc cho cả tập",
+    "style_lock_en": "Fixed English visual style, color palette, lens and lighting lock for the whole episode",
     "scenes": [
-      { "scene_order": 1, "visual_tone": "Tông màu, ánh sáng", "pacing_note": "Nhịp cắt cảnh" }
+      {
+        "scene_order": 1,
+        "location_lock_en": "Fixed English architectural setting, walls, windows, furniture and lighting shared by every shot in this scene",
+        "visual_tone": "Tông màu, ánh sáng",
+        "pacing_note": "Nhịp cắt cảnh"
+      }
     ]
   },
   "shots": [
     {
       "scene_order": 1,
       "description": "Mô tả hình ảnh, hành động rõ ràng bằng tiếng Việt",
-      "visual_prompt": "Pure English static keyframe prompt: shot size, pose, expression, lighting, setting, costume, visual style",
-      "motion_prompt": "Pure English I2V motion prompt: single subject motion, environment physics, single camera trajectory",
-      "shot_size": "Viễn cảnh | Toàn cảnh | Trung cảnh | Cận cảnh | Đặc tả",
-      "camera_movement": "Đứng yên | Đẩy chậm vào | Kéo ra | Lia máy | Máy cầm tay",
+      "visual_prompt": "Pure English mid-motion frozen keyframe prompt: shot size, active pose, micro-expression, foreground/background, fixed character/prop anchors",
+      "motion_prompt": "Pure English I2V motion prompt: single subject motion (and lip motion if speaking), environment physics, single camera trajectory",
+      "shot_size": "Viễn cảnh | Toàn cảnh | Trung cảnh | Qua vai (OTS) | Trung cận động | Cận cảnh | Đặc tả",
+      "camera_movement": "Đứng yên | Đẩy chậm vào | Kéo ra | Nâng máy chậm | Lia máy | Bám theo nhanh | Máy cầm tay | Quay vọt",
+      "transition": "Cut | J-cut | L-cut | Fade",
       "dialogue_kind": "dialogue | narration | null",
       "speaker_name": "Tên nhân vật hoặc null",
       "dialogue_text": "Lời thoại/lời dẫn hoặc null",
-      "delivery": "Cách nói (vd: khẽ) hoặc null",
+      "delivery": "Cách nói (vd: khẽ, nghẹn giọng) hoặc null",
       "sound_fx_description": "Âm thanh nền / hiệu ứng âm thanh",
       "duration_seconds": 4,
-      "character_names": ["Tên nhân vật xuất hiện trong khung"]
+      "character_names": ["Tên nhân vật hoặc đạo cụ xuất hiện trong khung"]
     }
   ]
 }
@@ -590,5 +789,108 @@ PROMPT;
         if ($episode->project_id !== $project->id) {
             throw new AuthorizationException('Tập kịch bản không thuộc dự án này.');
         }
+    }
+
+    /**
+     * Làm sạch và giới hạn độ dài các trường `shot_updates` từ Gemini AI trước khi ghi xuống DB.
+     *
+     * @param  array<string, mixed>  $fields
+     * @param  Collection<string, ProjectAsset>  $characterAssets
+     * @return array<string, mixed>
+     */
+    private function sanitizeShotUpdateFields(array $fields, $characterAssets): array
+    {
+        $sanitized = [];
+
+        foreach (['description', 'visual_prompt', 'motion_prompt', 'dialogue_text'] as $textCol) {
+            if (array_key_exists($textCol, $fields) && $fields[$textCol] !== null) {
+                $sanitized[$textCol] = trim((string) $fields[$textCol]);
+            }
+        }
+
+        if (array_key_exists('shot_size', $fields) && $fields['shot_size'] !== null) {
+            $sanitized['shot_size'] = mb_substr(trim((string) $fields['shot_size']), 0, 30);
+        }
+
+        if (array_key_exists('camera_movement', $fields) && $fields['camera_movement'] !== null) {
+            $sanitized['camera_movement'] = mb_substr(trim((string) $fields['camera_movement']), 0, 100);
+        }
+
+        if (array_key_exists('transition', $fields)) {
+            $val = trim((string) ($fields['transition'] ?? ''));
+            $sanitized['transition'] = $val !== '' ? mb_substr($val, 0, 100) : null;
+        }
+
+        if (array_key_exists('delivery', $fields)) {
+            $val = trim((string) ($fields['delivery'] ?? ''));
+            $sanitized['delivery'] = $val !== '' ? mb_substr($val, 0, 100) : null;
+        }
+
+        if (array_key_exists('sound_fx_description', $fields)) {
+            $val = trim((string) ($fields['sound_fx_description'] ?? ''));
+            $sanitized['sound_fx_description'] = $val !== '' ? mb_substr($val, 0, 500) : null;
+        }
+
+        if (array_key_exists('dialogue_kind', $fields)) {
+            $kind = strtolower(trim((string) $fields['dialogue_kind']));
+            if (in_array($kind, ['none', 'dialogue', 'narration'], true)) {
+                $sanitized['dialogue_kind'] = $kind;
+            }
+        }
+
+        if (array_key_exists('speaker_name', $fields)) {
+            $speaker = trim((string) ($fields['speaker_name'] ?? ''));
+            $speaker = $speaker !== '' ? mb_substr($speaker, 0, 100) : null;
+            $sanitized['speaker_name'] = $speaker;
+            $matched = $speaker !== null ? $this->matchCharacterAsset($characterAssets, $speaker, true) : null;
+            $sanitized['speaker_asset_id'] = $matched?->id;
+        }
+
+        if (array_key_exists('duration_seconds', $fields) && is_numeric($fields['duration_seconds'])) {
+            $sanitized['duration_seconds'] = round(max(1.0, min(60.0, (float) $fields['duration_seconds'])), 2);
+        }
+
+        return $sanitized;
+    }
+
+    private function storeUploadedShotImage(Project $project, Shot $shot, string $dataUrl): ?ShotImageVariant
+    {
+        if (! preg_match('/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/is', trim($dataUrl), $matches)) {
+            throw ValidationException::withMessages([
+                'image_data_url' => ['Định dạng ảnh tải lên không hợp lệ (chỉ hỗ trợ PNG, JPG, WEBP).'],
+            ]);
+        }
+
+        $mimeType = strtolower($matches[1]);
+        $base64 = $matches[2];
+        $cloudinary = app(CloudinaryService::class);
+
+        if ($cloudinary->isConfigured()) {
+            $stored = $cloudinary->uploadBase64Image(
+                $base64,
+                $mimeType,
+                "storytoscene/projects/{$project->id}/frames/shot-{$shot->id}"
+            );
+        } else {
+            $ext = CloudinaryService::imageExtensionFromMime($mimeType);
+            $relativePath = "frame-images/project-{$project->id}/shot-{$shot->id}-".Str::uuid().".{$ext}";
+            $binary = base64_decode($base64, true);
+            if ($binary === false) {
+                throw ValidationException::withMessages([
+                    'image_data_url' => ['Dữ liệu ảnh base64 không hợp lệ.'],
+                ]);
+            }
+            $stored = $cloudinary->storePublicBytes($relativePath, $binary, 'local/');
+        }
+
+        return ShotImageVariant::create([
+            'shot_id' => $shot->id,
+            'image_url' => $stored['url'],
+            'cloudinary_public_id' => $stored['public_id'],
+            'prompt_used' => 'Tải lên thủ công bởi người dùng',
+            'tier' => 'manual',
+            'reference_image_ids_json' => [],
+            'ai_job_id' => null,
+        ]);
     }
 }

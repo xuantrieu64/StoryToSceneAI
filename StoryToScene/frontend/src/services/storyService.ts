@@ -1,6 +1,18 @@
 import { api } from '@/lib/api'
+import type { AiChatQuota } from '@/types/auth'
 import type { ParsedChapter } from '@/features/story/lib/chapter-parser'
 import type { StoryChapter } from '@/features/story/lib/story-storage'
+
+export type StoryEventCinematicMeta = {
+  arc_phase?: 'opening_hook' | 'context_setup' | 'climax_turn' | 'lingering_echo' | string | null
+  emotion?: string | null
+  visual_action?: string | null
+  inner_voice_hook?: string | null
+  suggested_shot_size?: string | null
+  suggested_camera_movement?: string | null
+  sound_ambience?: string | null
+  key_objects?: string[]
+}
 
 export type StoryEvent = {
   id: string
@@ -14,6 +26,7 @@ export type StoryEvent = {
   pacing: 'slow' | 'medium' | 'fast' | string | null
   estimated_seconds: number | null
   tags: string[]
+  cinematic_meta?: StoryEventCinematicMeta | null
 }
 
 export type StoryDetailResponse = {
@@ -46,6 +59,19 @@ export const storyService = {
       message: string
       data: { source: string; source_type: string; file_name: string | null; word_count: number; source_saved_at: string | null }
     }>(`/projects/${encodeURIComponent(String(projectId))}/story/source`, payload)
+    return data.data
+  },
+
+  async generateFromIdea(projectId: string | number, payload: { idea: string; target_seconds?: number }) {
+    const { data } = await api.post<{
+      message: string
+      data: {
+        generated_text: string
+        chapter_title: string
+        context_saved: boolean
+        quota: AiChatQuota
+      }
+    }>(`/projects/${encodeURIComponent(String(projectId))}/story/generate-from-idea`, payload)
     return data.data
   },
 

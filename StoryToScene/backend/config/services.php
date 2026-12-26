@@ -41,9 +41,17 @@ return [
 
     'gemini' => [
         'api_key' => env('GEMINI_API_KEY'),
-        'model' => env('GEMINI_MODEL', 'gemini-3.5-flash-lite'),
+        'model' => env('GEMINI_MODEL', 'gemini-3.1-flash-lite'),
+        'fallback_models' => array_values(array_filter(array_map(
+            static fn (string $m): string => trim($m),
+            explode(',', (string) env('GEMINI_FALLBACK_MODELS', 'gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3.6-flash'))
+        ))),
         'image_model' => env('GEMINI_IMAGE_MODEL', 'gemini-3.1-flash-image'),
         'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
+    ],
+
+    'image' => [
+        'provider' => env('IMAGE_AI_PROVIDER', 'cloudflare'),
     ],
 
     'cloudflare' => [
@@ -79,5 +87,34 @@ return [
         'webhook_allowed_ips' => env('VIETQR_WEBHOOK_ALLOWED_IPS', ''),
         'order_prefix' => env('VIETQR_ORDER_PREFIX', 'STS'),
         'order_ttl_minutes' => (int) env('VIETQR_ORDER_TTL_MINUTES', 15),
+    ],
+    'json2video' => [
+        'key' => env('JSON2VIDEO_API_KEY'),
+        'base_url' => env('JSON2VIDEO_BASE_URL', 'https://api.json2video.com/v2'),
+    ],
+
+    'huggingface' => [
+        'api_token' => env('HUGGINGFACE_API_TOKEN', env('HF_TOKEN')),
+        'wan_space_url' => env('HUGGINGFACE_WAN_SPACE_URL', 'https://saravutw-wan2-2-i2v-lightning-4-8step-custom.hf.space'),
+        'wan_fallback_space_urls' => array_values(array_filter(array_map(
+            static fn (string $url): string => rtrim(trim($url), '/'),
+            explode(',', (string) env(
+                'HUGGINGFACE_WAN_FALLBACK_SPACES',
+                'https://ast-1320-wan-2-2-14b-image-to-video-lightning.hf.space,https://prashant-ai-ml-wan-2-2-pro-superb.hf.space'
+            ))
+        ))),
+        'wan_inference_url' => env('HUGGINGFACE_WAN_INFERENCE_URL', 'https://router.huggingface.co/hf-inference/models/Wan-AI/Wan2.1-I2V-14B-480P'),
+        'driver' => env('HUGGINGFACE_I2V_DRIVER', 'space'),
+    ],
+
+    'kie' => [
+        'key' => env('KIE_API_KEY'),
+        'base_url' => env('KIE_BASE_URL', 'https://api.kie.ai'),
+        'upload_base_url' => env('KIE_UPLOAD_BASE_URL', 'https://kieai.redpandaai.co'),
+        'image_model' => env('KIE_IMAGE_MODEL', 'nano-banana-3'),
+        'image_resolution_standard' => env('KIE_IMAGE_RESOLUTION_STANDARD', '1K'),
+        'image_resolution_premium' => env('KIE_IMAGE_RESOLUTION_PREMIUM', '2K'),
+        'video_model' => env('KIE_VIDEO_MODEL', 'google/gemini-omni-flash-1-2'),
+        'video_resolution' => env('KIE_VIDEO_RESOLUTION', '360p'),
     ],
 ];

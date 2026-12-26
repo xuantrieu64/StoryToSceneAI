@@ -24,6 +24,7 @@ class Shot extends Model
         'motion_prompt',
         'shot_size',
         'camera_movement',
+        'transition',
         'dialogue_kind',
         'speaker_asset_id',
         'speaker_name',

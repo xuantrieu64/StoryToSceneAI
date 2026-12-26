@@ -42,7 +42,9 @@ export const project: Messages['project'] = {
   status: {
     notImported: 'Not imported',
     notStarted: 'Not started',
+    inProgress: 'In progress',
     none: 'None yet',
+    exported: 'Exported',
     chapters: (count: number) => plural(count, 'chapter', 'chapters'),
     scripts: (count: number) => plural(count, 'script', 'scripts'),
     approved: (approved: number, total: number) => `${approved}/${total} approved`,

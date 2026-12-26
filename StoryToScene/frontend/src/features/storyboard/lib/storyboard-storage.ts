@@ -2,11 +2,20 @@ import { renameVoiceSetting } from './voice-settings'
 import { getT } from '@/i18n'
 
 /** Giá trị lưu trong dữ liệu (định danh, tiếng Việt). Hiển thị: `shotSizeLabel()`. */
-export const SHOT_SIZES = ['Viễn cảnh', 'Toàn cảnh', 'Trung cảnh', 'Cận cảnh', 'Đặc tả'] as const
+export const SHOT_SIZES = ['Viễn cảnh', 'Toàn cảnh', 'Trung cảnh', 'Qua vai (OTS)', 'Trung cận động', 'Cận cảnh', 'Đặc tả'] as const
 export type ShotSize = (typeof SHOT_SIZES)[number]
 
 /** Giá trị lưu trong dữ liệu (định danh, tiếng Việt). Hiển thị: `cameraMoveLabel()`. */
-export const CAMERA_MOVES = ['Đứng yên', 'Đẩy chậm vào', 'Kéo ra', 'Lia máy', 'Máy cầm tay'] as const
+export const CAMERA_MOVES = [
+  'Đứng yên',
+  'Đẩy chậm vào',
+  'Kéo ra',
+  'Nâng máy chậm',
+  'Lia máy',
+  'Bám theo nhanh',
+  'Máy cầm tay',
+  'Quay vọt',
+] as const
 export type CameraMove = (typeof CAMERA_MOVES)[number]
 
 /** Tên chuyển động máy của bản lưu cũ → tên mới. */
@@ -21,6 +30,14 @@ export type ShotFrameRender = {
   durationMs: number
   seed: number
   fails?: boolean
+}
+
+export type ShotImageVariant = {
+  id: string
+  imageUrl: string
+  tier: string
+  promptUsed?: string
+  createdAt?: string | null
 }
 
 /** Giọng đọc của một câu (từ backend ShotAudio hoặc mô phỏng). */
@@ -43,6 +60,8 @@ export type VoiceRender = {
 /** Clip video (từ backend ShotVideoVariant hoặc mô phỏng). */
 export type ClipRender = {
   id?: string
+  aiModelId?: string | null
+  modelDisplayName?: string | null
   videoUrl?: string
   sourceImageVariantId?: string | null
   motionPromptUsed?: string | null
@@ -84,6 +103,7 @@ export type Shot = {
   description: string
   motionPrompt?: string
   characters: string[]
+  assetRefs?: Array<{ id: string; name: string; approvedImageUrl: string | null }>
   character?: string
   dialogue?: string
   narration?: string
@@ -91,10 +111,13 @@ export type Shot = {
   duration: number
   transition?: string
   image?: string
+  activeImageVariantId?: string
+  imageVariants?: ShotImageVariant[]
   frame?: ShotFrameRender
   delivery?: string
   voice?: { dialogue?: VoiceRender; narration?: VoiceRender }
   clip?: ClipRender
+  videoVariants?: ClipRender[]
 }
 
 export type StoryboardScene = {
@@ -143,11 +166,38 @@ function normalizeShot(value: unknown): Shot | null {
     duration: typeof item.duration === 'number' && item.duration > 0 ? item.duration : 3,
     ...optionalString('transition', item.transition),
     ...(isString(item.image) && (item.image.startsWith('data:image/') || item.image.startsWith('http://') || item.image.startsWith('https://') || item.image.startsWith('/')) ? { image: item.image } : {}),
+    ...(isString(item.activeImageVariantId) ? { activeImageVariantId: item.activeImageVariantId } : {}),
+    ...(normalizeImageVariants(item.imageVariants) ? { imageVariants: normalizeImageVariants(item.imageVariants) } : {}),
     ...(normalizeFrame(item.frame) ? { frame: normalizeFrame(item.frame) } : {}),
     ...optionalString('delivery', item.delivery ?? legacyDelivery(item)),
     ...(normalizeVoice(item.voice) ? { voice: normalizeVoice(item.voice) } : {}),
     ...(normalizeClip(item.clip) ? { clip: normalizeClip(item.clip) } : {}),
+    ...(normalizeVideoVariants(item.videoVariants) ? { videoVariants: normalizeVideoVariants(item.videoVariants) } : {}),
   } as Shot
+}
+
+function normalizeImageVariants(value: unknown): ShotImageVariant[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items: ShotImageVariant[] = []
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as Record<string, unknown>
+    if (!isString(item.id) || !isString(item.imageUrl)) continue
+    items.push({
+      id: item.id,
+      imageUrl: item.imageUrl,
+      tier: isString(item.tier) ? item.tier : 'standard',
+      ...(isString(item.promptUsed) ? { promptUsed: item.promptUsed } : {}),
+      ...(isString(item.createdAt) || item.createdAt === null ? { createdAt: item.createdAt as string | null } : {}),
+    })
+  }
+  return items.length > 0 ? items : undefined
+}
+
+function normalizeVideoVariants(value: unknown): ClipRender[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items = value.map(normalizeClip).filter((clip): clip is ClipRender => clip !== undefined)
+  return items.length > 0 ? items : undefined
 }
 
 /** Bản lưu cũ: cách nói nằm trong mô tả "Linh (khẽ)." do bước lập bảng sinh ra. */

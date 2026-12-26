@@ -21,13 +21,12 @@ import { scriptHeading, type Script } from '@/features/script/lib/script-storage
 import { cn } from '@/lib/utils'
 import type { GenerationTierId } from '@/features/characters/types/generation-tier'
 import type { ApiProjectAsset, ImageQuotaSummary } from '@/services/characterService'
-import type { VoiceWorkspaceData } from '@/services/storyboardService'
+import type { ApiChatModel, ApiFinalVideoRender, ApiVideoModel, VoiceWorkspaceData } from '@/services/storyboardService'
 import { defaultExportSettings } from '../lib/clips'
 import { downloadStoryboardExcel } from '../lib/export-storyboard'
 import type { VoiceLine } from '../lib/voice'
 import type { VoiceSpeed } from '../lib/voice-settings'
 import { allShots, formatDuration, sceneTitle, totalDuration, type ExportSettings, type ShotPatch, type Storyboard, type VideoSettings } from '../lib/storyboard-storage'
-import { STORYBOARD_DAILY_LIMIT } from '../lib/storyboard-usage'
 import { ShotEditorDialog } from './ShotEditorDialog'
 import { DirectorPlanTab } from './StoryboardTabs'
 import { VideoWorkspace } from './VideoWorkspace'
@@ -49,7 +48,13 @@ type StoryboardPanelProps = {
   /** Tập đang chọn có nội dung kịch bản để lập phân cảnh không. */
   hasContent: boolean
   remainingRuns: number
+  dailyLimit: number
   highlightedShot: number | null
+  chatModels?: ApiChatModel[]
+  selectedChatModel?: string
+  generationError?: string | null
+  onSelectChatModel?: (modelCode: string) => void
+  onSwitchModelAndGenerate?: () => void
   onEpisodeChange: (scriptId: string) => void
   onGenerate: () => void
   /** Lưu thay đổi một cú máy của tập đang chọn; false = không lưu được. */
@@ -73,6 +78,7 @@ type StoryboardPanelProps = {
     onCharacterAssetsChange?: (assets: ApiProjectAsset[]) => void
     onQuotaChange?: (quota: ImageQuotaSummary) => void
     onGenerateFrames: (shotNumbers: number[]) => void
+    onSelectVariant?: (shotNumber: number, variantId: string) => Promise<void> | void
     onCharactersChanged: () => void
     onShotCharactersChange: (shotNumber: number, names: string[]) => boolean
   }
@@ -80,7 +86,10 @@ type StoryboardPanelProps = {
     generating?: boolean
     progress?: number | null
     generatingShotNumbers?: number[]
-    onGenerateClips: (shotNumbers: number[]) => void
+    videoModels?: ApiVideoModel[]
+    activeExport?: ApiFinalVideoRender | null
+    onGenerateClips: (shotNumbers: number[], modelCodeOverride?: string) => void
+    onSelectVideoVariant?: (shotNumber: number, variantId: string) => void
     onStartExport: (settings: ExportSettings) => void
     onVideoSettingsChange: (settings: VideoSettings) => void
   }
@@ -92,6 +101,7 @@ type StoryboardPanelProps = {
     activeJobId?: string | null
     onRead: (lines: VoiceLine[]) => void
     onSaveLineText: (line: VoiceLine, text: string) => boolean
+    onChangeLineSpeaker?: (line: VoiceLine, speakerName: string) => boolean
     onUpdateSetting: (payload: {
       speaker_type: 'narrator' | 'character'
       asset_id?: string | null
@@ -299,6 +309,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
                 onEditShot={openShot}
                 onGenerate={frames.onGenerateFrames}
                 onQuotaChange={frames.onQuotaChange}
+                onSelectVariant={frames.onSelectVariant}
                 onShotCharactersChange={frames.onShotCharactersChange}
                 onTierChange={frames.onTierChange}
                 progress={frames.progress}
@@ -314,6 +325,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
                 characterAssets={frames.characterAssets}
                 generating={voice.generating}
                 generatingShotNumbers={voice.generatingShotNumbers}
+                onChangeSpeaker={voice.onChangeLineSpeaker}
                 onRead={voice.onRead}
                 onSaveLineText={voice.onSaveLineText}
                 onUpdateSetting={voice.onUpdateSetting}
@@ -324,6 +336,7 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
             )}
             {tab === 'video' && episode && (
               <VideoWorkspace
+                activeExport={props.video.activeExport}
                 episodeLabel={scriptHeading(episode)}
                 exportOpen={exportOpen}
                 generating={props.video.generating}
@@ -332,11 +345,13 @@ export function StoryboardPanel(props: StoryboardPanelProps) {
                 now={frames.now}
                 onExportOpenChange={setExportOpen}
                 onGenerateClips={props.video.onGenerateClips}
+                onSelectVideoVariant={props.video.onSelectVideoVariant}
                 onStartExport={props.video.onStartExport}
                 onVideoSettingsChange={props.video.onVideoSettingsChange}
                 progress={props.video.progress}
                 projectId={props.projectId}
                 storyboard={storyboard}
+                videoModels={props.video.videoModels}
               />
             )}
             {tab === 'plan' && <DirectorPlanTab storyboard={storyboard} />}
@@ -433,7 +448,21 @@ function Overview({ storyboard, onRegenerate, regenerateDisabled }: { storyboard
 }
 
 /** Nội dung khi tập chưa có bảng: chưa có tập / tập trống / đang lập / chưa lập. */
-function PanelState({ projectId, episode, status, hasContent, remainingRuns, onGenerate, routeTab }: StoryboardPanelProps) {
+function PanelState({
+  projectId,
+  episode,
+  status,
+  hasContent,
+  remainingRuns,
+  dailyLimit,
+  chatModels = [],
+  selectedChatModel = '',
+  generationError = null,
+  onSelectChatModel,
+  onSwitchModelAndGenerate,
+  onGenerate,
+  routeTab,
+}: StoryboardPanelProps) {
   const p = useT().storyboard.panel
   if (!episode) {
     return (
@@ -482,15 +511,51 @@ function PanelState({ projectId, episode, status, hasContent, remainingRuns, onG
   return (
     <EmptyState
       action={
-        <button
-          className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#39b536] px-5 text-[13px] font-medium text-white shadow-sm transition-colors hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] disabled:cursor-not-allowed disabled:bg-[#a7dca5]"
-          disabled={remainingRuns === 0}
-          onClick={onGenerate}
-          type="button"
-        >
-          <Clapperboard aria-hidden="true" className="size-4" />
-          {p.generate}
-        </button>
+        <div className="flex flex-col items-center gap-3">
+          {chatModels.length > 0 && onSelectChatModel && (
+            <label className="flex items-center gap-2 text-xs text-[#6b7280]">
+              <span>Model AI:</span>
+              <select
+                className="h-8 max-w-[270px] cursor-pointer rounded-lg border border-[#e5e7eb] bg-white px-2.5 text-xs font-medium text-[#111827] outline-none hover:border-[#39b536] focus:border-[#39b536]"
+                onChange={(e) => onSelectChatModel(e.target.value)}
+                value={selectedChatModel}
+              >
+                {chatModels.map((m) => (
+                  <option key={m.model_code} value={m.model_code}>
+                    {m.display_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#39b536] px-5 text-[13px] font-medium text-white shadow-sm transition-colors hover:bg-[#32a92f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#198c22] disabled:cursor-not-allowed disabled:bg-[#a7dca5]"
+              disabled={remainingRuns === 0}
+              onClick={onGenerate}
+              type="button"
+            >
+              <Clapperboard aria-hidden="true" className="size-4" />
+              {generationError ? 'Thử lập lại bảng phân cảnh' : p.generate}
+            </button>
+            {generationError && onSwitchModelAndGenerate && chatModels.length > 1 && (
+              <button
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#39b536] bg-[#ecf8eb] px-4 text-[13px] font-medium text-[#166534] transition-colors hover:bg-[#dcfce7] disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={remainingRuns === 0}
+                onClick={onSwitchModelAndGenerate}
+                type="button"
+              >
+                <RotateCcw aria-hidden="true" className="size-3.5" />
+                Đổi model khác &amp; thử lại
+              </button>
+            )}
+          </div>
+          {generationError && (
+            <p className="m-0 max-w-[460px] rounded-lg border border-[#fecaca] bg-[#fff7f7] px-3 py-2 text-xs leading-5 text-[#991b1b]" role="alert">
+              {generationError}
+            </p>
+          )}
+        </div>
       }
       description={
         <>
@@ -499,7 +564,7 @@ function PanelState({ projectId, episode, status, hasContent, remainingRuns, onG
           {routeTab === 'voice' && p.voiceNeedsBoard}
           {p.generateHintLead} {p.generateHintRemaining}{' '}
           <span className={cn('font-semibold', remainingRuns === 0 ? 'text-[#dc2626]' : 'text-[#111827]')}>
-            {remainingRuns}/{STORYBOARD_DAILY_LIMIT}
+            {remainingRuns}/{dailyLimit}
           </span>
           .
         </>

@@ -15,3 +15,7 @@ Schedule::command('subscriptions:expire-pending')
 Schedule::command('subscriptions:sync-expired')
     ->everyFiveMinutes()
     ->withoutOverlapping();
+
+Schedule::command('credits:reconcile-expired')
+    ->everyTenMinutes()
+    ->withoutOverlapping();

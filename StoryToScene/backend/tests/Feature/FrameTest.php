@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Jobs\GenerateShotFramesJob;
 use App\Models\AiJob;
+use App\Models\AiModel;
+use App\Models\CreditWallet;
 use App\Models\Episode;
 use App\Models\Plan;
 use App\Models\Project;
@@ -41,6 +43,8 @@ class FrameTest extends TestCase
 
         Storage::fake('public');
         config([
+            'services.image.provider' => 'cloudflare',
+            'services.gemini.api_key' => '',
             'services.cloudflare.account_id' => 'test-cf-account',
             'services.cloudflare.api_token' => 'test-cf-token',
             'services.cloudflare.image_model' => '@cf/black-forest-labs/flux-1-schnell',
@@ -71,6 +75,12 @@ class FrameTest extends TestCase
             'used_std_images_today' => 0,
             'used_prem_images_today' => 0,
             'last_daily_reset' => now()->toDateString(),
+        ]);
+
+        CreditWallet::create([
+            'user_id' => $user->id,
+            'plan_credits' => 200,
+            'usable_credits' => 0,
         ]);
 
         $visualStyle = VisualStyle::create([
@@ -179,9 +189,9 @@ class FrameTest extends TestCase
         $this->assertNotEmpty($jobId1);
 
         $poll1 = $this->getJson("/api/v1/projects/{$project->id}/ai-jobs/{$jobId1}")
-            ->assertOk()
-            ->assertJsonPath('data.status', 'COMPLETED')
-            ->assertJsonPath('data.progress', 100)
+            ->assertOk();
+        $this->assertSame('COMPLETED', $poll1->json('data.status'), (string) $poll1->json('data.error_message'));
+        $poll1->assertJsonPath('data.progress', 100)
             ->assertJsonPath('data.quota.standard.used', 1)
             ->assertJsonPath('data.quota.standard.remaining', 1)
             ->assertJsonPath('data.storyboard.shots.0.active_image_variant.shot_id', (string) $shot->id)
@@ -268,5 +278,192 @@ class FrameTest extends TestCase
             'progress' => 100,
             'error_message' => 'Worker crashed unexpectedly',
         ]);
+    }
+
+    public function test_scene_room_continuity_anchor_attaches_prior_shot_frame_in_same_scene(): void
+    {
+        $this->seed(AiCatalogSeeder::class);
+
+        Storage::fake('public');
+        config([
+            'services.image.provider' => 'cloudflare',
+            'services.gemini.api_key' => '',
+            'services.cloudflare.account_id' => 'test-cf-account',
+            'services.cloudflare.api_token' => 'test-cf-token',
+            'cloudinary.url' => '',
+        ]);
+
+        // Set cloudflare flux-2-dev as default frame model (supports 4 ref images)
+        AiModel::where('task_type', 'frame')->update(['is_default_for_task' => false]);
+        AiModel::where('task_type', 'frame')
+            ->where('model_code', '@cf/black-forest-labs/flux-2-dev')
+            ->update(['is_default_for_task' => true, 'is_active' => true]);
+
+        $plan = Plan::create([
+            'code' => 'free',
+            'name' => 'Miễn phí',
+            'price_vnd' => 0,
+            'duration_days' => 0,
+            'max_active_projects' => 1,
+            'max_story_words' => 10000,
+            'max_script_chars' => 50000,
+            'daily_ai_chats_limit' => 10,
+            'daily_std_images_limit' => 5,
+            'daily_prem_images_limit' => 0,
+            'voice_chars_per_cycle' => 0,
+            'is_active' => true,
+        ]);
+
+        $user = User::factory()->create();
+        UserQuota::create([
+            'user_id' => $user->id,
+            'current_plan_id' => $plan->id,
+            'cycle_start_date' => now()->toDateString(),
+            'cycle_end_date' => now()->addDays(30)->toDateString(),
+            'used_std_images_today' => 0,
+            'used_prem_images_today' => 0,
+            'last_daily_reset' => now()->toDateString(),
+        ]);
+
+        $visualStyle = VisualStyle::create([
+            'name' => 'Realistic Cinema',
+            'style_prompt' => 'realistic cinema',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
+        $storytellingStyle = StorytellingStyle::create([
+            'name' => 'Comedy',
+            'narration_prompt' => 'comedy',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
+        $project = Project::create([
+            'user_id' => $user->id,
+            'project_type' => 'Novel',
+            'title' => 'Lớp học VN',
+            'genre' => 'Hài',
+            'visual_style_id' => $visualStyle->id,
+            'storytelling_style_id' => $storytellingStyle->id,
+            'target_language' => 'vi',
+            'aspect_ratio' => '9:16',
+            'status' => 'draft',
+        ]);
+
+        $ronaldo = ProjectAsset::create([
+            'project_id' => $project->id,
+            'asset_type' => 'character',
+            'name' => 'Rô Nan Đô',
+            'description' => 'Áo sơ mi trắng học sinh, bảng tên Rô Nan Đô LỚP DỊU',
+            'is_locked' => true,
+        ]);
+        $ronaldoImg = ProjectAssetImage::create([
+            'asset_id' => $ronaldo->id,
+            'version_number' => 1,
+            'image_url' => 'https://example.test/ronaldo.png',
+            'cloudinary_public_id' => 'demo/ronaldo',
+            'prompt_used' => 'Ronaldo portrait',
+            'tier' => 'standard',
+        ]);
+        $ronaldo->update(['approved_image_id' => $ronaldoImg->id]);
+
+        $episode = Episode::create([
+            'project_id' => $project->id,
+            'episode_number' => 1,
+            'title' => 'Tập 1',
+        ]);
+        $version = ScriptVersion::create([
+            'episode_id' => $episode->id,
+            'version_number' => 1,
+            'source' => 'ai',
+            'total_char_count' => 100,
+            'created_by' => $user->id,
+        ]);
+        $episode->update(['active_script_version_id' => $version->id]);
+
+        $scene = Scene::create([
+            'script_version_id' => $version->id,
+            'scene_order' => 1,
+            'title' => 'Phòng học Lớp Dịu',
+        ]);
+
+        $storyboard = Storyboard::create([
+            'episode_id' => $episode->id,
+            'script_version_id' => $version->id,
+            'director_plan_json' => [
+                'scenes' => [
+                    [
+                        'scene_order' => 1,
+                        'location_lock_en' => 'Vietnamese classroom, cream walls, green barred windows, yellow wooden desks',
+                    ],
+                ],
+            ],
+            'total_scenes' => 1,
+            'total_shots' => 2,
+            'total_duration_seconds' => 6,
+        ]);
+
+        $shot1 = Shot::create([
+            'storyboard_id' => $storyboard->id,
+            'scene_id' => $scene->id,
+            'shot_number' => 1,
+            'order_index' => 1,
+            'description' => 'Cận mặt Rô Nan Đô ở bàn gỗ.',
+            'visual_prompt' => 'Over the shoulder shot of Ronaldo sitting at yellow wooden desk',
+            'shot_size' => 'Cận cảnh',
+            'camera_movement' => 'Đứng yên',
+            'duration_seconds' => 3,
+        ]);
+        $shot1->assets()->attach($ronaldo->id);
+
+        $shot2 = Shot::create([
+            'storyboard_id' => $storyboard->id,
+            'scene_id' => $scene->id,
+            'shot_number' => 2,
+            'order_index' => 2,
+            'description' => 'Góc đối diện giữ nguyên phòng học.',
+            'visual_prompt' => 'Reverse angle over the shoulder inside the exact same classroom',
+            'shot_size' => 'Cận cảnh',
+            'camera_movement' => 'Đứng yên',
+            'duration_seconds' => 3,
+        ]);
+        $shot2->assets()->attach($ronaldo->id);
+
+        Sanctum::actingAs($user);
+
+        $promptsSent = [];
+        Http::fake(function ($request) use (&$promptsSent) {
+            $url = $request->url();
+            if (str_contains($url, 'api.cloudflare.com')) {
+                $promptsSent[] = (string) $request->body();
+
+                return Http::response([
+                    'result' => ['image' => base64_encode('fake-frame-png')],
+                    'success' => true,
+                ], 200, ['Content-Type' => 'application/json']);
+            }
+
+            return Http::response('fake-ref-bytes', 200, ['Content-Type' => 'image/png']);
+        });
+
+        $res = $this->postJson("/api/v1/projects/{$project->id}/episodes/{$episode->id}/frames/generate", [
+            'tier' => 'standard',
+            'shot_numbers' => [1, 2],
+        ])->assertStatus(202);
+
+        $jobId = $res->json('data.job_id');
+        $poll = $this->getJson("/api/v1/projects/{$project->id}/ai-jobs/{$jobId}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'COMPLETED');
+
+        $this->assertCount(2, $promptsSent);
+        $this->assertStringContainsString('Vietnamese classroom, cream walls, green barred windows, yellow wooden desks', $promptsSent[0]);
+        $this->assertStringContainsString('Maintain exact identical room architecture, background wall, window/furniture positions, uniforms, and lighting continuity from image 1', $promptsSent[1]);
+
+        $shot1ActiveId = $shot1->fresh()->active_image_variant_id;
+        $this->assertNotNull($shot1ActiveId);
+        $this->assertNotNull($shot2->fresh()->active_image_variant_id);
+        $poll->assertJsonPath('data.storyboard.shots.1.active_image_variant.reference_image_ids_json.0', $ronaldoImg->id);
     }
 }

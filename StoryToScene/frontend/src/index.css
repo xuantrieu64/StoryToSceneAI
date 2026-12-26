@@ -355,3 +355,64 @@ body {
     scroll-margin-top: 4.5rem;
   }
 }
+
+/*
+ * Thanh cuộn mảnh, tinh tế cho vùng nội dung chính và điều hướng Sidebar:
+ * - Chromium/WebKit dùng pseudo-element 6px (5px cho vùng phụ) bo tròn, không nút mũi tên.
+ * - Firefox/trình duyệt không hỗ trợ ::-webkit-scrollbar dùng scrollbar-width: thin.
+ */
+.app-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.app-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.app-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: rgb(15 23 42 / 0.16);
+}
+
+.app-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(15 23 42 / 0.3);
+}
+
+.app-scrollbar::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.app-scrollbar-subtle::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.app-scrollbar-subtle::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.app-scrollbar-subtle::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: rgb(15 23 42 / 0.12);
+}
+
+.app-scrollbar-subtle::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(15 23 42 / 0.24);
+}
+
+.app-scrollbar-subtle::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .app-scrollbar,
+  .app-scrollbar-subtle {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(15 23 42 / 0.2) transparent;
+  }
+}

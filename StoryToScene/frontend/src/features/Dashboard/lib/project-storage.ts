@@ -12,8 +12,9 @@ import type {
   ProjectType,
 } from '../types/project'
 import type { ProjectCatalogItem } from '@/types/project'
+import { getActiveCacheOwnerId } from '@/lib/clear-user-caches'
 
-const STORAGE_KEY = 'storytoscene.projects.v1'
+const storageKey = () => `storytoscene.projects.v1.${getActiveCacheOwnerId()}`
 
 export function createProject(input: CreateProjectInput): Project {
   const now = new Date().toISOString()
@@ -64,7 +65,7 @@ export function toProjectInput(project: Project): CreateProjectInput {
 
 export function loadProjects(): Project[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
+    const raw = window.localStorage.getItem(storageKey())
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -88,7 +89,8 @@ export function patchProject(projectId: string, patch: Partial<Pick<Project, 'ch
 
 export function saveProjects(projects: Project[]) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(projects))
+    window.localStorage.removeItem('storytoscene.projects.v1')
+    window.localStorage.setItem(storageKey(), JSON.stringify(projects))
   } catch {
     /* localStorage bị chặn hoặc đầy: vẫn chạy được, chỉ không giữ lại khi tải lại trang */
   }

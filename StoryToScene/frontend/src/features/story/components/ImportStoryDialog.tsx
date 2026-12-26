@@ -1,7 +1,10 @@
 import { useDeferredValue, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
-import { ChevronRight, CloudUpload, TriangleAlert, X } from 'lucide-react'
+import { ChevronRight, CloudUpload, LoaderCircle, Sparkles, TriangleAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { isApiError } from '@/lib/api'
+import { publishAiChatQuota } from '@/lib/ai-quota-store'
+import { storyService } from '@/services/storyService'
 import { parseChapters, type ParsedChapter } from '../lib/chapter-parser'
 import { ACCEPTED_STORY_FILES, readStoryFile, StoryFileError } from '../lib/read-story-file'
 import { defaultVolume } from '../lib/story-storage'
@@ -9,6 +12,7 @@ import { formatNumber, useT } from '@/i18n'
 
 type ImportStoryDialogProps = {
   open: boolean
+  projectId: string | number
   /** Bản gốc đã lưu trước đó – khôi phục khi mở lại modal. */
   savedSource: string
   /** Nội dung vừa đọc từ tệp (nút "Tải file" ngoài màn hình) – điền sẵn nhưng CHƯA lưu. */
@@ -16,6 +20,7 @@ type ImportStoryDialogProps = {
   /** Số chương hiện có của dự án (để cảnh báo nhập lại sẽ thay thế). */
   existingChapterCount: number
   onClose: () => void
+  onContextSaved?: () => void
   /** Bước 1 "Lưu & Tiếp tục": lưu bản gốc. Trả về false nếu lưu thất bại. */
   onSaveSource: (source: string) => Promise<boolean> | boolean
   /** Bước 2 "Lưu": lưu các chương đã chọn. Trả về false nếu lưu thất bại. */
@@ -43,12 +48,14 @@ export function ImportStoryDialog(props: ImportStoryDialogProps) {
   )
 }
 
-function DialogBody({ savedSource, initialText, existingChapterCount, onClose, onSaveSource, onConfirm }: ImportStoryDialogProps) {
+function DialogBody({ projectId, savedSource, initialText, existingChapterCount, onClose, onContextSaved, onSaveSource, onConfirm }: ImportStoryDialogProps) {
   const t = useT()
   const [step, setStep] = useState<1 | 2>(1)
   const [text, setText] = useState(initialText ?? savedSource)
   /** Nội dung tại lần "Lưu & Tiếp tục" gần nhất trong phiên này (Bước 2 chỉ mở khi khớp). */
   const [savedText, setSavedText] = useState<string | null>(null)
+  const [idea, setIdea] = useState('')
+  const [generatingIdea, setGeneratingIdea] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [reading, setReading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -117,6 +124,27 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
       await onConfirm(savedText, selectedChapters)
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function generateStoryFromIdea() {
+    const cleanIdea = idea.trim()
+    if (cleanIdea.length < 10 || generatingIdea) return
+    setGeneratingIdea(true)
+    try {
+      const res = await storyService.generateFromIdea(projectId, { idea: cleanIdea, target_seconds: 60 })
+      setText(res.generated_text)
+      publishAiChatQuota(res.quota)
+      if (res.context_saved) {
+        onContextSaved?.()
+      }
+      toast.success(t.story.import.ideaSuccess, {
+        description: res.context_saved ? t.story.import.ideaContextSaved : t.story.import.ideaNextHint,
+      })
+    } catch (error) {
+      toast.error(isApiError(error) ? error.message : t.story.import.ideaFailed)
+    } finally {
+      setGeneratingIdea(false)
     }
   }
 
@@ -193,6 +221,39 @@ function DialogBody({ savedSource, initialText, existingChapterCount, onClose, o
             {t.story.import.or}
             <span className="h-px flex-1 bg-[#e5e7eb]" />
           </div>
+
+          <section aria-label={t.story.import.ideaTitle} className="mb-4 rounded-xl border border-[#d7efd5] bg-[#f8fcf7] p-3.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#166534]">
+              <Sparkles aria-hidden="true" className="size-4 text-[#39b536]" />
+              <span>{t.story.import.ideaTitle}</span>
+            </div>
+            <p className="mb-2 mt-1 text-xs leading-5 text-[#4b5563]">{t.story.import.ideaHint}</p>
+            <div className="flex gap-2 max-[560px]:flex-col">
+              <input
+                className="h-9 min-w-0 flex-1 rounded-lg border border-[#d1d5db] bg-white px-3 text-xs text-[#111827] outline-none placeholder:text-[#9ca3af] focus:border-[#39b536] focus:ring-2 focus:ring-[#39b536]/15"
+                disabled={generatingIdea}
+                onChange={(event) => setIdea(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && idea.trim().length >= 10) {
+                    event.preventDefault()
+                    void generateStoryFromIdea()
+                  }
+                }}
+                placeholder={t.story.import.ideaPlaceholder}
+                type="text"
+                value={idea}
+              />
+              <button
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#166534] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#14532d] disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={idea.trim().length < 10 || generatingIdea}
+                onClick={() => void generateStoryFromIdea()}
+                type="button"
+              >
+                {generatingIdea ? <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" /> : <Sparkles aria-hidden="true" className="size-3.5" />}
+                {generatingIdea ? t.story.import.ideaGenerating : t.story.import.ideaAction}
+              </button>
+            </div>
+          </section>
 
           <label className="block" htmlFor="story-source">
             <span className="text-sm font-bold leading-5 text-[#111827]">{t.story.import.pasteTitle}</span>

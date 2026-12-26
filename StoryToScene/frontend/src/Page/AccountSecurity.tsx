@@ -45,6 +45,7 @@ function AccountSecurity() {
     setAction(actionToStart)
     setOtpRequested(false)
     setOtp('')
+    setPassword('')
     setNotice(null)
     setRecoveryCodes([])
     setSuccessNotice(null)
@@ -52,7 +53,9 @@ function AccountSecurity() {
     if (actionToStart === 'enable' || actionToStart === 'disable') {
       setVerificationModalOpen(true)
       setExpiresIn(166)
-      void requestCode(actionToStart)
+      if (user?.has_password === false) {
+        void requestCode(actionToStart)
+      }
     }
   }
 
@@ -60,7 +63,9 @@ function AccountSecurity() {
     setVerificationModalOpen(false)
     setAction(null)
     setOtp('')
+    setPassword('')
     setOtpRequested(false)
+    setNotice(null)
   }
 
   useEffect(() => {
@@ -146,6 +151,7 @@ function AccountSecurity() {
         setSuccessNotice('enable')
       } else if (action === 'disable') {
         await confirmTwoFactorDisable(otp)
+        await refreshCurrentUser()
         setAction(null)
         setPassword('')
         setOtp('')
@@ -177,9 +183,9 @@ function AccountSecurity() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#f8f9fa] text-slate-900">
+    <div className="flex h-dvh w-full overflow-hidden bg-[#f8f9fa] text-slate-900">
       <Sidebar activeItem="security" />
-      <main className="min-w-0 flex-1 px-5 py-8 sm:px-8 lg:px-12">
+      <main className="app-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-5 py-8 sm:px-8 lg:px-12">
         <div className="mx-auto max-w-3xl">
           <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
@@ -217,7 +223,7 @@ function AccountSecurity() {
               )}
             </div>
 
-            {otpRequested && action === 'regenerate' && (
+            {action === 'regenerate' && (
               <form noValidate onSubmit={confirmAction} className="mt-6 border-t border-slate-100 pt-5">
                 <h3 className="text-base font-semibold">
                   {sec.regenerateTitle}
@@ -225,35 +231,42 @@ function AccountSecurity() {
                 <p className="mt-1 text-sm leading-6 text-slate-600">
                   {sec.passwordHint}
                 </p>
-                <TextField
-                  id="security-password"
-                  className="mt-4"
-                  label={sec.currentPassword}
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
+                {user?.has_password !== false && (
+                  <TextField
+                    id="security-password"
+                    className="mt-4"
+                    label={sec.currentPassword}
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                )}
                 <div className="mt-4 flex flex-wrap gap-3">
                   <PrimaryButton
                     type="button"
                     className="w-auto px-4"
                     disabled={submitting}
-                    onClick={() => void requestCode(action ?? 'regenerate')}
+                    onClick={() => void requestCode('regenerate')}
                   >
-                    {submitting ? sec.sending : action === 'regenerate' ? sec.sendRegenerateCode : sec.sendCode}
+                    {submitting ? sec.sending : sec.sendRegenerateCode}
                     <ArrowRight aria-hidden="true" className="size-4" />
                   </PrimaryButton>
                   <button
                     type="button"
                     className="rounded-lg px-4 text-sm font-semibold text-slate-600 hover:bg-slate-100"
-                    onClick={() => setAction(null)}
+                    onClick={() => {
+                      setAction(null)
+                      setPassword('')
+                      setOtp('')
+                      setOtpRequested(false)
+                    }}
                   >
                     {t.common.cancel}
                   </button>
                 </div>
 
-                {action && (
+                {otpRequested && (
                   <div className="mt-5">
                     <p id="security-otp-label" className="mb-2 text-sm font-semibold text-slate-800">
                       {sec.code}
@@ -335,7 +348,11 @@ function AccountSecurity() {
           >
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
               <h2 id="verification-modal-title" className="m-0 text-base font-bold text-slate-900">
-                {t.auth.form.enterCode}
+                {otpRequested
+                  ? t.auth.form.enterCode
+                  : action === 'disable'
+                    ? sec.disable2fa
+                    : sec.enable2fa}
               </h2>
               <button
                 aria-label={t.common.close}
@@ -347,63 +364,109 @@ function AccountSecurity() {
               </button>
             </div>
 
-            <div className="px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
-              <p className="m-0 text-sm leading-6 text-slate-600">
-                {sec.codeSentTo} <strong className="text-slate-900">{user?.email}</strong>
-                <br />
-                {sec.checkEmail}
-              </p>
-
-              <p className="mt-4 text-sm text-slate-600">
-                {sec.expiresIn}{' '}
-                <strong className="tabular-nums text-slate-900">
-                  {Math.floor(expiresIn / 60).toString().padStart(2, '0')}:{(expiresIn % 60).toString().padStart(2, '0')}
-                </strong>
-              </p>
-
-              <div className="mt-4">
-                <OtpInput
-                  id="security-otp"
-                  length={6}
-                  value={otp}
-                  onChange={setOtp}
-                  describedBy="verification-modal-title"
-                  invalid={noticeTone === 'error'}
-                  disabled={submitting}
-                />
-              </div>
-
-              <div className="mt-3 text-sm">
-                <span className="text-slate-500">{sec.notReceived} </span>
-                <button
-                  className="font-semibold text-jade-700 hover:underline disabled:cursor-not-allowed disabled:text-slate-400"
-                  disabled={submitting}
-                  onClick={() => action && void requestCode(action)}
-                  type="button"
-                >
-                  {t.auth.form.resendCode}
-                </button>
-              </div>
-
-              {notice && (
-                <p className={`mt-3 text-sm ${noticeTone === 'error' ? 'text-rose-600' : 'text-slate-600'}`}>
-                  {notice}
+            {!otpRequested ? (
+              <div className="px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
+                <p className="m-0 text-sm leading-6 text-slate-600">
+                  {sec.passwordHint}
                 </p>
-              )}
 
-              <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                <button
-                  className="h-10 rounded-lg border border-slate-200 px-5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50"
-                  onClick={closeVerificationModal}
-                  type="button"
-                >
-                  {t.common.cancel}
-                </button>
-                <PrimaryButton type="submit" className="h-10 w-full px-5 sm:w-auto" disabled={submitting}>
-                  {submitting ? sec.verifying : sec.confirm}
-                </PrimaryButton>
+                {user?.has_password !== false && (
+                  <TextField
+                    id="security-modal-password"
+                    className="mt-4"
+                    label={sec.currentPassword}
+                    type="password"
+                    autoComplete="current-password"
+                    autoFocus
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    disabled={submitting}
+                  />
+                )}
+
+                {notice && (
+                  <p className={`mt-3 text-sm ${noticeTone === 'error' ? 'text-rose-600' : 'text-slate-600'}`}>
+                    {notice}
+                  </p>
+                )}
+
+                <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <button
+                    className="h-10 rounded-lg border border-slate-200 px-5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50"
+                    onClick={closeVerificationModal}
+                    type="button"
+                  >
+                    {t.common.cancel}
+                  </button>
+                  <PrimaryButton
+                    className="h-10 w-full px-5 sm:w-auto"
+                    disabled={submitting || (user?.has_password !== false && password.trim() === '')}
+                    onClick={() => action && void requestCode(action)}
+                    type="button"
+                  >
+                    {submitting ? sec.sending : sec.sendCode}
+                  </PrimaryButton>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
+                <p className="m-0 text-sm leading-6 text-slate-600">
+                  {sec.codeSentTo} <strong className="text-slate-900">{user?.email}</strong>
+                  <br />
+                  {sec.checkEmail}
+                </p>
+
+                <p className="mt-4 text-sm text-slate-600">
+                  {sec.expiresIn}{' '}
+                  <strong className="tabular-nums text-slate-900">
+                    {Math.floor(expiresIn / 60).toString().padStart(2, '0')}:{(expiresIn % 60).toString().padStart(2, '0')}
+                  </strong>
+                </p>
+
+                <div className="mt-4">
+                  <OtpInput
+                    id="security-otp"
+                    length={6}
+                    value={otp}
+                    onChange={setOtp}
+                    describedBy="verification-modal-title"
+                    invalid={noticeTone === 'error'}
+                    disabled={submitting}
+                  />
+                </div>
+
+                <div className="mt-3 text-sm">
+                  <span className="text-slate-500">{sec.notReceived} </span>
+                  <button
+                    className="font-semibold text-jade-700 hover:underline disabled:cursor-not-allowed disabled:text-slate-400"
+                    disabled={submitting}
+                    onClick={() => action && void requestCode(action)}
+                    type="button"
+                  >
+                    {t.auth.form.resendCode}
+                  </button>
+                </div>
+
+                {notice && (
+                  <p className={`mt-3 text-sm ${noticeTone === 'error' ? 'text-rose-600' : 'text-slate-600'}`}>
+                    {notice}
+                  </p>
+                )}
+
+                <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <button
+                    className="h-10 rounded-lg border border-slate-200 px-5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50"
+                    onClick={closeVerificationModal}
+                    type="button"
+                  >
+                    {t.common.cancel}
+                  </button>
+                  <PrimaryButton type="submit" className="h-10 w-full px-5 sm:w-auto" disabled={submitting}>
+                    {submitting ? sec.verifying : sec.confirm}
+                  </PrimaryButton>
+                </div>
+              </div>
+            )}
           </form>
         </div>
       )}

@@ -69,7 +69,8 @@ class ResonaService
     public function synthesize(
         string $voiceId,
         string $text,
-        ?string $language = null
+        ?string $language = null,
+        ?string $speedRate = 'normal'
     ): array {
         $apiKey = $this->requireApiKey();
         $baseUrl = $this->baseUrl();
@@ -77,10 +78,17 @@ class ResonaService
             ? $language
             : $this->defaultLanguage();
 
+        $speed = match ($speedRate) {
+            'slow' => 0.85,
+            'fast' => 1.15,
+            default => 1.0,
+        };
+
         $payload = [
             'text' => $text,
             'voice_id' => $voiceId,
             'language' => $resolvedLanguage,
+            'speed' => $speed,
         ];
 
         $submitResponse = null;

@@ -26,7 +26,7 @@ export const checkout: Messages['checkout'] = {
     cycleValue: (days: number) => `${days} days`,
     benefitsTitle: 'Plan benefits',
     benefits: {
-      videoCredits: (credits: string, shots: number) => `${credits} video credits / cycle (~${shots} shots)`,
+      videoCredits: (credits: string, shots: number) => `${credits} Creative Credits / cycle (~${shots} shots)`,
       projects: (count: number) => `${count} active projects at a time`,
       storyWords: (words: string) => `Stories up to ${words} words`,
       aiChats: (count: number) => `${count} AI editing chats / day`,

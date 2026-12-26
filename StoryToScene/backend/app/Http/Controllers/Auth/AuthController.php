@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\RejectTwoFactorChallengeToken;
 use App\Http\Requests\Auth\ConfirmOtpRequest;
 use App\Http\Requests\Auth\GoogleLoginRequest;
 use App\Http\Requests\Auth\LoginRequest;
@@ -267,6 +268,14 @@ class AuthController extends Controller
         $user = $request->user();
         if (! $user instanceof User) {
             throw new AuthException(AuthErrorCode::SESSION_UNAUTHENTICATED, 'Bạn chưa đăng nhập.', 401);
+        }
+
+        if (RejectTwoFactorChallengeToken::isChallengeToken($user->currentAccessToken())) {
+            throw new AuthException(
+                AuthErrorCode::TWO_FACTOR_CHALLENGE_INVALID,
+                __('Phiên đăng nhập đang chờ xác minh hai lớp (2FA).'),
+                401,
+            );
         }
 
         return $user;

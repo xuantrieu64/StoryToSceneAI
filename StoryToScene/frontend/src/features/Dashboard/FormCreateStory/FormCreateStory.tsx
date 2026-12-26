@@ -632,9 +632,10 @@ function OptionCard({ onClick, option, selected }: OptionCardProps) {
   return (
     <button
       aria-pressed={selected}
-      className={`flex min-w-0 flex-col overflow-hidden rounded-xl bg-white text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] ${selected ? 'border-2 border-[#39b536] p-0.5' : 'border border-[#e2e8f0] p-px hover:border-[#cbd5e1] cursor-pointer'
+      className={`flex h-full w-full min-w-0 flex-col overflow-hidden rounded-xl bg-white text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39b536] ${selected ? 'border-2 border-[#39b536] p-0.5' : 'border border-[#e2e8f0] p-px hover:border-[#cbd5e1] cursor-pointer'
         }`}
       onClick={onClick}
+      title={option.description || option.name}
       type="button"
     >
       {option.image ? (
@@ -642,11 +643,11 @@ function OptionCard({ onClick, option, selected }: OptionCardProps) {
       ) : (
         <span aria-hidden="true" className="h-[102px] w-full shrink-0 bg-slate-100" />
       )}
-      <span className="flex flex-1 flex-col gap-1 p-2.5">
-        <strong className="text-xs font-bold leading-[16.5px] text-[#1e293b]">
+      <span className="flex w-full min-w-0 flex-1 flex-col gap-1 p-2.5">
+        <strong className="line-clamp-1 text-xs font-bold leading-[16.5px] text-[#1e293b]">
           {option.name}
         </strong>
-        <span className="text-2xs leading-[17px] text-[#94a3b8]">
+        <span className="line-clamp-2 min-h-[34px] text-2xs leading-[17px] text-[#94a3b8]">
           {option.description}
         </span>
       </span>

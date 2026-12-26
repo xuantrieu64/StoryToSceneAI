@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\GenerateShotVoicesJob;
 use App\Models\AiJob;
+use App\Models\CreditWallet;
 use App\Models\Episode;
 use App\Models\Plan;
 use App\Models\Project;
@@ -55,6 +56,12 @@ class VoiceTest extends TestCase
             'cycle_end_date' => now()->addDays(30)->toDateString(),
             'used_voice_chars' => 0,
             'last_daily_reset' => now()->toDateString(),
+        ]);
+
+        CreditWallet::create([
+            'user_id' => $user->id,
+            'plan_credits' => 200,
+            'usable_credits' => 0,
         ]);
 
         $visualStyle = VisualStyle::create([
@@ -146,7 +153,7 @@ class VoiceTest extends TestCase
             'duration_seconds' => 5,
         ]);
 
-        return compact('plan', 'user', 'voice', 'project', 'linh', 'episode', 'shot');
+        return compact('plan', 'user', 'voice', 'project', 'linh', 'episode', 'scene', 'storyboard', 'shot');
     }
 
     public function test_voice_workspace_settings_and_async_tts_generation_persist_in_shot_audios(): void
@@ -295,5 +302,157 @@ class VoiceTest extends TestCase
             'progress' => 100,
             'error_message' => 'Voice worker timeout',
         ]);
+    }
+
+    public function test_new_and_renamed_characters_sync_with_voice_workspace_and_shot_speaker_resolution(): void
+    {
+        $this->seed(AiCatalogSeeder::class);
+
+        Storage::fake('public');
+        config([
+            'services.resona.base_url' => 'https://resona.live',
+            'services.resona.api_key' => 'test-resona-key',
+            'services.resona.default_language' => 'vi',
+            'cloudinary.url' => '',
+        ]);
+
+        Http::fake([
+            'https://resona.live/api/v2/voices*' => Http::response([
+                'voices' => [
+                    [
+                        'voice_id' => 'resona-vi-male-1',
+                        'name' => 'Minh Quân',
+                        'accent' => 'Miền Bắc',
+                        'gender' => 'male',
+                        'preview_url' => 'https://resona.live/previews/minh-quan.mp3',
+                    ],
+                ],
+                'has_more' => false,
+            ], 200),
+            'https://resona.live/api/v2/text-to-speech' => Http::response([
+                'request_id' => 'req-sync-1',
+            ], 200),
+            'https://resona.live/api/v2/text-to-speech/req-sync-1' => Http::response([
+                'status' => 'completed',
+                'audio_urls' => ['https://resona.live/audio/req-sync-1.mp3'],
+            ], 200),
+            'https://resona.live/audio/req-sync-1.mp3' => Http::response(
+                str_repeat("\xFF\xFB\x90\x00", 4000),
+                200,
+                ['Content-Type' => 'audio/mpeg']
+            ),
+        ]);
+
+        $data = $this->seedWorkspace();
+        Sanctum::actingAs($data['user']);
+
+        // 1. Create a new character without any dialogue shots yet
+        $createRes = $this->postJson("/api/v1/projects/{$data['project']->id}/characters", [
+            'name' => 'Người em',
+            'asset_type' => 'character',
+            'role_type' => 'protagonist',
+            'description' => 'Chàng nông dân hiền lành mặc áo nâu.',
+        ]);
+        $createRes->assertCreated();
+        $newCharId = (int) $createRes->json('data.id');
+
+        // Voice workspace includes the new character even before any shot uses it
+        $wsRes = $this->getJson("/api/v1/projects/{$data['project']->id}/voice/workspace");
+        $wsRes->assertOk();
+        $charNames = collect($wsRes->json('data.characters'))->pluck('name')->all();
+        $this->assertContains('Người em', $charNames);
+        $this->assertContains('Linh', $charNames);
+
+        $syncedVoiceId = (int) $wsRes->json('data.voices.0.id');
+
+        // 2. Assign voice to the new character using asset_id
+        $this->putJson("/api/v1/projects/{$data['project']->id}/voice/settings", [
+            'speaker_type' => 'character',
+            'asset_id' => $newCharId,
+            'speaker_name' => 'Người em',
+            'tts_voice_id' => $syncedVoiceId,
+            'speed_rate' => 'fast',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('project_assets', [
+            'id' => $newCharId,
+            'tts_voice_id' => $syncedVoiceId,
+            'voice_speed' => 'fast',
+        ]);
+
+        // 3. Add a shot referencing Linh by speaker_name only (speaker_asset_id = null), then rename Linh
+        $unlinkedLinhShot = Shot::create([
+            'storyboard_id' => $data['storyboard']->id,
+            'scene_id' => $data['scene']->id,
+            'shot_number' => 2,
+            'order_index' => 2,
+            'description' => 'Linh quay lại nhìn.',
+            'dialogue_kind' => 'dialogue',
+            'speaker_asset_id' => null,
+            'speaker_name' => 'Linh',
+            'dialogue_text' => 'Đợi mình với.',
+            'duration_seconds' => 5,
+        ]);
+
+        $this->patchJson("/api/v1/projects/{$data['project']->id}/characters/{$data['linh']->id}", [
+            'name' => 'Linh Chi',
+        ])->assertOk();
+
+        $wsAfterRename = $this->getJson("/api/v1/projects/{$data['project']->id}/voice/workspace");
+        $wsAfterRename->assertOk();
+        $this->assertContains('Linh Chi', collect($wsAfterRename->json('data.characters'))->pluck('name')->all());
+
+        $this->assertDatabaseHas('shots', [
+            'id' => $unlinkedLinhShot->id,
+            'speaker_name' => 'Linh Chi',
+            'speaker_asset_id' => $data['linh']->id,
+        ]);
+        $this->assertDatabaseHas('shots', [
+            'id' => $data['shot']->id,
+            'speaker_name' => 'Linh Chi',
+            'speaker_asset_id' => $data['linh']->id,
+        ]);
+
+        // 4. Rename Người em -> Người em út; generate voice for shot with partial speaker_name "Người em"
+        $this->patchJson("/api/v1/projects/{$data['project']->id}/characters/{$newCharId}", [
+            'name' => 'Người em út',
+        ])->assertOk();
+
+        $assetCountBefore = ProjectAsset::where('project_id', $data['project']->id)->count();
+
+        $partialShot = Shot::create([
+            'storyboard_id' => $data['storyboard']->id,
+            'scene_id' => $data['scene']->id,
+            'shot_number' => 3,
+            'order_index' => 3,
+            'description' => 'Người em nói với chim thần.',
+            'dialogue_kind' => 'dialogue',
+            'speaker_asset_id' => null,
+            'speaker_name' => 'Người em',
+            'dialogue_text' => 'Chào chim thần.',
+            'duration_seconds' => 5,
+        ]);
+
+        $genRes = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/voice/generate", [
+            'shot_numbers' => [3],
+        ]);
+        $genRes->assertStatus(202);
+        $jobId = $genRes->json('data.job_id');
+
+        $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$jobId}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'COMPLETED');
+
+        $this->assertDatabaseHas('shot_audios', [
+            'shot_id' => $partialShot->id,
+            'tts_voice_id' => $syncedVoiceId,
+            'speed_rate' => 'fast',
+            'ai_job_id' => $jobId,
+        ]);
+
+        $this->assertSame(
+            $assetCountBefore,
+            ProjectAsset::where('project_id', $data['project']->id)->count()
+        );
     }
 }

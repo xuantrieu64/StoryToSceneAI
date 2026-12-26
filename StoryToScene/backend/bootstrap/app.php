@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureUserIsAdmin;
+use App\Http\Middleware\RejectTwoFactorChallengeToken;
 use App\Http\Middleware\SetLocaleFromRequest;
 use App\Http\Middleware\TrackUserPresence;
 use App\Services\Auth\AuthErrorCode;
@@ -28,6 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->api(prepend: [SetLocaleFromRequest::class], append: [TrackUserPresence::class]);
         $middleware->alias([
             'admin' => EnsureUserIsAdmin::class,
+            'full_session' => RejectTwoFactorChallengeToken::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

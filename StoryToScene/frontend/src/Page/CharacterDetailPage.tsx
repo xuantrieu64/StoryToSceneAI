@@ -5,7 +5,7 @@ import { projectPaths } from '@/features/Dashboard/lib/project-display'
 import { CharacterDetail } from '@/features/characters/components/CharacterDetail'
 import type { Character } from '@/features/characters/lib/character-storage'
 import { ProjectLayout } from '@/features/project/components/ProjectLayout'
-import { loadScripts } from '@/features/script/lib/script-storage'
+import { saveScripts, type Script } from '@/features/script/lib/script-storage'
 import { isApiError } from '@/lib/api'
 import { getT, useT } from '@/i18n'
 import {
@@ -13,12 +13,14 @@ import {
   type ApiProjectAsset,
   type ImageQuotaSummary,
 } from '@/services/characterService'
+import { scriptService } from '@/services/scriptService'
 
 /** Màn hình quản lý một nhân vật (/projects/:projectId/characters/:characterId). */
 function CharacterDetailPage() {
   const t = useT()
   const { projectId, characterId } = useParams()
   const [loading, setLoading] = useState(true)
+  const [scripts, setScripts] = useState<Script[]>([])
   const [data, setData] = useState<{
     character: Character
     rawAsset: ApiProjectAsset
@@ -30,9 +32,11 @@ function CharacterDetailPage() {
     if (!projectId || !characterId) return
     let cancelled = false
     setLoading(true)
-    characterService
-      .get(projectId, characterId)
-      .then((res) => {
+    Promise.all([
+      characterService.get(projectId, characterId),
+      scriptService.list(projectId).catch(() => [] as Script[]),
+    ])
+      .then(([res, fetchedScripts]) => {
         if (cancelled) return
         setData({
           character: res.character,
@@ -40,6 +44,8 @@ function CharacterDetailPage() {
           quota: res.quota,
           imageAiConfigured: res.image_ai_configured,
         })
+        setScripts(fetchedScripts)
+        saveScripts(projectId, fetchedScripts)
       })
       .catch((error) => {
         if (cancelled) return
@@ -74,7 +80,7 @@ function CharacterDetailPage() {
             onProjectChange={reloadProject}
             projectId={project.id}
             rawAsset={data.rawAsset}
-            scripts={loadScripts(project.id)}
+            scripts={scripts}
           />
         ) : (
           <div className="grid min-h-[360px] place-items-center rounded-xl border border-dashed border-[#d1d5db] bg-white/40 p-8 text-center">

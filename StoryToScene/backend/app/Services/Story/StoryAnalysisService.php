@@ -2,10 +2,16 @@
 
 namespace App\Services\Story;
 
+use App\Models\AiModel;
 use App\Models\Chapter;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\Ai\AiQuotaService;
+use App\Services\Ai\GeminiService;
+use App\Services\Ai\PromptTemplateService;
+use App\Services\Ai\ProviderGuardService;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -22,14 +28,23 @@ class StoryAnalysisService
         'The', 'And', 'But', 'Then', 'When', 'After', 'Before', 'While', 'She', 'He', 'They',
     ];
 
-    public function __construct(private StoryService $storyService) {}
+    public function __construct(
+        private StoryService $storyService,
+        private ?GeminiService $geminiService = null,
+        private ?AiQuotaService $aiQuotaService = null,
+        private ?PromptTemplateService $promptTemplateService = null,
+        private ?ProviderGuardService $providerGuard = null,
+    ) {}
 
     /**
      * Phân tích sự kiện cho các chương được chọn (hoặc toàn bộ chương của dự án).
+     * Ưu tiên dùng Gemini AI theo mẫu `story_event_analysis` (trừ 1 lượt AI Chat/chương);
+     * tự động dùng bộ tách heuristic khi chưa cấu hình GEMINI_API_KEY.
      */
     public function analyzeChapters(User $user, Project $project, array $chapterIds = []): Collection
     {
         $this->storyService->authorizeProject($user, $project);
+        $project->loadMissing(['visualStyle', 'storytellingStyle', 'context']);
 
         $query = $project->chapters()->orderBy('chapter_number');
         if (! empty($chapterIds)) {
@@ -45,13 +60,67 @@ class StoryAnalysisService
         }
 
         $defaultPlace = $project->context?->place ?: 'Không gian truyện';
+        $gemini = $this->geminiService ?? app(GeminiService::class);
+        $quota = $this->aiQuotaService ?? app(AiQuotaService::class);
+        $guard = $this->providerGuard ?? app(ProviderGuardService::class);
+        $useGemini = $gemini->isConfigured();
+        $chatModel = null;
+
+        if ($useGemini) {
+            $chatModel = $guard->ensureCanRunTask(AiModel::TASK_CHAT, 'gemini');
+        } else {
+            $guard->ensureSystemEnabled();
+        }
+
         $analyzedCount = 0;
         $totalEvents = 0;
 
         foreach ($chapters as $chapter) {
-            $analysis = $this->analyzeSingleChapter($chapter, $defaultPlace);
+            $content = trim($this->storyService->normalizeText((string) $chapter->content));
+            $usedAiForChapter = false;
 
-            DB::transaction(function () use ($chapter, $analysis) {
+            if ($useGemini && $content !== '') {
+                $analysis = Cache::lock("ai_chat:user:{$user->id}", 30)->block(10, function () use (
+                    $user,
+                    $project,
+                    $chapter,
+                    $content,
+                    $defaultPlace,
+                    $gemini,
+                    $quota,
+                    $guard,
+                    $chatModel,
+                    &$usedAiForChapter
+                ): array {
+                    $quota->ensureCanChat($user);
+                    try {
+                        $aiAnalysis = $this->analyzeChapterWithGemini($project, $chapter, $content, $defaultPlace, $gemini, $chatModel?->model_code);
+                    } catch (\Throwable $e) {
+                        $guard->recordUsageFailure([
+                            'user_id' => $user->id,
+                            'project_id' => $project->id,
+                            'provider_id' => $chatModel?->provider_id,
+                            'provider_name' => $chatModel?->provider?->provider_name ?? 'gemini',
+                            'model_id' => $chatModel?->id,
+                            'task_type' => AiModel::TASK_CHAT,
+                            'error_message' => $e->getMessage(),
+                        ]);
+
+                        throw $e;
+                    }
+                    if ($aiAnalysis !== null) {
+                        $usedAiForChapter = true;
+
+                        return $aiAnalysis;
+                    }
+
+                    return $this->analyzeSingleChapter($chapter, $defaultPlace);
+                });
+            } else {
+                $analysis = $this->analyzeSingleChapter($chapter, $defaultPlace);
+            }
+
+            DB::transaction(function () use ($user, $project, $chapter, $analysis, $usedAiForChapter, $quota) {
                 $chapter->events()->delete();
 
                 foreach ($analysis['events'] as $eventData) {
@@ -62,6 +131,15 @@ class StoryAnalysisService
                     'summary' => $analysis['summary'],
                     'events_analyzed_at' => now(),
                 ]);
+
+                if ($usedAiForChapter) {
+                    $quota->consumeChatTurn($user, $project->id, [
+                        'feature' => 'story_event_analysis',
+                        'chapter_id' => $chapter->id,
+                        'chapter_number' => $chapter->chapter_number,
+                        'model' => $chatModel?->model_code ?? config('services.gemini.model'),
+                    ]);
+                }
             });
 
             $analyzedCount++;
@@ -77,6 +155,7 @@ class StoryAnalysisService
             'meta_json' => json_encode([
                 'analyzed_chapters' => $analyzedCount,
                 'total_events' => $totalEvents,
+                'mode' => $useGemini ? 'gemini_cinematic' : 'heuristic',
             ]),
             'created_at' => now(),
         ]);
@@ -88,7 +167,132 @@ class StoryAnalysisService
     }
 
     /**
-     * Phân tích một chương thành tóm tắt và danh sách sự kiện có cấu trúc.
+     * Dùng Gemini AI + PromptTemplate `story_event_analysis` bóc tách sự kiện điện ảnh giàu hình ảnh & gợi ý góc máy.
+     *
+     * @return array{summary: string, events: array<int, array<string, mixed>>}|null
+     */
+    private function analyzeChapterWithGemini(
+        Project $project,
+        Chapter $chapter,
+        string $content,
+        string $defaultPlace,
+        GeminiService $gemini,
+        ?string $modelCode = null
+    ): ?array {
+        $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
+        $template = $templateService->getActive(PromptTemplateService::CODE_STORY_EVENT_ANALYSIS);
+
+        $excerpt = mb_strlen($content, 'UTF-8') > 16000
+            ? mb_substr($content, 0, 16000, 'UTF-8')."\n[...]"
+            : $content;
+
+        $rendered = $templateService->render(PromptTemplateService::CODE_STORY_EVENT_ANALYSIS, [
+            'project_title' => $project->title,
+            'genre' => $project->genre ?: 'Tâm lý / Kịch tính',
+            'visual_style' => $project->visualStyle?->name ?? 'Điện ảnh',
+            'storytelling_style' => $project->storytellingStyle?->name ?? 'Tự sự giàu cảm xúc',
+            'default_place' => $defaultPlace,
+            'era' => $project->context?->era ?? '',
+            'costume' => $project->context?->costume ?? '',
+            'chapter_number' => (string) $chapter->chapter_number,
+            'chapter_title' => $chapter->title ?: "Chương {$chapter->chapter_number}",
+            'chapter_content' => $excerpt,
+        ]);
+
+        $payload = $gemini->generateStructuredScriptResponse($template['system_prompt'], [
+            ['role' => 'user', 'text' => $rendered['prompt']],
+        ], $modelCode);
+
+        $rawEvents = $payload['events'] ?? null;
+        if (! is_array($rawEvents) || empty($rawEvents)) {
+            return null;
+        }
+
+        $events = [];
+        $order = 1;
+        foreach ($rawEvents as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $description = trim((string) ($item['description'] ?? ''));
+            $visualAction = trim((string) ($item['visual_action'] ?? ''));
+            if ($description === '' && $visualAction === '') {
+                continue;
+            }
+            if ($description === '') {
+                $description = $visualAction;
+            }
+
+            $hookLevel = strtolower(trim((string) ($item['hook_level'] ?? 'medium')));
+            if (! in_array($hookLevel, ['high', 'medium', 'low'], true)) {
+                $hookLevel = 'medium';
+            }
+
+            $pacing = strtolower(trim((string) ($item['pacing'] ?? 'medium')));
+            if (! in_array($pacing, ['fast', 'medium', 'slow'], true)) {
+                $pacing = 'medium';
+            }
+
+            $arcPhase = strtolower(trim((string) ($item['arc_phase'] ?? '')));
+            if (! in_array($arcPhase, ['opening_hook', 'context_setup', 'climax_turn', 'lingering_echo'], true)) {
+                $arcPhase = $order === 1 ? 'opening_hook' : ($hookLevel === 'high' ? 'climax_turn' : 'context_setup');
+            }
+
+            $characters = is_array($item['characters'] ?? null)
+                ? array_values(array_filter(array_map(fn ($v) => trim((string) $v), $item['characters'])))
+                : [];
+            $keyObjects = is_array($item['key_objects'] ?? null)
+                ? array_values(array_filter(array_map(fn ($v) => trim((string) $v), $item['key_objects'])))
+                : [];
+            $tags = is_array($item['tags'] ?? null)
+                ? array_values(array_unique(array_filter(array_map(fn ($v) => trim((string) $v), $item['tags']))))
+                : ['điện ảnh'];
+
+            $hookNote = trim((string) ($item['hook_note'] ?? ''));
+            $estimatedSeconds = is_numeric($item['estimated_seconds'] ?? null)
+                ? max(2, min(15, (int) $item['estimated_seconds']))
+                : 4;
+
+            $events[] = [
+                'event_order' => $order++,
+                'description' => $description,
+                'location_setting' => mb_substr(trim((string) ($item['location_setting'] ?? '')) ?: $defaultPlace, 0, 255),
+                'characters_json' => array_slice($characters, 0, 8),
+                'hook_level' => $hookLevel,
+                'hook_note' => $hookNote !== '' ? mb_substr($hookNote, 0, 255) : null,
+                'pacing' => $pacing,
+                'estimated_seconds' => $estimatedSeconds,
+                'tags_json' => $tags,
+                'cinematic_meta_json' => [
+                    'arc_phase' => $arcPhase,
+                    'emotion' => trim((string) ($item['emotion'] ?? '')),
+                    'visual_action' => $visualAction !== '' ? $visualAction : $description,
+                    'inner_voice_hook' => trim((string) ($item['inner_voice_hook'] ?? '')),
+                    'suggested_shot_size' => trim((string) ($item['suggested_shot_size'] ?? 'Trung cảnh')),
+                    'suggested_camera_movement' => trim((string) ($item['suggested_camera_movement'] ?? 'Đứng yên')),
+                    'sound_ambience' => trim((string) ($item['sound_ambience'] ?? '')),
+                    'key_objects' => array_slice($keyObjects, 0, 6),
+                ],
+            ];
+        }
+
+        if (empty($events)) {
+            return null;
+        }
+
+        $summary = trim((string) ($payload['summary'] ?? ''));
+        if ($summary === '') {
+            $summary = $this->buildChapterSummary($events, $chapter);
+        }
+
+        return [
+            'summary' => mb_substr($summary, 0, 1000),
+            'events' => $events,
+        ];
+    }
+
+    /**
+     * Phân tích một chương thành tóm tắt và danh sách sự kiện có cấu trúc (heuristic fallback).
      */
     private function analyzeSingleChapter(Chapter $chapter, string $defaultPlace): array
     {
@@ -105,8 +309,18 @@ class StoryAnalysisService
                         'hook_level' => 'low',
                         'hook_note' => null,
                         'pacing' => 'medium',
-                        'estimated_seconds' => 10,
+                        'estimated_seconds' => 4,
                         'tags_json' => ['mở đầu'],
+                        'cinematic_meta_json' => [
+                            'arc_phase' => 'opening_hook',
+                            'emotion' => 'tò mò',
+                            'visual_action' => $chapter->title ?: "Mở đầu chương {$chapter->chapter_number}",
+                            'inner_voice_hook' => '',
+                            'suggested_shot_size' => 'Toàn cảnh',
+                            'suggested_camera_movement' => 'Kéo ra',
+                            'sound_ambience' => '',
+                            'key_objects' => [],
+                        ],
                     ],
                 ],
             ];
@@ -124,17 +338,40 @@ class StoryAnalysisService
             $hook = $this->detectHook($segment, $order === $totalSegments);
             $pacing = $this->detectPacing($segment, $wordCount);
             $tags = $this->detectTags($segment, $hook['level'], $order, $totalSegments);
+            $description = $this->buildDescription($segment);
+            $arcPhase = match (true) {
+                $order === 1 => 'opening_hook',
+                $order === $totalSegments && $totalSegments > 1 => 'lingering_echo',
+                $hook['level'] === 'high' => 'climax_turn',
+                default => 'context_setup',
+            };
+            [$shotSize, $cameraMove] = $this->suggestCameraForFallback($arcPhase, $pacing);
+            $keyObjects = $this->extractKeyObjects($segment);
+            $soundAmbience = $this->extractSoundAmbience($segment);
+            $estimatedSeconds = $pacing === 'fast'
+                ? max(3, min(6, (int) round($wordCount / 22)))
+                : max(4, min(8, (int) round($wordCount / 18)));
 
             $events[] = [
                 'event_order' => $order,
-                'description' => $this->buildDescription($segment),
+                'description' => $description,
                 'location_setting' => $location,
                 'characters_json' => $characters,
                 'hook_level' => $hook['level'],
                 'hook_note' => $hook['note'],
                 'pacing' => $pacing,
-                'estimated_seconds' => max(8, min(15, (int) round($wordCount / 10))),
+                'estimated_seconds' => $estimatedSeconds,
                 'tags_json' => $tags,
+                'cinematic_meta_json' => [
+                    'arc_phase' => $arcPhase,
+                    'emotion' => $hook['level'] === 'high' ? 'căng thẳng' : 'tự sự',
+                    'visual_action' => $description,
+                    'inner_voice_hook' => '',
+                    'suggested_shot_size' => $shotSize,
+                    'suggested_camera_movement' => $cameraMove,
+                    'sound_ambience' => $soundAmbience,
+                    'key_objects' => $keyObjects,
+                ],
             ];
         }
 
@@ -144,6 +381,24 @@ class StoryAnalysisService
             'summary' => $summary,
             'events' => $events,
         ];
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function suggestCameraForFallback(string $arcPhase, string $pacing): array
+    {
+        if ($arcPhase === 'opening_hook') {
+            return ['Toàn cảnh', 'Nâng máy chậm'];
+        }
+        if ($arcPhase === 'climax_turn' || $pacing === 'fast') {
+            return ['Trung cận động', 'Bám theo nhanh'];
+        }
+        if ($arcPhase === 'lingering_echo') {
+            return ['Cận cảnh', 'Đẩy chậm vào'];
+        }
+
+        return ['Trung cảnh', 'Lia máy'];
     }
 
     /**
@@ -348,5 +603,56 @@ class StoryAnalysisService
         $combined = mb_substr($first, 0, 150).' ... '.mb_substr($highlight, 0, 150);
 
         return mb_substr($combined, 0, 320);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function extractKeyObjects(string $segment): array
+    {
+        $patterns = [
+            'tấm vé tàu cũ' => '/tấm\s+vé\s+tàu(?:\s+cũ)?|vé\s+tàu/iu',
+            'đồng hồ đeo tay' => '/đồng\s+hồ(?:\s+đeo\s+tay)?/iu',
+            'đoàn tàu cũ' => '/đoàn\s+tàu(?:\s+cũ)?|toa\s+tàu/iu',
+            'cuốn sổ nhỏ' => '/cuốn\s+sổ(?:\s+nhỏ)?/iu',
+            'khăn quàng đỏ' => '/khăn(?:\s+choàng|\s+quàng)?\s+đỏ(?:\s+sẫm)?/iu',
+            'điện thoại' => '/điện\s+thoại/iu',
+            'túi xách đen' => '/túi(?:\s+xách)?(?:\s+màu)?\s+đen/iu',
+            'phong thư' => '/phong\s+thư|lá\s+thư/iu',
+        ];
+
+        $objects = [];
+        foreach ($patterns as $label => $regex) {
+            if (preg_match($regex, $segment)) {
+                $objects[] = $label;
+            }
+        }
+
+        return array_slice($objects, 0, 6);
+    }
+
+    private function extractSoundAmbience(string $segment): string
+    {
+        $sounds = [];
+        if (preg_match('/mưa|rả\s+rích/iu', $segment)) {
+            $sounds[] = 'tiếng mưa rơi rả rích trên mái hiên và mặt kính';
+        }
+        if (preg_match('/gió/iu', $segment)) {
+            $sounds[] = 'tiếng gió đêm thổi qua đường ray';
+        }
+        if (preg_match('/còi\s+tàu/iu', $segment)) {
+            $sounds[] = 'tiếng còi tàu vang vọng từ xa';
+        }
+        if (preg_match('/phanh|đoàn\s+tàu|chuyển\s+bánh|động\s+cơ/iu', $segment)) {
+            $sounds[] = 'tiếng động cơ tàu hỏa và bánh sắt lăn trên ray';
+        }
+        if (preg_match('/tích\s+tắc|đồng\s+hồ/iu', $segment)) {
+            $sounds[] = 'tiếng kim đồng hồ tích tắc đều đặn';
+        }
+        if (preg_match('/bước\s+chân|chạy/iu', $segment)) {
+            $sounds[] = 'tiếng bước chân trên nền sân ga ướt';
+        }
+
+        return implode(', ', array_slice($sounds, 0, 3));
     }
 }

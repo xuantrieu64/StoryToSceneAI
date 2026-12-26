@@ -19,6 +19,17 @@ import { removeStory } from '../features/story/lib/story-storage'
 
 const upgradePath = siteLinks.upgrade ?? '/upgrade'
 
+let pendingProjectsRequest: ReturnType<typeof projectService.list> | null = null
+
+function fetchProjectsDeduped() {
+  if (!pendingProjectsRequest) {
+    pendingProjectsRequest = projectService.list().finally(() => {
+      pendingProjectsRequest = null
+    })
+  }
+  return pendingProjectsRequest
+}
+
 function Dashboard() {
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -28,6 +39,7 @@ function Dashboard() {
   const [editingProject, setEditingProject] = useState<Project | null>(null)
   // Keep the API-backed project list cached for existing project detail pages.
   const [projects, setProjects] = useState<Project[]>(loadProjects)
+  const [loadingProjects, setLoadingProjects] = useState<boolean>(() => loadProjects().length === 0)
   const [projectQuota, setProjectQuota] = useState<ProjectQuota | null>(() => user?.project_quota ?? null)
   const [guideOpen, setGuideOpen] = useState(false)
 
@@ -45,7 +57,7 @@ function Dashboard() {
   useEffect(() => {
     let active = true
 
-    void projectService.list()
+    void fetchProjectsDeduped()
       .then(({ projects: serverProjects, quota }) => {
         if (!active) return
 
@@ -65,6 +77,9 @@ function Dashboard() {
         toast.error(getT().dashboard.page.loadFailed, {
           description: apiErrorMessage(error),
         })
+      })
+      .finally(() => {
+        if (active) setLoadingProjects(false)
       })
 
     return () => {
@@ -194,10 +209,10 @@ function Dashboard() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#f8f9fa] font-sans text-[#111827]">
+    <div className="flex h-dvh w-full overflow-hidden bg-[#f8f9fa] font-sans text-[#111827]">
       <Sidebar activeItem="projects" guideOpen={guideOpen} onOpenGuide={() => setGuideOpen(true)} />
 
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="app-scrollbar flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-contain">
         <header className="flex items-start justify-between gap-6 px-10 pb-6 pt-8 max-[1000px]:px-7 max-[760px]:flex-col max-[760px]:gap-4 max-[760px]:px-5 max-[760px]:pb-[18px] max-[760px]:pt-6">
           <div>
             <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.6px] text-[#111827] max-[760px]:text-[22px]">
@@ -229,7 +244,12 @@ function Dashboard() {
           className="flex min-h-0 flex-1 flex-col px-10 pb-10 max-[1000px]:px-7 max-[760px]:px-5 max-[760px]:pb-5"
         >
           {projects.length === 0 ? (
-            <div className="grid min-h-[460px] flex-1 place-items-center rounded-xl border border-dashed border-[#d1d5db] bg-white/40 p-8 text-center max-[760px]:min-h-[360px] max-[760px]:p-6">
+            loadingProjects ? (
+              <div className="grid min-h-[320px] flex-1 place-items-center text-xs text-[#6b7280]" role="status">
+                <div className="h-24 w-full max-w-[340px] animate-pulse rounded-xl bg-white/70 ring-1 ring-[#e5e7eb]/70" />
+              </div>
+            ) : (
+              <div className="grid min-h-[460px] flex-1 place-items-center rounded-xl border border-dashed border-[#d1d5db] bg-white/40 p-8 text-center max-[760px]:min-h-[360px] max-[760px]:p-6">
               <div className="flex flex-col items-center">
                 <span className="mb-4 grid size-10 place-items-center rounded-lg bg-[#f3f4f6] text-[#9ca3af]">
                   <CalendarIcon />
@@ -250,6 +270,7 @@ function Dashboard() {
                 </button>
               </div>
             </div>
+            )
           ) : (
             <>
               {limitReached && (

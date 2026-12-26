@@ -121,14 +121,19 @@ class TwoFactorService
 
     public function confirmDisable(User $user, string $otp, ?int $currentTokenId = null): User
     {
-        $disabledUser = DB::transaction(function () use ($user, $otp, $currentTokenId): User {
+        if (! $user->hasTwoFactorEnabled()) {
+            throw new AuthException(AuthErrorCode::TWO_FACTOR_NOT_ENABLED, __('Xác thực hai lớp chưa được bật.'), 409);
+        }
+
+        // Xác thực OTP bên ngoài transaction để attempts++ được lưu lại khi nhập sai mã.
+        if (! $this->otpService->verify($user->email, OtpService::PURPOSE_DISABLE_2FA, $otp)) {
+            throw $this->invalidOtp();
+        }
+
+        $disabledUser = DB::transaction(function () use ($user, $currentTokenId): User {
             $lockedUser = User::query()->lockForUpdate()->findOrFail($user->getKey());
             if (! $lockedUser->hasTwoFactorEnabled()) {
                 throw new AuthException(AuthErrorCode::TWO_FACTOR_NOT_ENABLED, __('Xác thực hai lớp chưa được bật.'), 409);
-            }
-
-            if (! $this->otpService->verify($lockedUser->email, OtpService::PURPOSE_DISABLE_2FA, $otp)) {
-                throw $this->invalidOtp();
             }
 
             $lockedUser->forceFill([

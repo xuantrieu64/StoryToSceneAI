@@ -379,10 +379,10 @@ class AdminStyleService
 
         $ext = mb_strtolower($image->getClientOriginalExtension() ?: ($image->guessExtension() ?: 'png'));
         $filename = $cfg['audit_key'].'_'.Str::random(16).'.'.$ext;
-        $storedPath = Storage::disk('public')->putFileAs($cfg['local_folder'], $image, $filename);
+        $storedPath = $this->cloudinary->publicDisk()->putFileAs($cfg['local_folder'], $image, $filename);
 
         return [
-            'url' => Storage::url($storedPath),
+            'url' => $this->cloudinary->publicUrl($storedPath),
             'public_id' => self::LOCAL_PUBLIC_ID_PREFIX.$storedPath,
         ];
     }

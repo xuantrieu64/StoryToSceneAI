@@ -33,9 +33,13 @@ class CreateAdminCommand extends Command
             return self::FAILURE;
         }
 
-        $user = User::query()->where('email', $email)->first();
+        $user = User::withTrashed()->where('email', $email)->first();
         $password = $this->option('password');
         $generated = false;
+
+        if ($user && $user->trashed()) {
+            $user->restore();
+        }
 
         if (! $user || $password) {
             if (! $password && $this->input->isInteractive()) {
@@ -58,6 +62,7 @@ class CreateAdminCommand extends Command
             $user->password = $password;
         }
         $user->role = User::ROLE_ADMIN;
+        $user->email_verified_at ??= now();
         $user->save();
 
         $this->info("Tài khoản quản trị: {$user->email} (id {$user->id}).");

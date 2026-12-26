@@ -127,7 +127,7 @@ export function OutputPanel({
         <button
           className={`mb-2.5 inline-flex h-9 shrink-0 items-center gap-2 rounded-md px-4 text-[13px] font-medium transition-colors ${
             canHeaderEdit
-              ? 'bg-[#ea580c] text-white shadow-sm hover:bg-[#dc4e07]'
+              ? 'bg-[#39b536] text-white shadow-sm hover:bg-[#32a92f]'
               : 'cursor-not-allowed bg-[#f3f4f6] text-[#9ca3af]'
           }`}
           disabled={!canHeaderEdit}
@@ -520,7 +520,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
     <button
       aria-selected={active}
       className={`shrink-0 whitespace-nowrap border-b-[3px] pb-3.5 pt-1 text-[15px] leading-6 transition-colors ${
-        active ? 'border-[#ea580c] font-semibold text-[#111827]' : 'border-transparent text-[#6b7280] hover:text-[#111827]'
+        active ? 'border-[#39b536] font-semibold text-[#111827]' : 'border-transparent text-[#6b7280] hover:text-[#111827]'
       }`}
       onClick={onClick}
       role="tab"

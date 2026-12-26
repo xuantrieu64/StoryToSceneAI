@@ -38,7 +38,7 @@ export function setAuthToken(token: string | null): void {
 
 export const rootApi = axios.create({
   baseURL: apiRootUrl,
-  timeout: 15_000,
+  timeout: 30_000,
   withCredentials: false,
   headers: {
     Accept: 'application/json',
@@ -58,7 +58,7 @@ rootApi.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 export const api = axios.create({
   baseURL: apiBaseUrl,
-  timeout: 15_000,
+  timeout: 30_000,
   withCredentials: false,
   withXSRFToken: false,
   headers: {
@@ -89,6 +89,15 @@ function normalizeApiError(error: unknown): ApiError {
       ? Object.values(fieldErrors).flat().find((msg) => msg.trim().length > 0)
       : undefined
 
+    const status = error.response?.status ?? 0
+    if (status >= 500) {
+      return {
+        code: 'server_error',
+        message: getT().common.genericError,
+        status,
+      }
+    }
+
     return {
       code: typeof record.code === 'string' ? record.code : 'unknown_error',
       message: firstFieldError
@@ -98,7 +107,7 @@ function normalizeApiError(error: unknown): ApiError {
           : error.response
             ? getT().common.genericError
             : getT().common.networkError,
-      status: error.response?.status ?? 0,
+      status,
       fieldErrors,
     }
   }
@@ -169,8 +178,8 @@ api.interceptors.response.use(
   (error: unknown) => {
     if (error instanceof AxiosError && error.response?.status === 401) {
       const url = error.config?.url ?? ''
-      // Không clear token nếu 401 là trong luồng auth (login sai, challenge invalid, ...)
-      const isAuthFlow = /\/(auth\/(login|google|2fa|register|verify-email|resend-otp))$/.test(url)
+      // Không clear token nếu 401 là trong luồng auth (login sai, challenge invalid, xác nhận mật khẩu 2FA sai...)
+      const isAuthFlow = /\/auth\/(login|google|register|verify-email|resend-otp|2fa(\/|$))/.test(url)
       if (!isAuthFlow) {
         clearToken()
         window.dispatchEvent(new Event('auth:session-expired'))

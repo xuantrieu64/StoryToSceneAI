@@ -523,7 +523,7 @@ class SubscriptionVietQrTest extends TestCase
         $this->assertTrue($order->end_date->greaterThan(now()->addDays(80)));
         $this->assertSame(now()->addDays(30)->toDateString(), $quota->cycle_end_date->toDateString());
 
-        // Sau 30 ngày đầu: gói vẫn còn hạn ~59 ngày, chỉ reset used_voice_chars cho chu kỳ 30 ngày tiếp theo
+        // Sau 30 ngày đầu: gói vẫn còn hạn ~59 ngày, reset used_voice_chars & cộng credit chu kỳ mới (idempotent)
         $quota->update([
             'cycle_start_date' => now()->subDays(31)->toDateString(),
             'cycle_end_date' => now()->subDay()->toDateString(),
@@ -536,9 +536,10 @@ class SubscriptionVietQrTest extends TestCase
         $this->assertSame(now()->addDays(30)->toDateString(), $resolved['quota']->cycle_end_date->toDateString());
         $this->assertDatabaseHas('credit_wallets', [
             'user_id' => $user->id,
-            'plan_credits' => 1200,
+            'plan_credits' => 2400,
         ]);
         $this->assertSame(0, CreditTransaction::where('type', 'PLAN_EXPIRED')->count());
+        $this->assertSame(1, CreditTransaction::where('type', 'PLAN_RENEW')->count());
     }
 
     public function test_sync_expired_command_downgrades_stale_paid_quotas_and_preserves_free_trial_credits(): void

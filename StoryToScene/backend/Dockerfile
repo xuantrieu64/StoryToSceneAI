@@ -20,7 +20,8 @@ RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-in
 # ---------- PROD ----------
 FROM base AS prod
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
- && printf "opcache.validate_timestamps=0\nopcache.memory_consumption=192\n" > "$PHP_INI_DIR/conf.d/opcache-prod.ini"
+ && printf "opcache.validate_timestamps=0\nopcache.memory_consumption=192\n" > "$PHP_INI_DIR/conf.d/opcache-prod.ini" \
+ && printf "upload_max_filesize=20M\npost_max_size=25M\n" > "$PHP_INI_DIR/conf.d/uploads-prod.ini"
 
 COPY --from=vendor /var/www/html/vendor ./vendor
 COPY . .

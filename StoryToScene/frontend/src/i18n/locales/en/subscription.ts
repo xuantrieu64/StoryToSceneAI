@@ -15,7 +15,7 @@ export const subscription: Messages['subscription'] = {
     unknownError: 'Unknown error.',
     empty: 'No plans are available yet.',
     perDays: (days: number) => `/ ${days} days`,
-    videoCredits: (credits: string) => `${credits} video credits`,
+    videoCredits: (credits: string) => `${credits} Creative Credits`,
     signupBonus: (shots: number, seconds: number) => `(sign-up bonus · ~${shots} shots / ${seconds} seconds)`,
     perMonthCredits: (shots: number, seconds: number) => `/ month (~${shots} shots / ${seconds} seconds)`,
     activeProjects: 'active projects at a time',
@@ -48,7 +48,11 @@ export const subscription: Messages['subscription'] = {
   },
   creditsBadge: {
     label: (credits: string) => `Creative credits: ${credits} credits`,
-    credits: (credits: string) => `${credits} creative credits`,
+    credits: (credits: string) => `${credits} Creative Credits`,
+    unit: 'Creative Credits',
+    heldShort: (held: string) => `holding ${held}`,
+    heldTitle: (available: string, held: string, total: string) =>
+      `Available: ${available} · Held while generating: ${held} (committed only on success, refunded on failure) · Total: ${total}`,
   },
   noNotifications: 'No new notifications.',
   devSampleNotice: 'Dev: the current plan and usage are sample data (not connected to the backend yet).',

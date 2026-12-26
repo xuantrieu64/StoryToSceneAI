@@ -101,8 +101,8 @@ export const adminMenu: readonly AdminMenuGroup[] = [
     id: 'business',
     items: [
       { id: 'plans', path: '/admin/plans', icon: CreditCard, status: 'live' },
-      { id: 'credits', path: '/admin/credits', icon: Coins, status: 'planned' },
-      { id: 'transactions', path: '/admin/transactions', icon: Receipt, status: 'planned' },
+      { id: 'credits', path: '/admin/credits', icon: Coins, status: 'live' },
+      { id: 'transactions', path: '/admin/transactions', icon: Receipt, status: 'live' },
       { id: 'subscriptions', path: '/admin/subscriptions', icon: RefreshCcw, status: 'live' },
     ],
   },
@@ -111,10 +111,10 @@ export const adminMenu: readonly AdminMenuGroup[] = [
     items: [
       { id: 'voices', path: '/admin/voices', icon: Mic, status: 'live' },
       { id: 'styles', path: '/admin/styles', icon: Palette, status: 'live' },
-      { id: 'aiProviders', path: '/admin/ai/providers', icon: Plug, status: 'planned' },
-      { id: 'aiModels', path: '/admin/ai/models', icon: Cpu, status: 'planned' },
+      { id: 'aiProviders', path: '/admin/ai/providers', icon: Plug, status: 'live' },
+      { id: 'aiModels', path: '/admin/ai/models', icon: Cpu, status: 'live' },
       { id: 'aiJobs', path: '/admin/ai/jobs', icon: Bot, status: 'planned' },
-      { id: 'aiUsage', path: '/admin/ai/usage', icon: BarChart3, status: 'planned' },
+      { id: 'aiUsage', path: '/admin/ai/usage', icon: BarChart3, status: 'live' },
     ],
   },
   {
@@ -122,7 +122,7 @@ export const adminMenu: readonly AdminMenuGroup[] = [
     items: [
       { id: 'activityLogs', path: '/admin/logs/activity', icon: Activity, status: 'planned' },
       { id: 'systemLogs', path: '/admin/logs/system', icon: ScrollText, status: 'planned' },
-      { id: 'settings', path: '/admin/settings', icon: Settings, status: 'planned' },
+      { id: 'settings', path: '/admin/settings', icon: Settings, status: 'live' },
     ],
   },
 ]

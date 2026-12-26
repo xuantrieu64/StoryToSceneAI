@@ -89,7 +89,7 @@ jobs:
           # Tạo .htaccess điều hướng OpenLiteSpeed
           cat > deploy_bundle/.htaccess <<'EOF'
           <IfModule mod_rewrite.c>
-              Options -MultiViews -Indexes
+              Options +FollowSymLinks -MultiViews -Indexes
               RewriteEngine On
               RewriteRule ^storyboard(/|$) - [F,L]
               RewriteRule ^\. - [F,L]
@@ -97,6 +97,7 @@ jobs:
               RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
               RewriteCond %{HTTP:x-xsrf-token} .
               RewriteRule .* - [E=HTTP_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+              RewriteRule ^storage/ - [L]
               RewriteRule ^api(/|$) laravel.php [L]
               RewriteRule ^blog(/|$) laravel.php [L]
               RewriteRule ^sitemap\.xml$ laravel.php [L]
