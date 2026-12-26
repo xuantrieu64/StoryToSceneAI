@@ -415,8 +415,10 @@ export function StoryWorkspace({ project, onProjectChange }: StoryWorkspaceProps
         initialText={fileText}
         onClose={() => setDialogOpen(false)}
         onConfirm={confirmImport}
+        onContextSaved={onProjectChange}
         onSaveSource={saveSource}
         open={dialogOpen}
+        projectId={project.id}
         savedSource={story.source}
       />
     </>

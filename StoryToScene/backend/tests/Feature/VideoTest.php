@@ -734,6 +734,8 @@ class VideoTest extends TestCase
         ]);
 
         $data = $this->seedVideoWorkspace(40);
+        AiModel::where('task_type', 'frame')->update(['is_default_for_task' => false]);
+        AiModel::where('task_type', 'frame')->where('driver_key', 'kie')->update(['is_default_for_task' => true, 'is_active' => true]);
         Sanctum::actingAs($data['user']);
 
         // 1. Catalog exposes Kie Gemini Omni 1.2 Flash as free-test model
@@ -746,9 +748,9 @@ class VideoTest extends TestCase
             'tier' => 'premium',
             'shot_numbers' => [1],
         ])->assertStatus(202);
-        $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$frameJobRes->json('data.job_id')}")
-            ->assertOk()
-            ->assertJsonPath('data.status', 'COMPLETED');
+        $framePoll = $this->getJson("/api/v1/projects/{$data['project']->id}/ai-jobs/{$frameJobRes->json('data.job_id')}")
+            ->assertOk();
+        $this->assertSame('COMPLETED', $framePoll->json('data.status'), (string) $framePoll->json('data.error_message'));
 
         // 3. Stage 8 Video generation via Kie google/gemini-omni-flash-1-2 at 360p
         $vidJobRes = $this->postJson("/api/v1/projects/{$data['project']->id}/episodes/{$data['episode']->id}/video/generate", [

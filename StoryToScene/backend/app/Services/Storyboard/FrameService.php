@@ -205,7 +205,9 @@ class FrameService
                 ->with([
                     'shots' => fn ($q) => $q->orderBy('order_index'),
                     'shots.scene',
+                    'shots.storyboard',
                     'shots.assets.approvedImage',
+                    'shots.activeImageVariant',
                 ])
                 ->first();
 
@@ -299,6 +301,55 @@ class FrameService
                     ->take(4)
                     ->values();
 
+                // Tìm khung hình neo cùng trục camera / cùng cảnh để giữ phòng học đồng nhất nhưng không làm lộn ghế khi đảo góc 180°
+                $sceneAnchorUrl = null;
+                $sceneAnchorIsReverseAngle = false;
+                $currentFacingSubjectId = $this->resolveShotFacingSubjectId($shot);
+                $sameSceneCandidates = $storyboard->shots
+                    ->filter(fn (Shot $s) => (int) $s->scene_id === (int) $shot->scene_id
+                        && (int) $s->id !== (int) $shot->id
+                        && (int) $s->order_index < (int) $shot->order_index
+                        && $s->activeImageVariant !== null
+                        && is_string($s->activeImageVariant->image_url)
+                        && trim($s->activeImageVariant->image_url) !== '')
+                    ->sortBy('order_index');
+
+                $sameSceneAnchorShot = null;
+                if ($sameSceneCandidates->isNotEmpty()) {
+                    if ($currentFacingSubjectId > 0) {
+                        $sameAxisMatch = $sameSceneCandidates->first(
+                            fn (Shot $s) => $this->resolveShotFacingSubjectId($s) === $currentFacingSubjectId
+                        );
+                        if ($sameAxisMatch !== null) {
+                            $sameSceneAnchorShot = $sameAxisMatch;
+                        } else {
+                            $sameSceneAnchorShot = $sameSceneCandidates->first();
+                            $anchorFacingId = $sameSceneAnchorShot !== null ? $this->resolveShotFacingSubjectId($sameSceneAnchorShot) : 0;
+                            $sceneAnchorIsReverseAngle = $anchorFacingId > 0 && $anchorFacingId !== $currentFacingSubjectId;
+                        }
+                    } else {
+                        $sameSceneAnchorShot = $sameSceneCandidates->first();
+                    }
+                }
+                if ($sameSceneAnchorShot !== null) {
+                    $sceneAnchorUrl = trim((string) $sameSceneAnchorShot->activeImageVariant->image_url);
+                }
+
+                $baseMaxRefs = (int) ($frameModel->config_json['max_reference_images'] ?? 4);
+                $effectiveModel = $this->resolveEffectiveFrameModel(
+                    $frameModel,
+                    $referenceAssets->isNotEmpty() || $sceneAnchorUrl !== null,
+                    (string) ($project->aspect_ratio ?: '16:9')
+                );
+                $effectiveCfg = is_array($effectiveModel->config_json) ? $effectiveModel->config_json : [];
+                $effectiveSupportsRefs = (bool) ($effectiveCfg['supports_reference_images'] ?? false);
+                $effectiveMaxRefs = max(1, (int) ($effectiveCfg['max_reference_images'] ?? $baseMaxRefs));
+
+                $charSliceLimit = ($sceneAnchorUrl !== null && $effectiveSupportsRefs && $effectiveMaxRefs >= 2)
+                    ? min(3, $effectiveMaxRefs - 1)
+                    : min(4, $effectiveMaxRefs);
+                $referenceAssets = $referenceAssets->take($charSliceLimit)->values();
+
                 $referenceImageIds = $referenceAssets
                     ->pluck('approved_image_id')
                     ->map(fn ($id) => (int) $id)
@@ -312,18 +363,28 @@ class FrameService
                     ])
                     ->all();
 
+                $sceneAnchorIndex = null;
+                if ($sceneAnchorUrl !== null && $effectiveSupportsRefs && $effectiveMaxRefs >= 2) {
+                    $existingUrls = array_column($referenceImages, 'url');
+                    $alreadyIdx = array_search($sceneAnchorUrl, $existingUrls, true);
+                    if ($alreadyIdx !== false) {
+                        $sceneAnchorIndex = (int) $alreadyIdx;
+                    } else {
+                        $sceneAnchorIndex = count($referenceImages);
+                        $referenceImages[] = [
+                            'url' => $sceneAnchorUrl,
+                            'label' => 'Scene room setting and lighting continuity anchor',
+                        ];
+                    }
+                }
+
                 $referenceImageUrls = array_column($referenceImages, 'url');
 
-                $effectiveModel = $this->resolveEffectiveFrameModel(
-                    $frameModel,
-                    $referenceAssets->isNotEmpty(),
-                    (string) ($project->aspect_ratio ?: '16:9')
-                );
                 $effectiveDriver = strtolower(trim((string) ($effectiveModel->driver_key ?: $effectiveModel->provider?->provider_name ?: '')));
                 $effectiveUseKie = ($effectiveDriver === 'kie' || ($effectiveDriver === '' && $imageProvider === 'kie')) && $kie->isConfigured();
                 $effectiveUseGemini = ! $effectiveUseKie && ($effectiveDriver === 'gemini' || ($effectiveDriver === '' && in_array($imageProvider, ['gemini', 'auto'], true))) && $this->geminiService->isConfigured();
 
-                $promptUsed = $this->buildFramePrompt($project, $shot, $referenceAssets->all());
+                $promptUsed = $this->buildFramePrompt($project, $shot, $referenceAssets->all(), $sceneAnchorIndex, $sceneAnchorIsReverseAngle);
                 $negativePrompt = $this->resolveNegativePrompt($project);
                 $frameOptions = [
                     'aspect_ratio' => $project->aspect_ratio ?: '16:9',
@@ -362,8 +423,18 @@ class FrameService
                             if (! $this->cloudflareImageService->isConfigured()) {
                                 throw $geminiError;
                             }
-                            $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, $frameOptions);
-                            $usedProviderId = $cloudflareProvider->id;
+                            $fallbackOptions = $frameOptions;
+                            $fallbackOptions['model_code'] = (string) (config('services.cloudflare.image_model') ?: self::DEFAULT_MODEL_CODE);
+                            try {
+                                $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, $fallbackOptions);
+                                $usedProviderId = $cloudflareProvider->id;
+                            } catch (\Throwable $fallbackError) {
+                                throw new \RuntimeException(
+                                    'Gemini Image thất bại ('.$geminiError->getMessage().'); Cloudflare dự phòng thất bại ('.$fallbackError->getMessage().')',
+                                    0,
+                                    $geminiError
+                                );
+                            }
                         }
                     } else {
                         $generated = $this->cloudflareImageService->generateImage($promptUsed, $tier, $frameOptions);
@@ -407,6 +478,7 @@ class FrameService
                             $shot->update([
                                 'active_image_variant_id' => $variant->id,
                             ]);
+                            $shot->setRelation('activeImageVariant', $variant);
 
                             $modelUsed = match ($usedProviderId) {
                                 $kieProvider?->id => ($effectiveDriver === 'kie' && $effectiveModel->model_code)
@@ -685,10 +757,33 @@ class FrameService
         ]);
     }
 
+    private function resolveShotFacingSubjectId(Shot $shot): int
+    {
+        if ((int) ($shot->speaker_asset_id ?? 0) > 0) {
+            return (int) $shot->speaker_asset_id;
+        }
+
+        $speakerName = mb_strtolower(trim((string) ($shot->speaker_name ?? '')), 'UTF-8');
+        if ($speakerName !== '' && $shot->relationLoaded('assets')) {
+            $matched = $shot->assets->first(
+                fn ($asset) => mb_strtolower(trim((string) ($asset->name ?? '')), 'UTF-8') === $speakerName
+            );
+            if ($matched !== null) {
+                return (int) $matched->id;
+            }
+        }
+
+        if ($shot->relationLoaded('assets') && $shot->assets->count() === 1) {
+            return (int) $shot->assets->first()->id;
+        }
+
+        return 0;
+    }
+
     /**
      * @param  array<int, ProjectAsset>  $referenceAssets
      */
-    private function buildFramePrompt(Project $project, Shot $shot, array $referenceAssets = []): string
+    private function buildFramePrompt(Project $project, Shot $shot, array $referenceAssets = [], ?int $sceneAnchorIndex = null, bool $sceneAnchorIsReverseAngle = false): string
     {
         $shotSizeEnglish = match (trim((string) $shot->shot_size)) {
             'Viễn cảnh' => 'Extreme wide establishing shot',
@@ -811,11 +906,50 @@ class FrameService
             ? PromptTemplateService::CODE_SHOT_FRAME_SCENERY
             : PromptTemplateService::CODE_SHOT_FRAME;
 
+        $sceneAnchorInstruction = '';
+        if ($sceneAnchorIndex !== null) {
+            $sceneAnchorInstruction = $sceneAnchorIsReverseAngle
+                ? "180-degree reverse camera angle inside the SAME physical room as image {$sceneAnchorIndex}: keep identical wall paint color, window trim style, furniture material, school uniforms, nametags, and lighting warmth, while turning the camera to face the opposite side/seat of the room (do NOT place the speaking character in the opposite character's seat or clone the exact same background wall)"
+                : "Maintain exact identical room architecture, background wall, window/furniture positions, uniforms, and lighting continuity from image {$sceneAnchorIndex} (same camera direction and physical classroom/set)";
+        }
+
+        $locationLock = '';
+        $planScenes = $shot->storyboard?->director_plan_json['scenes'] ?? [];
+        $sceneOrder = (int) ($shot->scene?->scene_order ?? 0);
+        if (is_array($planScenes) && $sceneOrder > 0) {
+            foreach ($planScenes as $planScene) {
+                if (is_array($planScene) && (int) ($planScene['scene_order'] ?? 0) === $sceneOrder) {
+                    $candidateLock = trim((string) ($planScene['location_lock_en'] ?? ''));
+                    if ($candidateLock !== '' && ! $this->containsVietnameseDiacritics($candidateLock) && ! str_contains(strtolower($sceneVisual), strtolower($candidateLock))) {
+                        $locationLock = rtrim($candidateLock, '. ');
+                    }
+                    break;
+                }
+            }
+        }
+
+        // Khóa trang phục từ ProjectContext vào luồng chính để các cú toàn cảnh hành động không tự bịa trang phục khác (vd áo bóng đá)
+        if (! $isSceneryOrPropOnly) {
+            $rawCostume = trim((string) ($project->context?->costume ?? ''));
+            if ($rawCostume !== '') {
+                $costumeEn = $this->containsVietnameseDiacritics($rawCostume) && $this->geminiService->isConfigured()
+                    ? $this->geminiService->translateVisualTextToEnglish($rawCostume, "character wardrobe lock for project '{$project->title}'")
+                    : $rawCostume;
+                $costumeEn = ! $this->containsVietnameseDiacritics($costumeEn) ? rtrim(trim($costumeEn), '. ') : '';
+                if ($costumeEn !== '' && ! str_contains(strtolower($sceneVisual), strtolower($costumeEn))) {
+                    $wardrobeClause = "strictly wearing exact locked wardrobe: {$costumeEn}";
+                    $locationLock = $locationLock !== '' ? "{$locationLock}; {$wardrobeClause}" : $wardrobeClause;
+                }
+            }
+        }
+
         $templateService = $this->promptTemplateService ?? app(PromptTemplateService::class);
         $rendered = $templateService->render($templateCode, [
             'shot_size_instruction' => $shotSizeEnglish,
             'scene_visual' => $sceneVisual,
             'reference_bindings' => $referenceBindings,
+            'scene_anchor_instruction' => $sceneAnchorInstruction,
+            'location_lock' => $locationLock,
             'visual_style' => $visualStyle,
             'production_context' => $productionContext,
             'aspect_ratio' => $project->aspect_ratio ?: '16:9',

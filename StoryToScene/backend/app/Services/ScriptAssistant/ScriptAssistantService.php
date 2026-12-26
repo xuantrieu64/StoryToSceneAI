@@ -166,6 +166,25 @@ class ScriptAssistantService
                     $this->persistAnchors($project, $aiPayload['anchors']);
                 }
 
+                if ($project->context === null && ! empty($aiPayload['context_suggestion']) && is_array($aiPayload['context_suggestion'])) {
+                    $rawCtx = $aiPayload['context_suggestion'];
+                    $ctxFields = array_filter([
+                        'era' => isset($rawCtx['era']) ? mb_substr(trim((string) $rawCtx['era']), 0, 255) : null,
+                        'place' => isset($rawCtx['place']) ? mb_substr(trim((string) $rawCtx['place']), 0, 500) : null,
+                        'people' => isset($rawCtx['people']) ? mb_substr(trim((string) $rawCtx['people']), 0, 500) : null,
+                        'costume' => isset($rawCtx['costume']) ? mb_substr(trim((string) $rawCtx['costume']), 0, 500) : null,
+                        'architecture' => isset($rawCtx['architecture']) ? mb_substr(trim((string) $rawCtx['architecture']), 0, 500) : null,
+                        'signage_text' => isset($rawCtx['signage_text']) ? mb_substr(trim((string) $rawCtx['signage_text']), 0, 255) : null,
+                        'life_details' => isset($rawCtx['life_details']) ? mb_substr(trim((string) $rawCtx['life_details']), 0, 500) : null,
+                        'negative_prompt' => isset($rawCtx['negative_prompt']) ? mb_substr(trim((string) $rawCtx['negative_prompt']), 0, 2000) : null,
+                        'source' => 'ai',
+                    ], fn ($v) => $v !== null && $v !== '');
+
+                    if (count($ctxFields) > 1) {
+                        $project->context()->create($ctxFields);
+                    }
+                }
+
                 AiMessage::create([
                     'conversation_id' => $conversation->id,
                     'sender' => 'assistant',
@@ -713,8 +732,9 @@ NGUYÊN TẮC BIÊN KỊCH CHI TIẾT & LIÊN THÔNG TẠO VIDEO CHẤT LƯỢNG
 3. Mô tả CHI TIẾT không gian, ánh sáng, chuyển động, vật thể và âm thanh ở từng Cảnh (`description`) & từng Dòng (`lines`):
    - `scene.description`: BẮT BUỘC ghi đủ 4 lớp thông tin để truyền xuống Bước 5 & 6 không bị sai bối cảnh:
      `Bối cảnh & Ánh sáng: ... | Vật thể chủ đạo: ... | Chuyển động chủ thể & môi trường: ... | Âm thanh hiện trường: ...`
-     (Ví dụ: nếu cảnh ở trong toa tàu lúc nửa đêm mưa -> ghi rõ "bên ngoài cửa sổ là đêm tối mịt mưa rơi trên kính, KHÔNG có ánh sáng ban ngày").
+     (Ví dụ: nếu cảnh ở trong toa tàu lúc nửa đêm mưa -> ghi rõ "bên ngoài cửa sổ là đêm tối mịt mưa rơi trên kính, KHÔNG có ánh sáng ban ngày"; nếu cảnh đối thoại 2 người trong lớp học -> khóa rõ màu tường, cửa sổ, bàn gỗ, vị trí ngồi Trái/Phải).
    - Mỗi dòng `action`: Mô tả rõ 1 động tác cụ thể + hướng nhìn/cử chỉ cơ thể + tương tác đạo cụ + chuyển động môi trường (gió, mưa, hơi nước, kim đồng hồ, trang sổ).
+   - Với cảnh tranh luận đối thoại nhanh (`Shot/Reverse-Shot`): tách từng câu thoại ngắn (5–15 từ) thành một dòng `dialogue` riêng kèm rõ thái độ/hành động mặt (`delivery`, vd: "cười khẩy, mỉa mai", "cau mày, vung tay tức giận", "quát lớn") để Bước 5 chia mỗi câu 1 cú máy 2–3s cực bén.
    - Khi nhân vật chuẩn bị nói (`dialogue`), mô tả rõ cử chỉ/ánh mắt hướng về người đối diện trước lúc mở lời (vd: An quay đầu từ cửa sổ nhìn thẳng Minh, khẽ mỉm cười trước khi cất tiếng).
 4. Nguyên tắc "Hình kể hành động, Lời kể nội tâm" & Nhịp thở TTS:
    - Tránh để `dialogue` hay `narration` thuật lại y nguyên điều đang diễn ra trên hình.

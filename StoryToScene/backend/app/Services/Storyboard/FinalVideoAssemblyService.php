@@ -461,7 +461,7 @@ class FinalVideoAssemblyService
                     'src' => $videoVariant->video_url,
                     'resize' => 'cover',
                     'mute' => $audio !== null,
-                    'duration' => -1,
+                    'duration' => $sceneDuration,
                 ];
                 $videoClipCount++;
             } elseif ($imageVariant !== null) {

@@ -117,14 +117,20 @@ class VideoPromptSanitizer
             || $shot->dialogue_kind === 'dialogue';
         $lowerSanitized = mb_strtolower($sanitized, 'UTF-8');
 
-        // Đảm bảo cú máy hội thoại luôn có cử động môi & ánh mắt tương tác khi nói
-        if ($shot->dialogue_kind === 'dialogue'
-            && ! str_contains($lowerSanitized, 'lip')
-            && ! str_contains($lowerSanitized, 'speaking')
-            && ! str_contains($lowerSanitized, 'mouth')) {
-            $sanitized = rtrim($sanitized, ". \t\n\r\0\x0B")
-                .', speaker maintains attentive eye engagement with natural subtle lip and jaw articulation while speaking';
-            $lowerSanitized = mb_strtolower($sanitized, 'UTF-8');
+        // Đảm bảo cú máy hội thoại luôn có cử động môi, ánh mắt & sắc thái biểu cảm tương tác khi nói
+        if ($shot->dialogue_kind === 'dialogue') {
+            $deliveryEn = $this->mapDeliveryToEnglishExpression((string) ($shot->delivery ?? ''));
+            if ($deliveryEn !== '' && ! str_contains($lowerSanitized, $deliveryEn)) {
+                $sanitized = rtrim($sanitized, ". \t\n\r\0\x0B").", {$deliveryEn}";
+                $lowerSanitized = mb_strtolower($sanitized, 'UTF-8');
+            }
+            if (! str_contains($lowerSanitized, 'lip')
+                && ! str_contains($lowerSanitized, 'speaking')
+                && ! str_contains($lowerSanitized, 'mouth')) {
+                $sanitized = rtrim($sanitized, ". \t\n\r\0\x0B")
+                    .', speaker immediately opens mouth speaking from frame 1 with clear expressive lip, jaw, and attentive eye engagement';
+                $lowerSanitized = mb_strtolower($sanitized, 'UTF-8');
+            }
         }
 
         // Khóa không để AI I2V tự sinh thêm người đi lại trên các cú máy phong cảnh/đạo cụ không có nhân vật
@@ -343,6 +349,29 @@ class VideoPromptSanitizer
         };
 
         return $templateService->render($code)['prompt'];
+    }
+
+    private function mapDeliveryToEnglishExpression(string $delivery): string
+    {
+        $clean = mb_strtolower(trim($delivery), 'UTF-8');
+        if ($clean === '') {
+            return '';
+        }
+
+        if (str_contains($clean, 'mỉa mai') || str_contains($clean, 'cà khịa') || str_contains($clean, 'cười khẩy') || str_contains($clean, 'cười đểu')) {
+            return 'smug sarcastic smirk and sharp expressive eyebrows';
+        }
+        if (str_contains($clean, 'giận') || str_contains($clean, 'quát') || str_contains($clean, 'gằn') || str_contains($clean, 'tức')) {
+            return 'intense angry furrowed brows and forceful emphatic head movement';
+        }
+        if (str_contains($clean, 'hốt hoảng') || str_contains($clean, 'giật mình') || str_contains($clean, 'ngạc nhiên')) {
+            return 'startled wide-eyed reaction turning toward sound source';
+        }
+        if (str_contains($clean, 'nghẹn') || str_contains($clean, 'buồn') || str_contains($clean, 'khẽ')) {
+            return 'soft vulnerable emotional gaze and gentle head tilt';
+        }
+
+        return '';
     }
 
     private function downgradeRiskyMotionTerms(string $prompt): string

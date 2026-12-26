@@ -693,6 +693,11 @@ QUY TẮC ĐẠO DIỄN GÓC MÁY TÂM LÝ, BÁM SÁT BỐI CẢNH & TÁCH 3 L�
    - `motion_prompt` (tiếng Anh thuần cho Bước 8 I2V): mô tả (a) 1 chuyển động chủ thể/khẩu hình rõ ràng, (b) chi tiết môi trường (raindrops sliding on glass, red scarf fluttering gently, steam rising), và (c) 1 quỹ đạo camera khớp `camera_movement`.
    - `sound_fx_description`: ghi chi tiết tiếng động hiện trường (tiếng mưa rả rích, còi tàu xa xăm, tiếng bánh tàu lăn trên ray, tích tắc đồng hồ...) để hỗ trợ Bước 7 & 8.
 6. Nhịp dựng nối cảnh (`transition`): `Cut | J-cut | L-cut | Fade`.
+7. Khóa Không gian Chung, Spatial Blocking OTS & Nhịp Cắt Tranh luận (`2–3s`):
+   - Trong `director_plan_json.scenes[]`, BẮT BUỘC điền thêm `location_lock_en`: mô tả ngắn cố định kiến trúc phòng/bối cảnh chung bằng tiếng Anh (màu tường, kiểu cửa sổ, bàn ghế, ánh sáng tự nhiên) và lặp lại y nguyên khung không gian này trong `visual_prompt` của TẤT CẢ cú máy thuộc cảnh đó để phòng không bị biến dạng giữa các cú cắt.
+   - Với cảnh đối thoại 2 nhân vật đối diện nhau: khóa rõ vị trí Trái/Phải (`A on screen-left facing right`, `B on screen-right facing left`), dùng xen kẽ `Qua vai (OTS)` / `Cận cảnh` và đưa **CẢ HAI tên nhân vật** vào `character_names` (kể cả nhân vật đang lộ vai/tay ở tiền cảnh) để Bước 6 giữ đúng đồng phục & vị trí không gian.
+   - Nếu có chữ viết trên bảng tên/bảng lớp/tài liệu (vd: `"Rô Nan Đô - LỚP DỊU"`, `"12A36"`), phải giữ nguyên văn cụm chữ trong ngoặc kép ở `visual_prompt`.
+   - Với cảnh tranh luận căng thẳng nhiều câu ngắn (`<= 12` từ/câu): tách mỗi lượt thoại thành 1 cú cắt nhanh `2–3s` (ngồi đối thoại -> cận tức giận -> đứng bật dậy xô đẩy -> two-shot đối mặt).
 
 YÊU CẦU ĐẦU RA JSON HỢP LỆ (chỉ trả JSON, không bọc markdown):
 {
@@ -701,7 +706,12 @@ YÊU CẦU ĐẦU RA JSON HỢP LỆ (chỉ trả JSON, không bọc markdown):
     "overview": "Tóm tắt ý đồ đạo diễn theo đường cong Micro-Arc cho cả tập",
     "style_lock_en": "Fixed English visual style, color palette, lens and lighting lock for the whole episode",
     "scenes": [
-      { "scene_order": 1, "visual_tone": "Tông màu, ánh sáng", "pacing_note": "Nhịp cắt cảnh" }
+      {
+        "scene_order": 1,
+        "location_lock_en": "Fixed English architectural setting, walls, windows, furniture and lighting shared by every shot in this scene",
+        "visual_tone": "Tông màu, ánh sáng",
+        "pacing_note": "Nhịp cắt cảnh"
+      }
     ]
   },
   "shots": [

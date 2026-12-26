@@ -118,6 +118,7 @@ Route::prefix('v1')->group(function () {
 
         Route::get('/{project}/story', [StoryController::class, 'show']);
         Route::put('/{project}/story/source', [StoryController::class, 'saveSource']);
+        Route::post('/{project}/story/generate-from-idea', [StoryController::class, 'generateFromIdea']);
         Route::post('/{project}/story/import', [StoryController::class, 'import']);
         Route::post('/{project}/story/analyze', [StoryController::class, 'analyze']);
         Route::patch('/{project}/chapters/{chapter}', [StoryController::class, 'updateChapter']);
